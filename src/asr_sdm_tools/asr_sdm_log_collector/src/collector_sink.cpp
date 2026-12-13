@@ -13,7 +13,7 @@
 #include <string_view>
 #include <utility>
 
-namespace asr_sdm::log
+namespace amphix::log
 {
 
 namespace
@@ -151,4 +151,4 @@ void CollectorSink::flush_()
   // Datagrams leave the process on every send; there is nothing buffered here.
 }
 
-}  // namespace asr_sdm::log
+}  // namespace amphix::log

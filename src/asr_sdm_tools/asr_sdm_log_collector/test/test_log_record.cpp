@@ -11,7 +11,7 @@
 namespace
 {
 
-using asr_sdm::log::LogRecord;
+using amphix::log::LogRecord;
 
 std::chrono::system_clock::time_point microsecondTruncatedNow()
 {
@@ -35,8 +35,8 @@ TEST(LogRecord, SerializeParseRoundTrip)
   original.function = "readFrame";
   original.message = "screw unit 3 stalled";
 
-  const std::string datagram = asr_sdm::log::serializeRecord(original);
-  const LogRecord parsed = asr_sdm::log::parseDatagram(datagram.data(), datagram.size(), "unknown");
+  const std::string datagram = amphix::log::serializeRecord(original);
+  const LogRecord parsed = amphix::log::parseDatagram(datagram.data(), datagram.size(), "unknown");
 
   EXPECT_EQ(parsed.time, original.time);
   EXPECT_EQ(parsed.level, original.level);
@@ -59,12 +59,12 @@ TEST(LogRecord, ClientPatternIsReadableByCollector)
     time, source, "asr_sdm_teleop", spdlog::level::err, "joystick timeout"};
   message.thread_id = 31337;
 
-  spdlog::pattern_formatter formatter{asr_sdm::log::wire::pattern()};
+  spdlog::pattern_formatter formatter{amphix::log::wire::pattern()};
   spdlog::memory_buf_t buffer;
   formatter.format(message, buffer);
 
-  ASSERT_TRUE(asr_sdm::log::isStructuredDatagram(buffer.data(), buffer.size()));
-  const LogRecord parsed = asr_sdm::log::parseDatagram(buffer.data(), buffer.size(), "unknown");
+  ASSERT_TRUE(amphix::log::isStructuredDatagram(buffer.data(), buffer.size()));
+  const LogRecord parsed = amphix::log::parseDatagram(buffer.data(), buffer.size(), "unknown");
 
   EXPECT_EQ(parsed.time, time);
   EXPECT_EQ(parsed.level, spdlog::level::err);
@@ -82,11 +82,11 @@ TEST(LogRecord, RecordWithoutSourceLocationStaysEmpty)
   const auto time = microsecondTruncatedNow();
   spdlog::details::log_msg message{time, spdlog::source_loc{}, "plain", spdlog::level::info, "hi"};
 
-  spdlog::pattern_formatter formatter{asr_sdm::log::wire::pattern()};
+  spdlog::pattern_formatter formatter{amphix::log::wire::pattern()};
   spdlog::memory_buf_t buffer;
   formatter.format(message, buffer);
 
-  const LogRecord parsed = asr_sdm::log::parseDatagram(buffer.data(), buffer.size(), "unknown");
+  const LogRecord parsed = amphix::log::parseDatagram(buffer.data(), buffer.size(), "unknown");
 
   EXPECT_EQ(parsed.line, 0);
   EXPECT_TRUE(parsed.file.empty());
@@ -99,7 +99,7 @@ TEST(LogRecord, UnstructuredPayloadBecomesMessage)
 {
   const std::string payload = "[2026-08-24 08:45:12.001] [info] hand-rolled line\n";
   const LogRecord parsed =
-    asr_sdm::log::parseDatagram(payload.data(), payload.size(), "mystery_sender");
+    amphix::log::parseDatagram(payload.data(), payload.size(), "mystery_sender");
 
   EXPECT_EQ(parsed.logger_name, "mystery_sender");
   EXPECT_EQ(parsed.level, spdlog::level::info);
@@ -111,10 +111,10 @@ TEST(LogRecord, MessageMayContainFieldSeparators)
   LogRecord original;
   original.time = microsecondTruncatedNow();
   original.logger_name = "asr_sdm_hardware";
-  original.message = std::string{"a"} + asr_sdm::log::wire::kFieldSeparator + "b";
+  original.message = std::string{"a"} + amphix::log::wire::kFieldSeparator + "b";
 
-  const std::string datagram = asr_sdm::log::serializeRecord(original);
-  const LogRecord parsed = asr_sdm::log::parseDatagram(datagram.data(), datagram.size(), "unknown");
+  const std::string datagram = amphix::log::serializeRecord(original);
+  const LogRecord parsed = amphix::log::parseDatagram(datagram.data(), datagram.size(), "unknown");
 
   EXPECT_EQ(parsed.message, original.message);
 }
@@ -128,9 +128,9 @@ TEST(LogRecord, EveryLevelSurvivesTheRoundTrip)
     original.logger_name = "levels";
     original.message = "payload";
 
-    const std::string datagram = asr_sdm::log::serializeRecord(original);
+    const std::string datagram = amphix::log::serializeRecord(original);
     const LogRecord parsed =
-      asr_sdm::log::parseDatagram(datagram.data(), datagram.size(), "unknown");
+      amphix::log::parseDatagram(datagram.data(), datagram.size(), "unknown");
     EXPECT_EQ(parsed.level, original.level) << "level index " << level;
   }
 }

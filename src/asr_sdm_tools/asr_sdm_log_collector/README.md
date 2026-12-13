@@ -126,14 +126,14 @@ target_compile_definitions(my_node PRIVATE SPDLOG_ACTIVE_LEVEL=SPDLOG_LEVEL_DEBU
 int main(int argc, char * argv[])
 {
   rclcpp::init(argc, argv);
-  asr_sdm::log::initialize("asr_sdm_hardware");
+  amphix::log::initialize("asr_sdm_hardware");
 
   SPDLOG_INFO("joint {} at {:.3f} rad", index, position);
   SPDLOG_WARN("screw current {:.1f} A above nominal", current);
 
   rclcpp::spin(std::make_shared<MyNode>());
 
-  asr_sdm::log::shutdown();   // flushes whatever is still queued
+  amphix::log::shutdown();   // flushes whatever is still queued
   rclcpp::shutdown();
   return 0;
 }
@@ -226,7 +226,7 @@ ASR1 ␟ epoch_seconds.microseconds ␟ level ␟ logger ␟ pid ␟ tid ␟ fil
 ```
 
 The message is last so it may contain separators and newlines of its own. It is
-produced directly by an spdlog pattern (`asr_sdm::log::wire::pattern()`), so any
+produced directly by an spdlog pattern (`amphix::log::wire::pattern()`), so any
 process that can set that pattern on a datagram sink can feed the collector
 without linking this package.
 

@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace amprobo
+namespace amphix
 {
 
 struct CorridorSphere
@@ -90,6 +90,6 @@ private:
   Eigen::Vector3d overlapCenter(const CorridorSphere & a, const CorridorSphere & b) const;
 };
 
-}  // namespace amprobo
+}  // namespace amphix
 
 #endif  // ASR_SDM_GUIDANCE_PLANNER_PLANNER_SPHERE_CORRIDOR_HPP_

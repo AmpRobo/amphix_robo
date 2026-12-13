@@ -5,7 +5,7 @@
 #include "distance_lp.hpp"
 #include "is_intersect_ll.hpp"
 
-namespace asr
+namespace amphix
 {
 namespace geometry
 {
@@ -16,6 +16,6 @@ inline Real distance_ll(const Line & l, const Line & m)
 }
 
 }  // namespace geometry
-}  // namespace asr
+}  // namespace amphix
 
 #endif  // DISTANCE_LL_HPP_

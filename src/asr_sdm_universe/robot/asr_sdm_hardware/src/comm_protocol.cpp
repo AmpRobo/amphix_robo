@@ -1,8 +1,8 @@
 #include "asr_sdm_hardware/comm_protocol.hpp"
 
-namespace amp
+namespace amphix
 {
-CommProtocol::CommProtocol(amp::UART2CAN::Ptr device) : device_(device)
+CommProtocol::CommProtocol(amphix::UART2CAN::Ptr device) : device_(device)
 {
 }
 
@@ -89,7 +89,7 @@ bool CommProtocol::setActuatorCMD(
     // msg->push_back(joint2_pos & 0xFF);
   }
 
-  device_->sendMsg(msg->data(), 0, amp::UART2CAN::CAN_EXT_FRAME, 8);
+  device_->sendMsg(msg->data(), 0, amphix::UART2CAN::CAN_EXT_FRAME, 8);
   return true;
 }
 // // Pad the message to ensure it has exactly 8 bytes
@@ -113,4 +113,4 @@ bool CommProtocol::setActuatorCMD(
 // {
 // }
 
-}  // namespace amp
+}  // namespace amphix

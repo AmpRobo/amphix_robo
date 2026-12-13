@@ -5,7 +5,7 @@
 
 #include <array>
 
-namespace asr
+namespace amphix
 {
 
 /// Nonholonomic head kinematics used by GRAMPC:
@@ -91,6 +91,6 @@ private:
   typeRNum t0_{0.0};
 };
 
-}  // namespace asr
+}  // namespace amphix
 
 #endif  // ASR_SDM_HEAD_FOLLOWING_CONTROL_HEAD_COMMAND_PROBLEM_DESCRIPTION_HPP_

@@ -23,7 +23,7 @@
 
 #include "usr_sdm_controller/mcp_can_rpi.hpp"
 
-namespace amp
+namespace amphix
 {
 
 class CANProtocol

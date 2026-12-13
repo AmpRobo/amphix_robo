@@ -12,7 +12,7 @@
 
 #include <diagnostic_msgs/msg/diagnostic_status.hpp>
 
-namespace asr_sdm_monitor
+namespace amphix::monitor
 {
 namespace system_monitor
 {
@@ -275,4 +275,4 @@ std::vector<std::string> splitLines(const std::string & text)
 }
 
 }  // namespace system_monitor
-}  // namespace asr_sdm_monitor
+}  // namespace amphix::monitor

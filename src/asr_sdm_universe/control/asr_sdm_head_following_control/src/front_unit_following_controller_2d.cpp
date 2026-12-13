@@ -2,7 +2,7 @@
 
 #include <cmath>
 
-namespace asr
+namespace amphix
 {
 
 FrontUnitFollowingController::FrontUnitFollowingController(const RobotParameters & params)
@@ -49,4 +49,4 @@ JointVelocity FrontUnitFollowingController::computeJointVelocity(
   return output;
 }
 
-}  // namespace asr
+}  // namespace amphix

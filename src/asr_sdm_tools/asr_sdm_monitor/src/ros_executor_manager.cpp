@@ -9,7 +9,7 @@
 
 #include <rclcpp/executors/single_threaded_executor.hpp>
 
-namespace asr_sdm_monitor
+namespace amphix::monitor
 {
 
 namespace
@@ -118,4 +118,4 @@ bool RosExecutorManager::isStarted() const noexcept
     return impl_->started;
 }
 
-}  // namespace asr_sdm_monitor
+}  // namespace amphix::monitor

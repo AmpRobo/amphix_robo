@@ -7,7 +7,7 @@
 #include <cmath>
 #include <vector>
 
-namespace amprobo
+namespace amphix
 {
 
 struct GridIndex
@@ -100,6 +100,6 @@ public:
   }
 };
 
-}  // namespace amprobo
+}  // namespace amphix
 
 #endif  // ASR_SDM_ESDF_MAP_MAP_QUERY_INTERFACE_HPP_

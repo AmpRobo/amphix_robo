@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace asr_sdm::log
+namespace amphix::log
 {
 
 namespace
@@ -221,4 +221,4 @@ uint64_t droppedRecordCount()
   return dropped;
 }
 
-}  // namespace asr_sdm::log
+}  // namespace amphix::log

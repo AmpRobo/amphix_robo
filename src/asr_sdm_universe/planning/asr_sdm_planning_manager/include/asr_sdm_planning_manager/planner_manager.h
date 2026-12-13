@@ -15,7 +15,7 @@
 
 #include <functional>
 
-namespace amprobo
+namespace amphix
 {
 
 // Planning Manager
@@ -134,6 +134,6 @@ public:
 
   // !SECTION
 };
-}  // namespace amprobo
+}  // namespace amphix
 
 #endif

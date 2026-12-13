@@ -21,13 +21,13 @@ int main(int argc, char *argv[])
     int ret = 0;
     {
         RosUiBridge bridge;
-        const auto node_options = asr_sdm_monitor::system_monitor::makeSystemMonitorNodeOptions();
+        const auto node_options = amphix::monitor::system_monitor::makeSystemMonitorNodeOptions();
         auto settings_node = std::make_shared<rclcpp::Node>("asr_sdm_monitor", node_options);
-        const auto settings = asr_sdm_monitor::system_monitor::loadSystemMonitorSettings(*settings_node);
+        const auto settings = amphix::monitor::system_monitor::loadSystemMonitorSettings(*settings_node);
         bridge.addHardwareNode(settings_node);
 
-        const std::string hostname = asr_sdm_monitor::system_monitor::normalizedHostname();
-        for (const auto &monitor_node : asr_sdm_monitor::system_monitor::createSystemMonitorNodes(
+        const std::string hostname = amphix::monitor::system_monitor::normalizedHostname();
+        for (const auto &monitor_node : amphix::monitor::system_monitor::createSystemMonitorNodes(
                  settings, hostname, node_options)) {
             bridge.addHardwareNode(monitor_node);
         }

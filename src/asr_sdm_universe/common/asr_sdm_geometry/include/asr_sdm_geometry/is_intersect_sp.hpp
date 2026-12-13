@@ -5,7 +5,7 @@
 #include "ccw.hpp"
 #include "segment.hpp"
 
-namespace asr
+namespace amphix
 {
 namespace geometry
 {
@@ -16,6 +16,6 @@ inline bool is_intersect_sp(const Segment & s, const Point & p)
 }
 
 }  // namespace geometry
-}  // namespace asr
+}  // namespace amphix
 
 #endif  // IS_INTERSECT_SP_HPP_

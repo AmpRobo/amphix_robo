@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace amprobo
+namespace amphix
 {
 
 struct PlanResult
@@ -20,6 +20,6 @@ struct PlanResult
   std::vector<Eigen::Vector3d> raw_path;
 };
 
-}  // namespace amprobo
+}  // namespace amphix
 
 #endif  // ASR_SDM_GUIDANCE_PLANNER_COMMON_TYPES_HPP_

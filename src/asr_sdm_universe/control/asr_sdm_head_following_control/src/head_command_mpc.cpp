@@ -10,7 +10,7 @@
 #include <cmath>
 #include <vector>
 
-namespace asr
+namespace amphix
 {
 namespace
 {
@@ -318,4 +318,4 @@ HeadCommandMPCResult HeadCommandMPC::compensate(
   return impl_->compensate(raw_cmd, feedforward_cmd, state);
 }
 
-}  // namespace asr
+}  // namespace amphix

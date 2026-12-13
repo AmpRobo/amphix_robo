@@ -4,7 +4,7 @@
 
 #include <rclcpp/node.hpp>
 
-namespace asr_sdm_monitor
+namespace amphix::monitor
 {
 
 enum class RosExecutorRole
@@ -35,4 +35,4 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-}  // namespace asr_sdm_monitor
+}  // namespace amphix::monitor

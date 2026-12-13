@@ -786,13 +786,13 @@ private:
 int main(int argc, char ** argv)
 {
   rclcpp::init(argc, argv);
-  asr_sdm::log::initialize("esdf_map");
+  amphix::log::initialize("esdf_map");
   {
     auto node = std::make_shared<ESDFMapTestNode>();
     node->initialize();
     rclcpp::spin(node);
   }
-  asr_sdm::log::shutdown();
+  amphix::log::shutdown();
   rclcpp::shutdown();
   return 0;
 }

@@ -14,7 +14,7 @@
 #include <cmath>
 #include <string>
 
-namespace asr
+namespace amphix
 {
 
 namespace
@@ -259,4 +259,4 @@ Eigen::VectorXd AsrSdmKinematicModel::gravityTorque(const Eigen::VectorXd & q)
   return pinocchio::computeGeneralizedGravity(model_, data_, q);
 }
 
-}  // namespace asr
+}  // namespace amphix

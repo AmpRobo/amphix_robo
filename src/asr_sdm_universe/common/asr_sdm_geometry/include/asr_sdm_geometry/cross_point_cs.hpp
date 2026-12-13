@@ -6,7 +6,7 @@
 #include "is_intersect_cs.hpp"
 #include "segment.hpp"
 
-namespace asr
+namespace amphix
 {
 namespace geometry
 {
@@ -22,6 +22,6 @@ inline Points cross_point_cs(const Circle & c, const Segment & s)
 }
 
 }  // namespace geometry
-}  // namespace asr
+}  // namespace amphix
 
 #endif  // CROSS_POINT_CS_HPP_

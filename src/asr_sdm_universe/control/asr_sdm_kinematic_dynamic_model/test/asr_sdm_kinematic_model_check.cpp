@@ -13,11 +13,11 @@
 namespace
 {
 
-using BodyModel = asr::AsrSdmKinematicModel;
+using BodyModel = amphix::AsrSdmKinematicModel;
 
-static_assert(BodyModel::kNumJoints == asr::kNum3dJoints, "joint count mismatch");
-static_assert(BodyModel::kNumLinks == asr::kNum3dLinks, "link count mismatch");
-static_assert(BodyModel::kNumPoints == asr::kNum3dPoints, "body point count mismatch");
+static_assert(BodyModel::kNumJoints == amphix::kNum3dJoints, "joint count mismatch");
+static_assert(BodyModel::kNumLinks == amphix::kNum3dLinks, "link count mismatch");
+static_assert(BodyModel::kNumPoints == amphix::kNum3dPoints, "body point count mismatch");
 
 constexpr double kTolerance = 1.0e-6;
 constexpr double kVelocityTolerance = 1.0e-6;
@@ -32,12 +32,12 @@ asr_sdm_control_msgs::msg::RobotCommand makeRobotCommand(
   return cmd;
 }
 
-Eigen::Vector3d toEigen(const asr::Vec3 & v)
+Eigen::Vector3d toEigen(const amphix::Vec3 & v)
 {
   return Eigen::Vector3d(v.x, v.y, v.z);
 }
 
-Eigen::Matrix3d toEigen(const asr::Mat3 & m)
+Eigen::Matrix3d toEigen(const amphix::Mat3 & m)
 {
   Eigen::Matrix3d out;
   for (int row = 0; row < 3; ++row) {
@@ -48,18 +48,18 @@ Eigen::Matrix3d toEigen(const asr::Mat3 & m)
   return out;
 }
 
-BodyModel::JointVector toEigen(const std::array<double, asr::kNum3dJointDofs> & theta)
+BodyModel::JointVector toEigen(const std::array<double, amphix::kNum3dJointDofs> & theta)
 {
   BodyModel::JointVector out;
-  for (size_t i = 0; i < asr::kNum3dJointDofs; ++i) {
+  for (size_t i = 0; i < amphix::kNum3dJointDofs; ++i) {
     out[static_cast<int>(i)] = theta[i];
   }
   return out;
 }
 
-asr::AsrSdmKinematicModelParameters makeModelParameters()
+amphix::AsrSdmKinematicModelParameters makeModelParameters()
 {
-  asr::AsrSdmKinematicModelParameters params;
+  amphix::AsrSdmKinematicModelParameters params;
   params.link_length = 0.25;
   params.link_mass = 1.5;
   params.link_radius = 0.05;
@@ -68,9 +68,9 @@ asr::AsrSdmKinematicModelParameters makeModelParameters()
   return params;
 }
 
-asr::FrontUnitController3DParameters makeControllerParameters(double link_length)
+amphix::FrontUnitController3DParameters makeControllerParameters(double link_length)
 {
-  asr::FrontUnitController3DParameters params;
+  amphix::FrontUnitController3DParameters params;
   params.link_length = link_length;
   params.joint_rate_limit = 2.0;
   params.joint_limit = 1.5707963267948966;
@@ -80,35 +80,35 @@ asr::FrontUnitController3DParameters makeControllerParameters(double link_length
   return params;
 }
 
-Eigen::VectorXd configurationFor(const BodyModel & body_model, const asr::SimulationState3D & state)
+Eigen::VectorXd configurationFor(const BodyModel & body_model, const amphix::SimulationState3D & state)
 {
   return body_model.toConfiguration(
     toEigen(state.head_position), toEigen(state.head_frame), toEigen(state.joints.theta));
 }
 
 double maxPointError(
-  const std::array<asr::Vec3, asr::kNum3dPoints> & expected,
+  const std::array<amphix::Vec3, amphix::kNum3dPoints> & expected,
   const std::array<Eigen::Vector3d, BodyModel::kNumPoints> & actual)
 {
   double error = 0.0;
-  for (size_t point = 0; point < asr::kNum3dPoints; ++point) {
+  for (size_t point = 0; point < amphix::kNum3dPoints; ++point) {
     error = std::max(error, (toEigen(expected[point]) - actual[point]).norm());
   }
   return error;
 }
 
 double maxFrameError(
-  const std::array<asr::Mat3, asr::kNum3dLinks> & expected,
+  const std::array<amphix::Mat3, amphix::kNum3dLinks> & expected,
   const std::array<Eigen::Matrix3d, BodyModel::kNumLinks> & actual)
 {
   double error = 0.0;
-  for (size_t link = 0; link < asr::kNum3dLinks; ++link) {
+  for (size_t link = 0; link < amphix::kNum3dLinks; ++link) {
     error = std::max(error, (toEigen(expected[link]) - actual[link]).cwiseAbs().maxCoeff());
   }
   return error;
 }
 
-asr::Mat3 randomFrame(std::mt19937 & rng)
+amphix::Mat3 randomFrame(std::mt19937 & rng)
 {
   std::normal_distribution<double> normal(0.0, 1.0);
   Eigen::Quaterniond orientation(normal(rng), normal(rng), normal(rng), normal(rng));
@@ -118,7 +118,7 @@ asr::Mat3 randomFrame(std::mt19937 & rng)
   orientation.normalize();
 
   const Eigen::Matrix3d rotation = orientation.toRotationMatrix();
-  asr::Mat3 out{};
+  amphix::Mat3 out{};
   for (int row = 0; row < 3; ++row) {
     for (int col = 0; col < 3; ++col) {
       out.v[static_cast<size_t>(row)][static_cast<size_t>(col)] = rotation(row, col);
@@ -156,17 +156,17 @@ bool checkRandomConfigurations(BodyModel & body_model)
   double frame_error = 0.0;
 
   for (int trial = 0; trial < 5000; ++trial) {
-    const asr::Vec3 head_position{position(rng), position(rng), position(rng)};
-    const asr::Mat3 head_frame = randomFrame(rng);
-    std::array<double, asr::kNum3dJointDofs> theta{};
+    const amphix::Vec3 head_position{position(rng), position(rng), position(rng)};
+    const amphix::Mat3 head_frame = randomFrame(rng);
+    std::array<double, amphix::kNum3dJointDofs> theta{};
     for (auto & value : theta) {
       value = angle(rng);
     }
 
-    const auto expected_frames = asr::linkFrames(head_frame, theta);
-    const auto expected_axes = asr::linkAxes(expected_frames);
+    const auto expected_frames = amphix::linkFrames(head_frame, theta);
+    const auto expected_axes = amphix::linkAxes(expected_frames);
     const auto expected_points =
-      asr::bodyPoints(head_position, expected_axes, body_model.parameters().link_length);
+      amphix::bodyPoints(head_position, expected_axes, body_model.parameters().link_length);
 
     body_model.updateKinematics(
       body_model.toConfiguration(toEigen(head_position), toEigen(head_frame), toEigen(theta)));
@@ -185,9 +185,9 @@ bool checkRandomConfigurations(BodyModel & body_model)
 
 bool checkControllerRollout(BodyModel & body_model)
 {
-  const asr::FrontUnitFollowingController3D controller(
+  const amphix::FrontUnitFollowingController3D controller(
     makeControllerParameters(body_model.parameters().link_length));
-  asr::SimulationState3D state = controller.makeInitialState();
+  amphix::SimulationState3D state = controller.makeInitialState();
 
   const double dt = 0.02;
   double point_error = 0.0;
@@ -213,9 +213,9 @@ bool checkControllerRollout(BodyModel & body_model)
 
 bool checkVelocityMapping(BodyModel & body_model)
 {
-  const asr::FrontUnitFollowingController3D controller(
+  const amphix::FrontUnitFollowingController3D controller(
     makeControllerParameters(body_model.parameters().link_length));
-  asr::SimulationState3D state = controller.makeInitialState();
+  amphix::SimulationState3D state = controller.makeInitialState();
 
   const double dt = 0.01;
   const double finite_difference_step = 1.0e-6;
@@ -225,7 +225,7 @@ bool checkVelocityMapping(BodyModel & body_model)
   for (int step = 0; step < 200; ++step) {
     const double t = step * dt;
     const auto cmd = makeRobotCommand(0.12, 0.25 * std::sin(0.9 * t), 0.25 * std::cos(0.5 * t));
-    const asr::JointVelocity3D joint_velocity = controller.step(cmd, dt, state);
+    const amphix::JointVelocity3D joint_velocity = controller.step(cmd, dt, state);
     const auto limited_cmd = controller.limitCommand(cmd);
 
     const Eigen::VectorXd q = configurationFor(body_model, state);

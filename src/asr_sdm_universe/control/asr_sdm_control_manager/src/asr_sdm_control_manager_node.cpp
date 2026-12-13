@@ -68,7 +68,7 @@ int32_t scaleToInt32(double value, double scale, int32_t min_value, int32_t max_
   return static_cast<int32_t>(std::lround(clamped));
 }
 
-geometry_msgs::msg::Quaternion quaternionFromFrame(const asr::Mat3 & frame)
+geometry_msgs::msg::Quaternion quaternionFromFrame(const amphix::Mat3 & frame)
 {
   const double trace = frame.v[0][0] + frame.v[1][1] + frame.v[2][2];
   geometry_msgs::msg::Quaternion quaternion;
@@ -118,10 +118,10 @@ public:
     node_ = nh;
     loadParameters();
 
-    model_ = std::make_unique<asr::AsrSdmKinematicModel>(model_params_);
-    controller_ = std::make_unique<asr::FrontUnitFollowingController3D>(controller_params_);
+    model_ = std::make_unique<amphix::AsrSdmKinematicModel>(model_params_);
+    controller_ = std::make_unique<amphix::FrontUnitFollowingController3D>(controller_params_);
     if (enable_grampc_compensation_) {
-      mpc_ = std::make_unique<asr::HeadCommandMPC>(mpc_params_);
+      mpc_ = std::make_unique<amphix::HeadCommandMPC>(mpc_params_);
     }
 
     state_ = controller_->makeInitialState();
@@ -273,7 +273,7 @@ private:
               "joint_source_indices, joint_signs, and joint_offsets_rad must each contain six values");
     }
     for (const auto index : joint_source_indices_) {
-      if (index < 0 || index >= static_cast<int64_t>(asr::kNum3dJointDofs)) {
+      if (index < 0 || index >= static_cast<int64_t>(amphix::kNum3dJointDofs)) {
         throw std::runtime_error("joint_source_indices values must be in [0, 5]");
       }
     }
@@ -359,8 +359,8 @@ private:
       }
     }
 
-    asr::AsrSdmKinematicModel::JointVector theta;
-    for (size_t i = 0; i < asr::kNum3dJointDofs; ++i) {
+    amphix::AsrSdmKinematicModel::JointVector theta;
+    for (size_t i = 0; i < amphix::kNum3dJointDofs; ++i) {
       theta[static_cast<int>(i)] = state_.joints.theta[i];
     }
     return model_->toConfiguration(head_position, head_frame, theta);
@@ -368,14 +368,14 @@ private:
 
   Eigen::VectorXd velocityFromState(
     const asr_sdm_control_msgs::msg::RobotCommand & cmd,
-    const asr::JointVelocity3D & joint_velocity) const
+    const amphix::JointVelocity3D & joint_velocity) const
   {
-    asr::AsrSdmKinematicModel::JointVector theta_dot;
-    for (size_t i = 0; i < asr::kNum3dJointDofs; ++i) {
+    amphix::AsrSdmKinematicModel::JointVector theta_dot;
+    for (size_t i = 0; i < amphix::kNum3dJointDofs; ++i) {
       theta_dot[static_cast<int>(i)] = joint_velocity.theta_dot[i];
     }
     // angular.y / angular.z are pitch / yaw Euler rates; the model integrates body-frame twist.
-    const asr::Vec3 omega = asr::headBodyAngularVelocity(
+    const amphix::Vec3 omega = amphix::headBodyAngularVelocity(
       cmd.vel.angular.y, cmd.vel.angular.z, state_.head_frame);
     return model_->toVelocity(cmd.vel.linear.x, omega.y, omega.z, theta_dot, omega.x);
   }
@@ -384,10 +384,10 @@ private:
   {
     const auto points = model_->computeBodyPoints();
     const auto frames = model_->computeLinkFrames();
-    for (size_t point = 0; point < asr::kNum3dPoints; ++point) {
+    for (size_t point = 0; point < amphix::kNum3dPoints; ++point) {
       state_.body_points[point] = {points[point].x(), points[point].y(), points[point].z()};
     }
-    for (size_t link = 0; link < asr::kNum3dLinks; ++link) {
+    for (size_t link = 0; link < amphix::kNum3dLinks; ++link) {
       for (int row = 0; row < 3; ++row) {
         for (int col = 0; col < 3; ++col) {
           state_.link_frames[link].v[row][col] = frames[link](row, col);
@@ -399,7 +399,7 @@ private:
   }
 
   void refreshModelState(
-    const asr_sdm_control_msgs::msg::RobotCommand & cmd, const asr::JointVelocity3D & joint_velocity)
+    const asr_sdm_control_msgs::msg::RobotCommand & cmd, const amphix::JointVelocity3D & joint_velocity)
   {
     const Eigen::VectorXd q = configurationFromState();
     const Eigen::VectorXd v = velocityFromState(cmd, joint_velocity);
@@ -408,7 +408,7 @@ private:
   }
 
   void advanceModelState(
-    const asr_sdm_control_msgs::msg::RobotCommand & cmd, const asr::JointVelocity3D & joint_velocity,
+    const asr_sdm_control_msgs::msg::RobotCommand & cmd, const amphix::JointVelocity3D & joint_velocity,
     double dt)
   {
     const Eigen::VectorXd q = configurationFromState();
@@ -417,7 +417,7 @@ private:
 
     Eigen::Vector3d head_position;
     Eigen::Matrix3d head_frame;
-    asr::AsrSdmKinematicModel::JointVector theta;
+    amphix::AsrSdmKinematicModel::JointVector theta;
     model_->fromConfiguration(q_next, head_position, head_frame, theta);
     state_.head_position = {head_position.x(), head_position.y(), head_position.z()};
     for (int row = 0; row < 3; ++row) {
@@ -425,7 +425,7 @@ private:
         state_.head_frame.v[row][col] = head_frame(row, col);
       }
     }
-    for (size_t i = 0; i < asr::kNum3dJointDofs; ++i) {
+    for (size_t i = 0; i < amphix::kNum3dJointDofs; ++i) {
       state_.joints.theta[i] = theta[static_cast<int>(i)];
     }
     state_.time += dt;
@@ -450,7 +450,7 @@ private:
     }
     last_control_time_ = current_time;
     double diagnostic_mpc_ms = 0.0;
-    asr::Vec3 diagnostic_error{};
+    amphix::Vec3 diagnostic_error{};
     asr_sdm_control_msgs::msg::RobotCommand diagnostic_mpc_output{};
     asr_sdm_control_msgs::msg::RobotCommand diagnostic_rate_output{};
     bool diagnostic_applied = false;
@@ -466,7 +466,7 @@ private:
     }
     // MPC solves under the curvature limit; do limitCommand first so the compensator and the
     // limiter are not applied twice in opposite directions.
-    robot_cmd = controller_->limitCommand(robot_cmd, asr::headPitch(state_.head_frame));
+    robot_cmd = controller_->limitCommand(robot_cmd, amphix::headPitch(state_.head_frame));
 
     // After the planner finishes a segment it often keeps trajectory_flag=READY with a frozen
     // goal pose and zero velocity. Running the position MPC then chases that pose with large
@@ -490,7 +490,7 @@ private:
 
     if (
       !timed_out && mpc_ && planner_motion_active &&
-      asr::HeadCommandMPC::hasPositionReference(cmd_raw_))
+      amphix::HeadCommandMPC::hasPositionReference(cmd_raw_))
     {
       const auto mpc_start = std::chrono::steady_clock::now();
       const auto compensated = mpc_->compensate(cmd_raw_, robot_cmd, state_);
@@ -514,7 +514,7 @@ private:
       // output can exceed it. computeJointVelocity() limits internally, so without limiting here
       // the head would integrate the unlimited rates while the joints follow the limited ones.
       const auto rate_limited_cmd = robot_cmd;
-      robot_cmd = controller_->limitCommand(robot_cmd, asr::headPitch(state_.head_frame));
+      robot_cmd = controller_->limitCommand(robot_cmd, amphix::headPitch(state_.head_frame));
       diagnostic_mpc_ms =
         std::chrono::duration<double, std::milli>(mpc_end - mpc_start).count();
       diagnostic_error = compensated.position_error;
@@ -571,7 +571,7 @@ private:
   }
 
   void publishControllerState(
-    const asr_sdm_control_msgs::msg::RobotCommand & cmd, const asr::JointVelocity3D & joint_velocity)
+    const asr_sdm_control_msgs::msg::RobotCommand & cmd, const amphix::JointVelocity3D & joint_velocity)
   {
     std_msgs::msg::Float64MultiArray msg;
     msg.data.resize(kStateSize3D, 0.0);
@@ -589,11 +589,11 @@ private:
     msg.data[13] = cmd.vel.linear.x;
     msg.data[14] = cmd.vel.angular.y;
     msg.data[15] = cmd.vel.angular.z;
-    for (size_t i = 0; i < asr::kNum3dJointDofs; ++i) {
+    for (size_t i = 0; i < amphix::kNum3dJointDofs; ++i) {
       msg.data[16 + i] = state_.joints.theta[i];
       msg.data[22 + i] = joint_velocity.theta_dot[i];
     }
-    for (size_t point = 0; point < asr::kNum3dPoints; ++point) {
+    for (size_t point = 0; point < amphix::kNum3dPoints; ++point) {
       msg.data[28 + 3 * point] = state_.body_points[point].x;
       msg.data[28 + 3 * point + 1] = state_.body_points[point].y;
       msg.data[28 + 3 * point + 2] = state_.body_points[point].z;
@@ -602,7 +602,7 @@ private:
   }
 
   void publishRobotState(
-    const asr_sdm_control_msgs::msg::RobotCommand & cmd, const asr::JointVelocity3D & joint_velocity,
+    const asr_sdm_control_msgs::msg::RobotCommand & cmd, const amphix::JointVelocity3D & joint_velocity,
     double dt = 0.0)
   {
     const auto stamp = node_->now();
@@ -644,13 +644,13 @@ private:
     odometry.pose.pose.position.y = state_.head_position.y;
     odometry.pose.pose.position.z = state_.head_position.z;
     odometry.pose.pose.orientation = odom_orientation;
-    const auto forward = asr::column(state_.head_frame, 0);
-    const auto pitch_axis = asr::column(state_.head_frame, 1);
-    const auto yaw_axis = asr::column(state_.head_frame, 2);
+    const auto forward = amphix::column(state_.head_frame, 0);
+    const auto pitch_axis = amphix::column(state_.head_frame, 1);
+    const auto yaw_axis = amphix::column(state_.head_frame, 2);
     odometry.twist.twist.linear.x = cmd.vel.linear.x * forward.x;
     odometry.twist.twist.linear.y = cmd.vel.linear.x * forward.y;
     odometry.twist.twist.linear.z = cmd.vel.linear.x * forward.z;
-    const auto omega_body = asr::headBodyAngularVelocity(
+    const auto omega_body = amphix::headBodyAngularVelocity(
       cmd.vel.angular.y, cmd.vel.angular.z, state_.head_frame);
     odometry.twist.twist.angular.x =
       omega_body.x * forward.x + omega_body.y * pitch_axis.x + omega_body.z * yaw_axis.x;
@@ -668,14 +668,14 @@ private:
     msg.header.frame_id = "front_unit_following_controller_3d";
     const int32_t screw_vel = scaleToInt32(
       cmd.vel.linear.x * screw_velocity_scale_, 1.0, -joint_angle_limit_, joint_angle_limit_);
-    msg.units_cmd.resize(asr::kNum3dJoints);
-    for (size_t joint = 0; joint < asr::kNum3dJoints; ++joint) {
+    msg.units_cmd.resize(amphix::kNum3dJoints);
+    for (size_t joint = 0; joint < amphix::kNum3dJoints; ++joint) {
       auto & unit = msg.units_cmd[joint];
       unit.unit_id = static_cast<int32_t>(joint);
       unit.screw1_vel = screw_vel;
       unit.screw2_vel = -screw_vel;
-      unit.joint1_angle = scaledJointAngle(asr::yawIndex(joint));
-      unit.joint2_angle = scaledJointAngle(asr::pitchIndex(joint));
+      unit.joint1_angle = scaledJointAngle(amphix::yawIndex(joint));
+      unit.joint2_angle = scaledJointAngle(amphix::pitchIndex(joint));
     }
     pub_control_cmd_->publish(msg);
   }
@@ -687,16 +687,16 @@ private:
   }
 
   rclcpp::Node::SharedPtr node_;
-  asr::AsrSdmKinematicModelParameters model_params_;
-  asr::FrontUnitController3DParameters controller_params_;
-  asr::HeadCommandMPCParameters mpc_params_;
-  std::unique_ptr<asr::AsrSdmKinematicModel> model_;
-  std::unique_ptr<asr::FrontUnitFollowingController3D> controller_;
-  std::unique_ptr<asr::HeadCommandMPC> mpc_;
-  asr::SimulationState3D state_;
+  amphix::AsrSdmKinematicModelParameters model_params_;
+  amphix::FrontUnitController3DParameters controller_params_;
+  amphix::HeadCommandMPCParameters mpc_params_;
+  std::unique_ptr<amphix::AsrSdmKinematicModel> model_;
+  std::unique_ptr<amphix::FrontUnitFollowingController3D> controller_;
+  std::unique_ptr<amphix::HeadCommandMPC> mpc_;
+  amphix::SimulationState3D state_;
   asr_sdm_control_msgs::msg::RobotCommand cmd_raw_{};
   asr_sdm_control_msgs::msg::RobotCommand cmd_cur_{};
-  asr::JointVelocity3D latest_joint_velocity_{};
+  amphix::JointVelocity3D latest_joint_velocity_{};
   asr_sdm_control_msgs::msg::RobotCommand last_mpc_cmd_{};
   bool have_last_mpc_cmd_{false};
   double mpc_max_linear_accel_{1.0};
@@ -748,7 +748,7 @@ int main(int argc, char ** argv)
 {
   rclcpp::init(argc, argv);
   auto nh = std::make_shared<rclcpp::Node>("control_manager_node");
-  asr_sdm::log::initialize("asr_sdm_control_manager");
+  amphix::log::initialize("asr_sdm_control_manager");
 
   AsrSdmControlManager control_manager;
   control_manager.init(nh);
@@ -757,7 +757,7 @@ int main(int argc, char ** argv)
   executor.add_node(nh);
   executor.spin();
 
-  asr_sdm::log::shutdown();
+  amphix::log::shutdown();
   rclcpp::shutdown();
   return 0;
 }

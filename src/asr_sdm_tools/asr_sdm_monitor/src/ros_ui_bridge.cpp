@@ -60,9 +60,9 @@ RosUiBridge::RosUiBridge(QObject *parent)
             discoverPlotTopics();
         });
 
-    executor_manager_ = std::make_unique<asr_sdm_monitor::RosExecutorManager>();
-    executor_manager_->addNode(asr_sdm_monitor::RosExecutorRole::Plot, plot_node_);
-    executor_manager_->addNode(asr_sdm_monitor::RosExecutorRole::Video, video_node_);
+    executor_manager_ = std::make_unique<amphix::monitor::RosExecutorManager>();
+    executor_manager_->addNode(amphix::monitor::RosExecutorRole::Plot, plot_node_);
+    executor_manager_->addNode(amphix::monitor::RosExecutorRole::Video, video_node_);
 
     ros_status_ = "Subscribed: /diagnostics; scanning ROS topics";
     emit rosStatusChanged();
@@ -77,7 +77,7 @@ void RosUiBridge::addHardwareNode(const rclcpp::Node::SharedPtr & node)
         return;
     }
 
-    executor_manager_->addNode(asr_sdm_monitor::RosExecutorRole::Hardware, node);
+    executor_manager_->addNode(amphix::monitor::RosExecutorRole::Hardware, node);
 }
 
 void RosUiBridge::startRosExecutors()

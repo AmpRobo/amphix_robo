@@ -10,7 +10,7 @@
 #include <mutex>
 #include <string>
 
-namespace amprobo
+namespace amphix
 {
 
 void TopoReplanFSM::init(const std::shared_ptr<rclcpp::Node> & nh)
@@ -685,4 +685,4 @@ void TopoReplanFSM::regionValuationVisCallback()
   region_valuation_pub_->publish(cloud);
 }
 // TopoReplanFSM::
-}  // namespace amprobo
+}  // namespace amphix

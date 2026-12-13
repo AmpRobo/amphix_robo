@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace asr
+namespace amphix
 {
 namespace geometry
 {
@@ -49,6 +49,6 @@ using std::swap;
 using std::vector;
 
 }  // namespace geometry
-}  // namespace asr
+}  // namespace amphix
 
 #endif  // BASE_HPP_

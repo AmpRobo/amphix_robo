@@ -8,7 +8,7 @@
 
 #include <vector>
 
-namespace amprobo
+namespace amphix
 {
 
 struct Astar3dOptions
@@ -37,6 +37,6 @@ private:
   std::vector<GridIndex> neighborOffsets() const;
 };
 
-}  // namespace amprobo
+}  // namespace amphix
 
 #endif  // ASR_SDM_GUIDANCE_PLANNER_PLANNER_ASTAR_3D_PLANNER_HPP_

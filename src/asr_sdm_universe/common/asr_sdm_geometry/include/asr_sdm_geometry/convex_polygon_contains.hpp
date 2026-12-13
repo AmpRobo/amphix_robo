@@ -4,7 +4,7 @@
 
 #include "polygon.hpp"
 
-namespace asr
+namespace amphix
 {
 namespace geometry
 {
@@ -39,6 +39,6 @@ inline int convex_polygon_contains(const Polygon & Q, const Point & p)
 }
 
 }  // namespace geometry
-}  // namespace asr
+}  // namespace amphix
 
 #endif  // CONVEX_POLYGON_CONTAINS_HPP_

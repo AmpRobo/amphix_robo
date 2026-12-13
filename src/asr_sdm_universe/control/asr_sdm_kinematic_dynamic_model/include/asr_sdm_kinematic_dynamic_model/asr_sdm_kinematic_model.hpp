@@ -11,7 +11,7 @@
 #include <array>
 #include <cstddef>
 
-namespace asr
+namespace amphix
 {
 
 struct AsrSdmKinematicModelParameters
@@ -108,6 +108,6 @@ private:
   std::array<pinocchio::FrameIndex, kNumPoints> body_point_frame_ids_{};
 };
 
-}  // namespace asr
+}  // namespace amphix
 
 #endif  // ASR_SDM_KINEMATIC_MODEL_HPP_

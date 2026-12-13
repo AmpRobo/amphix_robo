@@ -3,7 +3,7 @@
 #include <cctype>
 #include <cstdlib>
 
-namespace asr_sdm::log
+namespace amphix::log
 {
 
 namespace
@@ -76,4 +76,4 @@ std::string expandUserPath(const std::string & path)
   return result;
 }
 
-}  // namespace asr_sdm::log
+}  // namespace amphix::log

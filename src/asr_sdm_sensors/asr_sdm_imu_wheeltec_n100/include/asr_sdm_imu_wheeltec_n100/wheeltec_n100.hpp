@@ -38,7 +38,7 @@
 #define IMU_GYRO_COV {0.01, 0.01, 0.01}
 #define IMU_ACCEL_COV {0.05, 0.05, 0.05}
 
-namespace amp
+namespace amphix
 {
 struct WheeltecN100
 {
@@ -161,6 +161,6 @@ public:
   uint16_t CRC16_Table(const uint8_t * data, size_t len);
 }
 
-}  // namespace amp
+}  // namespace amphix
 
 #endif  // WHEELTEC_N100_HPP_

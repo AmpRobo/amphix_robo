@@ -46,24 +46,24 @@ kinodynamic front end and are intentionally not compiled.
 ```cpp
 #include <asr_sdm_guidance_planner/astar.h>
 
-std::unique_ptr<amprobo::Astar> geo_path_finder(new amprobo::Astar);
+std::unique_ptr<amphix::Astar> geo_path_finder(new amphix::Astar);
 geo_path_finder->setParam(node);          // reads the astar.* parameters from the node
 geo_path_finder->setEnvironment(edt_environment);
 geo_path_finder->init();
 
 geo_path_finder->reset();
-if (geo_path_finder->search(start_pt, end_pt) == amprobo::Astar::REACH_END) {
+if (geo_path_finder->search(start_pt, end_pt) == amphix::Astar::REACH_END) {
   std::vector<Eigen::Vector3d> path = geo_path_finder->getPath();
 }
 
-std::unique_ptr<amprobo::GuidancePlanner> curve_path_finder(new amprobo::GuidancePlanner);
+std::unique_ptr<amphix::GuidancePlanner> curve_path_finder(new amphix::GuidancePlanner);
 curve_path_finder->setParam(node);
 curve_path_finder->setEnvironment(edt_environment);
 curve_path_finder->init();
 
 curve_path_finder->reset();
 if (curve_path_finder->search(start_pt, start_yaw, start_pitch, end_pt, end_yaw, end_pitch) ==
-    amprobo::GuidancePlanner::REACH_END) {
+    amphix::GuidancePlanner::REACH_END) {
   std::vector<Eigen::Vector3d> path = curve_path_finder->getPath();
 }
 ```

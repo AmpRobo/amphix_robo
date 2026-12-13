@@ -27,7 +27,7 @@
 // #define CAN_EXT_FRAME 0x80
 // #define CAN_STD_FRAME 0x00
 
-namespace amp
+namespace amphix
 {
 struct Uart2CanFrame
 {
@@ -91,6 +91,6 @@ public:
   typedef std::shared_ptr<UART2CAN> Ptr;
 };
 
-}  // namespace amp
+}  // namespace amphix
 
 #endif  // UART2CAN_HPP_

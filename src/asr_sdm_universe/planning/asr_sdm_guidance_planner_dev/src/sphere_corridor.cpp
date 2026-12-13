@@ -11,7 +11,7 @@
 #include <limits>
 #include <sstream>
 
-namespace amprobo
+namespace amphix
 {
 
 namespace
@@ -335,4 +335,4 @@ SphereCorridorResult SphereCorridorGenerator::generate(
   return result;
 }
 
-}  // namespace amprobo
+}  // namespace amphix

@@ -10,7 +10,7 @@
 
 #include <memory>
 
-namespace amprobo
+namespace amphix
 {
 
 /* ---------- used for iterating all topo combination ---------- */
@@ -194,6 +194,6 @@ public:
   vector<Eigen::Vector3d> pathToGuidePts(vector<Eigen::Vector3d> & path, int pt_num);
 };
 
-}  // namespace amprobo
+}  // namespace amphix
 
 #endif

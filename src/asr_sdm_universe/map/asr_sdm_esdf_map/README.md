@@ -29,7 +29,7 @@ The class is used as a library:
 ESDFMap::Ptr esdf_map(new ESDFMap);
 esdf_map->initMap(node);
 
-amprobo::EDTEnvironment::Ptr edt_environment(new amprobo::EDTEnvironment);
+amphix::EDTEnvironment::Ptr edt_environment(new amphix::EDTEnvironment);
 edt_environment->setMap(esdf_map);
 ```
 

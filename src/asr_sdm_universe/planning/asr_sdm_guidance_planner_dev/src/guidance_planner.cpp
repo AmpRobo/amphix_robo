@@ -10,7 +10,7 @@
 #include <limits>
 #include <sstream>
 
-namespace amprobo
+namespace amphix
 {
 
 GuidancePlanner::GuidancePlanner(const GuidancePlannerOptions & options)
@@ -489,4 +489,4 @@ bool GuidancePlanner::findNearestSafePlanningPoint(
   return false;
 }
 
-}  // namespace amprobo
+}  // namespace amphix

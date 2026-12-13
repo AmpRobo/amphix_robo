@@ -17,7 +17,7 @@
 // Input: a signed distance field and a sequence of points
 // Output: the optimized sequence of points
 // The format of points: N x 3 matrix, each row is a point
-namespace amprobo
+namespace amphix
 {
 class BsplineOptimizer
 {
@@ -180,5 +180,5 @@ public:
 
   EIGEN_MAKE_ALIGNED_OPERATOR_NEW
 };
-}  // namespace amprobo
+}  // namespace amphix
 #endif

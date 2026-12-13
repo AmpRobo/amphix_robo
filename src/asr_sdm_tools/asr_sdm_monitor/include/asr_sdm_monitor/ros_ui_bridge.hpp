@@ -29,7 +29,7 @@
 #include <std_msgs/msg/string.hpp>
 #include <rosbag2_cpp/writer.hpp>
 
-namespace asr_sdm_monitor
+namespace amphix::monitor
 {
 class RosExecutorManager;
 }
@@ -429,7 +429,7 @@ private:
     rclcpp::Publisher<std_msgs::msg::String>::SharedPtr video_select_pub_;
     // Thread 2 handles Plot/Record, thread 3 handles video decoding, and
     // thread 4 handles the potentially blocking hardware monitors.
-    std::unique_ptr<asr_sdm_monitor::RosExecutorManager> executor_manager_;
+    std::unique_ptr<amphix::monitor::RosExecutorManager> executor_manager_;
     std::atomic_bool shutting_down_{false};
 
     QProcess *planning_simulator_process_ = nullptr;

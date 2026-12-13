@@ -9,7 +9,7 @@
 #include <limits>
 #include <sstream>
 
-namespace amprobo
+namespace amphix
 {
 
 namespace
@@ -221,4 +221,4 @@ OptimizerResult LbfgsPathOptimizer::optimize(
   return result;
 }
 
-}  // namespace amprobo
+}  // namespace amphix

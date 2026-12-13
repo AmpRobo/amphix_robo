@@ -63,7 +63,7 @@ std::array<Point, 5> body_points(
 
 int main()
 {
-  asr::RobotParameters params;
+  amphix::RobotParameters params;
   params.link_length = 0.25;
   params.screw_radius = 0.075;
   params.alpha = {-M_PI / 4.0, M_PI / 4.0, -M_PI / 4.0, M_PI / 4.0};
@@ -73,11 +73,11 @@ int main()
   constexpr double phi_limit = 0.85 * pi_value;
   constexpr size_t draw_stride = 12;
 
-  asr::FrontUnitFollowingController controller(params);
-  asr::RobotModel robot_model(params);
+  amphix::FrontUnitFollowingController controller(params);
+  amphix::RobotModel robot_model(params);
 
   Pose head{0., 0., pi_value / 2.};
-  asr::JointState state;
+  amphix::JointState state;
   state.phi = {0., 0., 0.};
   double t = 0.;
 
@@ -132,8 +132,8 @@ int main()
     omega_history.push_back(omega);
   };
 
-  auto step_simulation = [&](const asr::HeadCommand & cmd) {
-    const asr::JointVelocity joint_vel = controller.computeJointVelocity(cmd, state);
+  auto step_simulation = [&](const amphix::HeadCommand & cmd) {
+    const amphix::JointVelocity joint_vel = controller.computeJointVelocity(cmd, state);
     robot_model.computeScrewVelocity(cmd, state, joint_vel);
 
     for (size_t i = 0; i < state.phi.size(); ++i) {
@@ -219,7 +219,7 @@ int main()
 
   for (const auto & command : commands) {
     for (size_t i = 0; i < command.steps; ++i) {
-      const asr::HeadCommand head_cmd{command.v, command.omega};
+      const amphix::HeadCommand head_cmd{command.v, command.omega};
       step_simulation(head_cmd);
 
       if ((i + 1) % draw_stride == 0 || i + 1 == command.steps) {
@@ -235,7 +235,7 @@ int main()
     }
   }
 
-  const asr::HeadCommand final_cmd{0., 0.};
+  const amphix::HeadCommand final_cmd{0., 0.};
   const auto final_jv = controller.computeJointVelocity(final_cmd, state);
   const auto final_sv = robot_model.computeScrewVelocity(final_cmd, state, final_jv);
 

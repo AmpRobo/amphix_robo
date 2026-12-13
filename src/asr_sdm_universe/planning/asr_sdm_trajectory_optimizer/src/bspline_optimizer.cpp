@@ -10,7 +10,7 @@
 #include <limits>
 // using namespace std;
 
-namespace amprobo
+namespace amphix
 {
 
 const int BsplineOptimizer::SMOOTHNESS = (1 << 0);
@@ -709,4 +709,4 @@ Eigen::MatrixXd BsplineOptimizer::getControlPoints()
   return this->control_points_;
 }
 
-}  // namespace amprobo
+}  // namespace amphix

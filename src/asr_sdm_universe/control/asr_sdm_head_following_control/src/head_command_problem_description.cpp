@@ -4,7 +4,7 @@
 
 #include <cmath>
 
-namespace asr
+namespace amphix
 {
 namespace
 {
@@ -205,4 +205,4 @@ void HeadCommandProblemDescription::dVdx(
   out[4] = typeRNum(2) * p_cost_[12] * epitch;
 }
 
-}  // namespace asr
+}  // namespace amphix

@@ -8,7 +8,7 @@
 using namespace std;
 using namespace Eigen;
 
-namespace amprobo
+namespace amphix
 {
 Astar::~Astar()
 {
@@ -337,4 +337,4 @@ int Astar::timeToIndex(double time)
   return floor((time - time_origin_) * inv_time_resolution_);
 }
 
-}  // namespace amprobo
+}  // namespace amphix

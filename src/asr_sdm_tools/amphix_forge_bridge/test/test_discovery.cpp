@@ -12,7 +12,7 @@
 #include "amphix_forge_bridge/discovery.hpp"
 #include "amphix_forge_bridge/protocol.hpp"
 
-namespace afb = amphix_forge_bridge;
+namespace afb = amphix::forge_bridge;
 
 namespace
 {

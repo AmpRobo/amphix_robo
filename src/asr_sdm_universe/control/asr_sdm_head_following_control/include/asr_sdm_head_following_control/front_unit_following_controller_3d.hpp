@@ -6,7 +6,7 @@
 #include <array>
 #include <cstddef>
 
-namespace asr
+namespace amphix
 {
 
 constexpr size_t kNum3dJoints = 3;
@@ -142,6 +142,6 @@ private:
   FrontUnitController3DParameters params_;
 };
 
-}  // namespace asr
+}  // namespace amphix
 
 #endif  // FRONT_UNIT_FOLLOWING_CONTROLLER_3D_HPP_

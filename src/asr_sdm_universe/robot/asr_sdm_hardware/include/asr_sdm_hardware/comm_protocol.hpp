@@ -9,7 +9,7 @@
 #include <memory>
 #include <vector>
 
-namespace amp
+namespace amphix
 {
 
 class CommProtocol
@@ -76,6 +76,6 @@ private:
   UART2CAN::Ptr device_;
 };
 
-}  // namespace amp
+}  // namespace amphix
 
 #endif /* COMM_PROTOCOL_HPP_ */

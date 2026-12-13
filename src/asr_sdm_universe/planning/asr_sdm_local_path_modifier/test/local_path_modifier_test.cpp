@@ -21,7 +21,7 @@
 #include <string>
 #include <vector>
 
-namespace amprobo
+namespace amphix
 {
 
 class LocalPathModifierTestNode final : public rclcpp::Node
@@ -336,14 +336,14 @@ private:
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr topo_candidate_marker_pub_;
 };
 
-}  // namespace amprobo
+}  // namespace amphix
 
 int main(int argc, char ** argv)
 {
   rclcpp::init(argc, argv);
-  asr_sdm::log::initialize("local_path_modifier_test");
-  rclcpp::spin(std::make_shared<amprobo::LocalPathModifierTestNode>());
-  asr_sdm::log::shutdown();
+  amphix::log::initialize("local_path_modifier_test");
+  rclcpp::spin(std::make_shared<amphix::LocalPathModifierTestNode>());
+  amphix::log::shutdown();
   rclcpp::shutdown();
   return 0;
 }

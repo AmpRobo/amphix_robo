@@ -11,7 +11,7 @@
 #include <iostream>
 #include <utility>
 
-namespace amprobo
+namespace amphix
 {
 class EDTEnvironment
 {
@@ -47,6 +47,6 @@ public:
   typedef std::shared_ptr<EDTEnvironment> Ptr;
 };
 
-}  // namespace amprobo
+}  // namespace amphix
 
 #endif

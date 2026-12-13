@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace asr
+namespace amphix
 {
 
 Vec3 operator+(const Vec3 & a, const Vec3 & b)
@@ -395,4 +395,4 @@ JointVelocity3D FrontUnitFollowingController3D::step(
 }
 
 
-}  // namespace asr
+}  // namespace amphix

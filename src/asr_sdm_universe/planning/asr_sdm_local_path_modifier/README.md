@@ -309,7 +309,7 @@ ros2 topic pub --once /planning/clear_virtual_obstacles std_msgs/msg/Empty "{}"
 ```cpp
 #include <asr_sdm_local_path_modifier/topo_prm.h>
 
-auto topo_prm = std::make_shared<amprobo::TopologyPRM>();
+auto topo_prm = std::make_shared<amphix::TopologyPRM>();
 topo_prm->setEnvironment(edt_environment);  // before init(): init() reads the map resolution
 topo_prm->init(node);                       // declares and reads topo_prm.*
 
@@ -322,15 +322,15 @@ topo_prm->findTopoPaths(
 ```cpp
 #include <asr_sdm_local_path_modifier/topo_path_modifier.hpp>
 
-amprobo::TopoPathModifier modifier;
+amphix::TopoPathModifier modifier;
 modifier.setOptions(options);
 
-amprobo::CollisionChecker checker;
+amphix::CollisionChecker checker;
 checker.pointInCollision = ...;
 checker.segmentInCollision = ...;
 checker.clearance = ...;
 
-amprobo::TopoModifierResult result = modifier.modify(input_path, checker);
+amphix::TopoModifierResult result = modifier.modify(input_path, checker);
 // or: modifier.modify(input_path, map);  // MapQueryInterface overload
 ```
 
@@ -616,7 +616,7 @@ ros2 topic pub --once /planning/clear_virtual_obstacles std_msgs/msg/Empty "{}"
 ```cpp
 #include <asr_sdm_local_path_modifier/topo_prm.h>
 
-auto topo_prm = std::make_shared<amprobo::TopologyPRM>();
+auto topo_prm = std::make_shared<amphix::TopologyPRM>();
 topo_prm->setEnvironment(edt_environment);  // 必须在 init() 之前：init() 要读地图分辨率
 topo_prm->init(node);                       // 声明并读取 topo_prm.*
 
@@ -629,15 +629,15 @@ topo_prm->findTopoPaths(
 ```cpp
 #include <asr_sdm_local_path_modifier/topo_path_modifier.hpp>
 
-amprobo::TopoPathModifier modifier;
+amphix::TopoPathModifier modifier;
 modifier.setOptions(options);
 
-amprobo::CollisionChecker checker;
+amphix::CollisionChecker checker;
 checker.pointInCollision = ...;
 checker.segmentInCollision = ...;
 checker.clearance = ...;
 
-amprobo::TopoModifierResult result = modifier.modify(input_path, checker);
+amphix::TopoModifierResult result = modifier.modify(input_path, checker);
 // 或者：modifier.modify(input_path, map);  // MapQueryInterface 重载
 ```
 

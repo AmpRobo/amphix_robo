@@ -20,7 +20,7 @@
 #include <unordered_map>
 #include <utility>
 
-namespace amprobo
+namespace amphix
 {
 // #define REACH_HORIZON 1
 // #define REACH_END 2
@@ -190,6 +190,6 @@ public:
   EIGEN_MAKE_ALIGNED_OPERATOR_NEW
 };
 
-}  // namespace amprobo
+}  // namespace amphix
 
 #endif

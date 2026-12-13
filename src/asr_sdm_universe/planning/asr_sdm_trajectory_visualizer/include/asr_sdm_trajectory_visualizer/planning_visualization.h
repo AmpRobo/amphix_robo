@@ -20,7 +20,7 @@
 #include <vector>
 
 using std::vector;
-namespace amprobo
+namespace amphix
 {
 class PlanningVisualization
 {
@@ -124,5 +124,5 @@ public:
     fast_planner::NonUniformBspline & pitch, const double & dt);
   void drawYawPath(fast_planner::NonUniformBspline & pos, const vector<double> & yaw, const double & dt);
 };
-}  // namespace amprobo
+}  // namespace amphix
 #endif

@@ -4,7 +4,7 @@
 
 #include "point.hpp"
 
-namespace asr
+namespace amphix
 {
 namespace geometry
 {
@@ -25,6 +25,6 @@ inline Real get_smaller_angle(const Point & a, const Point & b, const Point & c)
 }
 
 }  // namespace geometry
-}  // namespace asr
+}  // namespace amphix
 
 #endif  // ANGLE_HPP_

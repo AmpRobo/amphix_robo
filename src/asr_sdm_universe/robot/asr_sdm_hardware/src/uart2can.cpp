@@ -4,7 +4,7 @@
 #include <sstream>
 #include <vector>
 
-namespace amp
+namespace amphix
 {
 
 UART2CAN::UART2CAN()
@@ -224,4 +224,4 @@ bool UART2CAN::readMsg(
   return true;
 }
 
-}  // namespace amp
+}  // namespace amphix

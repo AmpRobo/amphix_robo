@@ -10,7 +10,7 @@ int main(int argc, char * argv[])
   rclcpp::init(argc, argv);
 
   try {
-    auto node = std::make_shared<asr_sdm::log::LogCollectorNode>();
+    auto node = std::make_shared<amphix::log::LogCollectorNode>();
 
     rclcpp::executors::MultiThreadedExecutor executor;
     executor.add_node(node);

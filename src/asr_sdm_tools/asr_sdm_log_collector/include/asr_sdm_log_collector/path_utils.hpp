@@ -3,7 +3,7 @@
 
 #include <string>
 
-namespace asr_sdm::log
+namespace amphix::log
 {
 
 /// Expands a leading `~` plus `$VAR` and `${VAR}` references in a configured path.
@@ -15,6 +15,6 @@ namespace asr_sdm::log
 /// exactly as written.
 std::string expandUserPath(const std::string & path);
 
-}  // namespace asr_sdm::log
+}  // namespace amphix::log
 
 #endif  // ASR_SDM_LOG_COLLECTOR__PATH_UTILS_HPP_

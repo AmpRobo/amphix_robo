@@ -42,7 +42,7 @@
 #include "amphix_forge_bridge/mqtt_link.hpp"
 #include "amphix_forge_bridge/protocol.hpp"
 
-namespace amphix_forge_bridge
+namespace amphix::forge_bridge
 {
 
 namespace
@@ -551,14 +551,14 @@ private:
   std::unique_ptr<DiscoveryResponder> discovery_;
 };
 
-}  // namespace amphix_forge_bridge
+}  // namespace amphix::forge_bridge
 
 int main(int argc, char ** argv)
 {
   rclcpp::init(argc, argv);
   int status = 0;
   try {
-    rclcpp::spin(std::make_shared<amphix_forge_bridge::AmphixForgeBridge>());
+    rclcpp::spin(std::make_shared<amphix::forge_bridge::AmphixForgeBridge>());
   } catch (const std::exception & err) {
     std::cerr << "amphix_forge_bridge: " << err.what() << std::endl;
     status = 1;

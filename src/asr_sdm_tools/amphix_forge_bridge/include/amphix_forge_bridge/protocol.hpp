@@ -42,7 +42,7 @@
 #include <utility>
 #include <vector>
 
-namespace amphix_forge_bridge
+namespace amphix::forge_bridge
 {
 
 constexpr int kProtocolVersion = 2;
@@ -228,4 +228,4 @@ std::optional<double> batteryPercent(double percentage);
 /// `value` as a JSON number, or null.
 Json::Value nullable(std::optional<double> value);
 
-}  // namespace amphix_forge_bridge
+}  // namespace amphix::forge_bridge

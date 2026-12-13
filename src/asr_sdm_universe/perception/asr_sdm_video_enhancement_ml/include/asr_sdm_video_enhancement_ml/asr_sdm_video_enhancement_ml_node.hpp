@@ -11,7 +11,7 @@
 #include <sensor_msgs/msg/compressed_image.hpp>
 #include <tensorrt_common/engine.hpp>
 
-namespace asr
+namespace amphix
 {
 
 class VideoEnhancementMlNode : public rclcpp::Node
@@ -44,6 +44,6 @@ private:
   double accumulated_inference_ms_;
 };
 
-}  // namespace asr
+}  // namespace amphix
 
 #endif  // ASR_SDM_VIDEO_ENHANCEMENT_ML__ASR_SDM_VIDEO_ENHANCEMENT_ML_NODE_HPP_

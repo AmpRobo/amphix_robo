@@ -4,7 +4,7 @@
 
 #include "polygon.hpp"
 
-namespace asr
+namespace amphix
 {
 namespace geometry
 {
@@ -43,6 +43,6 @@ inline pair<int, int> convex_polygon_diameter(const Polygon & p)
 }
 
 }  // namespace geometry
-}  // namespace asr
+}  // namespace amphix
 
 #endif  // CONVEX_POLYGON_DIAMETER_HPP_

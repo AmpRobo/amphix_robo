@@ -16,7 +16,7 @@
 namespace enc = sensor_msgs::image_encodings;
 using std::placeholders::_1;
 
-namespace asr
+namespace amphix
 {
 
 VideoEnhancementMlNode::VideoEnhancementMlNode(const rclcpp::NodeOptions & options)
@@ -244,12 +244,12 @@ void VideoEnhancementMlNode::logStats(
     frame_count_, callback_fps, inference_fps);
 }
 
-}  // namespace asr
+}  // namespace amphix
 
 int main(int argc, char ** argv)
 {
   rclcpp::init(argc, argv);
-  rclcpp::spin(std::make_shared<asr::VideoEnhancementMlNode>());
+  rclcpp::spin(std::make_shared<amphix::VideoEnhancementMlNode>());
   rclcpp::shutdown();
   return 0;
 }

@@ -6,7 +6,7 @@
 
 #include <rclcpp/rclcpp.hpp>
 
-namespace asr_sdm_monitor
+namespace amphix::monitor
 {
 namespace system_monitor
 {
@@ -31,4 +31,4 @@ std::vector<rclcpp::Node::SharedPtr> createSystemMonitorNodes(
     const rclcpp::NodeOptions & node_options = rclcpp::NodeOptions());
 
 }  // namespace system_monitor
-}  // namespace asr_sdm_monitor
+}  // namespace amphix::monitor

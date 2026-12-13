@@ -4,7 +4,7 @@
 
 #include "line.hpp"
 
-namespace asr
+namespace amphix
 {
 namespace geometry
 {
@@ -18,6 +18,6 @@ inline Point cross_point_ll(const Line & l, const Line & m)
 }
 
 }  // namespace geometry
-}  // namespace asr
+}  // namespace amphix
 
 #endif  // CROSS_POINT_LL_HPP_

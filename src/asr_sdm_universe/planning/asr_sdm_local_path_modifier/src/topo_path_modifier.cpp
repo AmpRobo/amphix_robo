@@ -16,7 +16,7 @@
 #include <unordered_set>
 #include <utility>
 
-namespace amprobo
+namespace amphix
 {
 namespace
 {
@@ -1338,4 +1338,4 @@ void TopoPathModifier::appendUnique(
   }
 }
 
-}  // namespace amprobo
+}  // namespace amphix

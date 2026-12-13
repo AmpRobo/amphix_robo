@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace amprobo
+namespace amphix
 {
 
 struct VirtualObstacle
@@ -237,6 +237,6 @@ private:
   TopoModifierOptions options_;
 };
 
-}  // namespace amprobo
+}  // namespace amphix
 
 #endif  // TOPO_PATH_MODIFIER_HPP_

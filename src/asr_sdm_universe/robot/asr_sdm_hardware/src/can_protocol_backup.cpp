@@ -1,6 +1,6 @@
 #include "asr_sdm_control_manager/can_protocol.hpp"
 
-namespace amp
+namespace amphix
 {
 CANProtocol::CANProtocol()
 {
@@ -91,4 +91,4 @@ void CANProtocol::readCANMsg(uint16_t screwUnitID, std::vector<uint8_t> * msg)
   setsockopt(s, SOL_CAN_RAW, CAN_RAW_FILTER, &rfilter, sizeof(rfilter));
 }
 
-}  // namespace amp
+}  // namespace amphix

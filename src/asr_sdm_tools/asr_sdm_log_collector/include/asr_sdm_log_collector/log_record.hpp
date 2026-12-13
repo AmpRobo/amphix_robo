@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <string>
 
-namespace asr_sdm::log
+namespace amphix::log
 {
 
 /// One log line as it crossed the wire, with the origin's identity preserved.
@@ -60,6 +60,6 @@ LogRecord parseDatagram(
 /// that build records by hand instead of going through spdlog.
 std::string serializeRecord(const LogRecord & record);
 
-}  // namespace asr_sdm::log
+}  // namespace amphix::log
 
 #endif  // ASR_SDM_LOG_COLLECTOR__LOG_RECORD_HPP_

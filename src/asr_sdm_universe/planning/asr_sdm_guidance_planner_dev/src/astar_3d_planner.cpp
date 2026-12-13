@@ -9,7 +9,7 @@
 #include <queue>
 #include <sstream>
 
-namespace amprobo
+namespace amphix
 {
 
 namespace
@@ -199,4 +199,4 @@ PlanResult Astar3dPlanner::plan(
   return result;
 }
 
-}  // namespace amprobo
+}  // namespace amphix

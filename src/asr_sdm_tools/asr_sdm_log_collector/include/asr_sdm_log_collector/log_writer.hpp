@@ -14,7 +14,7 @@
 #include <mutex>
 #include <string>
 
-namespace asr_sdm::log
+namespace amphix::log
 {
 
 /// Persists collected records to rotating files: one file per originating node,
@@ -88,6 +88,6 @@ private:
   uint64_t unrouted_nodes_{0};
 };
 
-}  // namespace asr_sdm::log
+}  // namespace amphix::log
 
 #endif  // ASR_SDM_LOG_COLLECTOR__LOG_WRITER_HPP_

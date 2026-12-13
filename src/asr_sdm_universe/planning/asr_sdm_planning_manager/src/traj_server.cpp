@@ -373,7 +373,7 @@ int main(int argc, char ** argv)
   rclcpp::init(argc, argv);
   auto node = std::make_shared<rclcpp::Node>("traj_server");
   g_node = node;
-  asr_sdm::log::initialize("asr_sdm_planning_manager");
+  amphix::log::initialize("asr_sdm_planning_manager");
 
   node->declare_parameter("traj_server.initialpose_topic", std::string("/control/initial_pose"));
   const std::string initialpose_topic =
@@ -418,7 +418,7 @@ int main(int argc, char ** argv)
   SPDLOG_WARN("[Traj server]: ready.");
 
   rclcpp::spin(node);
-  asr_sdm::log::shutdown();
+  amphix::log::shutdown();
   rclcpp::shutdown();
 
   return 0;

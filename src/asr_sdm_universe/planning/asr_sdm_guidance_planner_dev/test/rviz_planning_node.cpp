@@ -24,7 +24,7 @@
 #include <sstream>
 #include <unordered_map>
 
-namespace amprobo
+namespace amphix
 {
 
 namespace
@@ -1355,4 +1355,4 @@ void RvizPlanningNode::publishStatusText(const std::string &) const
   // points.
 }
 
-}  // namespace amprobo
+}  // namespace amphix

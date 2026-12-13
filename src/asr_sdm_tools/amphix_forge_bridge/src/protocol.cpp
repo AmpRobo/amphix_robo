@@ -12,7 +12,7 @@
 #include <memory>
 #include <sstream>
 
-namespace amphix_forge_bridge
+namespace amphix::forge_bridge
 {
 
 namespace
@@ -480,4 +480,4 @@ Json::Value nullable(std::optional<double> value)
   return value && std::isfinite(*value) ? Json::Value(*value) : Json::Value(Json::nullValue);
 }
 
-}  // namespace amphix_forge_bridge
+}  // namespace amphix::forge_bridge

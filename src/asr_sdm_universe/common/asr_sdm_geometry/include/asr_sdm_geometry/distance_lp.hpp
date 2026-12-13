@@ -4,7 +4,7 @@
 
 #include "projection.hpp"
 
-namespace asr
+namespace amphix
 {
 namespace geometry
 {
@@ -15,6 +15,6 @@ inline Real distance_lp(const Line & l, const Point & p)
 }
 
 }  // namespace geometry
-}  // namespace asr
+}  // namespace amphix
 
 #endif  // DISTANCE_LP_HPP_

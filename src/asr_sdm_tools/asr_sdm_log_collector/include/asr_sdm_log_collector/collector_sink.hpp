@@ -13,7 +13,7 @@
 // Declared here rather than pulling <sys/socket.h> into a public header.
 struct sockaddr_storage;
 
-namespace asr_sdm::log
+namespace amphix::log
 {
 
 /// Ships formatted records to `asr_sdm_log_collector` as datagrams.
@@ -80,6 +80,6 @@ private:
   std::atomic<uint64_t> dropped_{0};
 };
 
-}  // namespace asr_sdm::log
+}  // namespace amphix::log
 
 #endif  // ASR_SDM_LOG_COLLECTOR__COLLECTOR_SINK_HPP_

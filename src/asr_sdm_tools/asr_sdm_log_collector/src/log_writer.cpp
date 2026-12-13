@@ -21,7 +21,7 @@
 #include <utility>
 #include <vector>
 
-namespace asr_sdm::log
+namespace amphix::log
 {
 
 namespace
@@ -315,4 +315,4 @@ uint64_t LogWriter::unroutedNodeCount() const
   return unrouted_nodes_;
 }
 
-}  // namespace asr_sdm::log
+}  // namespace amphix::log

@@ -5,7 +5,7 @@
 #include "ccw.hpp"
 #include "polygon.hpp"
 
-namespace asr
+namespace amphix
 {
 namespace geometry
 {
@@ -21,6 +21,6 @@ inline bool is_convex_polygon(const Polygon & p)
 }
 
 }  // namespace geometry
-}  // namespace asr
+}  // namespace amphix
 
 #endif  // IS_CONVEX_POLYGON_HPP_

@@ -4,7 +4,7 @@
 #include <cmath>
 #include <vector>
 
-namespace asr
+namespace amphix
 {
 
 struct HeadCommand
@@ -35,6 +35,6 @@ struct RobotParameters
   std::vector<double> alpha;
 };
 
-}  // namespace asr
+}  // namespace amphix
 
 #endif  // ASR_SDM_HEAD_FOLLOWING_CONTROL_TYPES_HPP_

@@ -14,7 +14,7 @@
 using namespace std;
 using namespace Eigen;
 
-namespace amprobo
+namespace amphix
 {
 namespace
 {
@@ -207,4 +207,4 @@ bool GuidancePlanner::collisionFree(const Eigen::Vector3d & pt) const
   return edt_environment_->evaluateCoarseEDT(query, -1.0) > margin_;
 }
 
-}  // namespace amprobo
+}  // namespace amphix

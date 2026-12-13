@@ -4,7 +4,7 @@
 
 #include "polygon.hpp"
 
-namespace asr
+namespace amphix
 {
 namespace geometry
 {
@@ -34,6 +34,6 @@ inline Polygon convex_hull(Polygon & p, bool strict = true)
 }
 
 }  // namespace geometry
-}  // namespace asr
+}  // namespace amphix
 
 #endif  // CONVEX_HULL_HPP_

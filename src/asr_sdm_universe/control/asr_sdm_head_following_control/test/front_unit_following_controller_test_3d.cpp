@@ -74,7 +74,7 @@ bool has_nonzero_yaw_command(const std::vector<OfflineHeadCommand3D> & commands)
 }
 
 std::vector<double> values_for_point(
-  const std::vector<std::array<asr::Vec3, asr::kNum3dPoints>> & samples, size_t point,
+  const std::vector<std::array<amphix::Vec3, amphix::kNum3dPoints>> & samples, size_t point,
   char axis, size_t max_count = 0)
 {
   std::vector<double> values;
@@ -94,7 +94,7 @@ std::vector<double> values_for_point(
 }
 
 std::array<std::vector<double>, 3> values_for_body(
-  const std::array<asr::Vec3, asr::kNum3dPoints> & body)
+  const std::array<amphix::Vec3, amphix::kNum3dPoints> & body)
 {
   std::array<std::vector<double>, 3> values;
   for (auto & axis_values : values) {
@@ -118,14 +118,14 @@ void update_line3(
 }
 
 std::array<std::array<double, 2>, 3> body_history_limits(
-  const std::vector<std::array<asr::Vec3, asr::kNum3dPoints>> & samples,
-  const std::array<asr::Vec3, asr::kNum3dPoints> & initial_points, size_t max_count,
+  const std::vector<std::array<amphix::Vec3, amphix::kNum3dPoints>> & samples,
+  const std::array<amphix::Vec3, amphix::kNum3dPoints> & initial_points, size_t max_count,
   double margin)
 {
-  asr::Vec3 min_value = initial_points[0];
-  asr::Vec3 max_value = initial_points[0];
+  amphix::Vec3 min_value = initial_points[0];
+  amphix::Vec3 max_value = initial_points[0];
 
-  auto expand = [&](const asr::Vec3 & p) {
+  auto expand = [&](const amphix::Vec3 & p) {
     min_value.x = std::min(min_value.x, p.x);
     min_value.y = std::min(min_value.y, p.y);
     min_value.z = std::min(min_value.z, p.z);
@@ -158,8 +158,8 @@ std::array<std::array<double, 2>, 3> body_history_limits(
 }
 
 void append_joint_history(
-  const std::array<double, asr::kNum3dJointDofs> & theta,
-  std::array<std::vector<double>, asr::kNum3dJointDofs> & theta_history)
+  const std::array<double, amphix::kNum3dJointDofs> & theta,
+  std::array<std::vector<double>, amphix::kNum3dJointDofs> & theta_history)
 {
   for (size_t i = 0; i < theta.size(); ++i) {
     theta_history[i].push_back(theta[i]);
@@ -185,7 +185,7 @@ double rms_lagged_difference(
 }
 
 SpatialRms lagged_spatial_rms(
-  const std::vector<std::array<asr::Vec3, asr::kNum3dPoints>> & samples,
+  const std::vector<std::array<amphix::Vec3, amphix::kNum3dPoints>> & samples,
   size_t reference_point, size_t follower_point, size_t lag_steps, size_t start_index = 0)
 {
   if (samples.size() <= lag_steps) {
@@ -198,8 +198,8 @@ SpatialRms lagged_spatial_rms(
   size_t count = 0;
   const size_t first = std::max(lag_steps, start_index);
   for (size_t i = first; i < samples.size(); ++i) {
-    const asr::Vec3 error = samples[i][follower_point] - samples[i - lag_steps][reference_point];
-    xyz_sum += asr::dot(error, error);
+    const amphix::Vec3 error = samples[i][follower_point] - samples[i - lag_steps][reference_point];
+    xyz_sum += amphix::dot(error, error);
     xy_sum += error.x * error.x + error.y * error.y;
     z_sum += error.z * error.z;
     ++count;
@@ -214,18 +214,18 @@ SpatialRms lagged_spatial_rms(
 }
 
 std::vector<double> lagged_spatial_error_history(
-  const std::vector<std::array<asr::Vec3, asr::kNum3dPoints>> & samples,
+  const std::vector<std::array<amphix::Vec3, amphix::kNum3dPoints>> & samples,
   size_t reference_point, size_t follower_point, size_t lag_steps)
 {
   std::vector<double> errors(samples.size(), 0.0);
   for (size_t i = lag_steps; i < samples.size(); ++i) {
-    errors[i] = asr::norm(samples[i][follower_point] - samples[i - lag_steps][reference_point]);
+    errors[i] = amphix::norm(samples[i][follower_point] - samples[i - lag_steps][reference_point]);
   }
   return errors;
 }
 
 double max_lagged_spatial_error(
-  const std::vector<std::array<asr::Vec3, asr::kNum3dPoints>> & samples,
+  const std::vector<std::array<amphix::Vec3, amphix::kNum3dPoints>> & samples,
   size_t reference_point, size_t follower_point, size_t lag_steps)
 {
   if (samples.size() <= lag_steps) {
@@ -236,23 +236,23 @@ double max_lagged_spatial_error(
   for (size_t i = lag_steps; i < samples.size(); ++i) {
     max_error = std::max(
       max_error,
-      asr::norm(samples[i][follower_point] - samples[i - lag_steps][reference_point]));
+      amphix::norm(samples[i][follower_point] - samples[i - lag_steps][reference_point]));
   }
   return max_error;
 }
 
 std::vector<double> cumulative_path_distance(
-  const std::vector<std::array<asr::Vec3, asr::kNum3dPoints>> & samples, size_t point)
+  const std::vector<std::array<amphix::Vec3, amphix::kNum3dPoints>> & samples, size_t point)
 {
   std::vector<double> distances(samples.size(), 0.0);
   for (size_t i = 1; i < samples.size(); ++i) {
-    distances[i] = distances[i - 1] + asr::norm(samples[i][point] - samples[i - 1][point]);
+    distances[i] = distances[i - 1] + amphix::norm(samples[i][point] - samples[i - 1][point]);
   }
   return distances;
 }
 
-asr::Vec3 interpolate_point_at_distance(
-  const std::vector<std::array<asr::Vec3, asr::kNum3dPoints>> & samples,
+amphix::Vec3 interpolate_point_at_distance(
+  const std::vector<std::array<amphix::Vec3, amphix::kNum3dPoints>> & samples,
   const std::vector<double> & distances, size_t point, double target_distance, size_t upper_index)
 {
   size_t hi = std::min(upper_index, distances.size() - 1);
@@ -270,7 +270,7 @@ asr::Vec3 interpolate_point_at_distance(
 }
 
 SpatialPathLagRms path_lagged_spatial_rms(
-  const std::vector<std::array<asr::Vec3, asr::kNum3dPoints>> & samples,
+  const std::vector<std::array<amphix::Vec3, amphix::kNum3dPoints>> & samples,
   size_t reference_point, size_t follower_point, double lag_distance, size_t start_index = 1)
 {
   if (samples.size() < 2 || lag_distance <= 0.0) {
@@ -288,10 +288,10 @@ SpatialPathLagRms path_lagged_spatial_rms(
       continue;
     }
 
-    const asr::Vec3 reference = interpolate_point_at_distance(
+    const amphix::Vec3 reference = interpolate_point_at_distance(
       samples, distances, reference_point, distances[i] - lag_distance, i);
-    const asr::Vec3 error = samples[i][follower_point] - reference;
-    xyz_sum += asr::dot(error, error);
+    const amphix::Vec3 error = samples[i][follower_point] - reference;
+    xyz_sum += amphix::dot(error, error);
     xy_sum += error.x * error.x + error.y * error.y;
     z_sum += error.z * error.z;
     ++count;
@@ -308,7 +308,7 @@ SpatialPathLagRms path_lagged_spatial_rms(
     count};
 }
 
-double max_abs_z_extent(const std::vector<std::array<asr::Vec3, asr::kNum3dPoints>> & samples)
+double max_abs_z_extent(const std::vector<std::array<amphix::Vec3, amphix::kNum3dPoints>> & samples)
 {
   double max_z = 0.0;
   for (const auto & sample : samples) {
@@ -319,13 +319,13 @@ double max_abs_z_extent(const std::vector<std::array<asr::Vec3, asr::kNum3dPoint
   return max_z;
 }
 
-std::array<double, asr::kNum3dJoints> adjacent_axis_angles(
-  const std::array<asr::Mat3, asr::kNum3dLinks> & link_frames)
+std::array<double, amphix::kNum3dJoints> adjacent_axis_angles(
+  const std::array<amphix::Mat3, amphix::kNum3dLinks> & link_frames)
 {
-  std::array<double, asr::kNum3dJoints> angles{};
-  const auto axes = asr::linkAxes(link_frames);
+  std::array<double, amphix::kNum3dJoints> angles{};
+  const auto axes = amphix::linkAxes(link_frames);
   for (size_t i = 0; i < angles.size(); ++i) {
-    angles[i] = std::acos(std::clamp(asr::dot(axes[i], axes[i + 1]), -1.0, 1.0));
+    angles[i] = std::acos(std::clamp(amphix::dot(axes[i], axes[i + 1]), -1.0, 1.0));
   }
   return angles;
 }
@@ -348,25 +348,25 @@ int main()
   const size_t fixed_lag_steps = static_cast<size_t>(
     std::round(link_length / (fixed_lag_reference_velocity * dt)));
 
-  asr::FrontUnitController3DParameters params;
+  amphix::FrontUnitController3DParameters params;
   params.link_length = link_length;
   params.damping = damping;
   params.joint_rate_limit = joint_rate_limit;
   params.joint_limit = joint_limit;
   params.max_curvature = max_curvature;
   params.curvature_velocity_epsilon = curvature_velocity_epsilon;
-  const asr::FrontUnitFollowingController3D controller(params);
-  asr::SimulationState3D state = controller.makeInitialState();
-  asr::JointVelocity3D joint_velocity{};
+  const amphix::FrontUnitFollowingController3D controller(params);
+  amphix::SimulationState3D state = controller.makeInitialState();
+  amphix::JointVelocity3D joint_velocity{};
 
-  std::array<std::vector<double>, asr::kNum3dJointDofs> theta_history{};
+  std::array<std::vector<double>, amphix::kNum3dJointDofs> theta_history{};
   std::vector<double> time_history;
-  std::vector<std::array<asr::Vec3, asr::kNum3dPoints>> body_history;
+  std::vector<std::array<amphix::Vec3, amphix::kNum3dPoints>> body_history;
   std::vector<double> v_history;
   std::vector<double> pitch_rate_history;
   std::vector<double> yaw_rate_history;
   double max_observed_curvature = 0.0;
-  std::array<double, asr::kNum3dJoints> max_adjacent_axis_angle{};
+  std::array<double, amphix::kNum3dJoints> max_adjacent_axis_angle{};
 
   const auto initial_points = state.body_points;
 
@@ -492,10 +492,10 @@ int main()
     plt::tiledlayout(2, 2);
 
     auto pitch_axes = plt::nexttile();
-    plt::plot(pitch_axes, time_history, theta_history[asr::pitchIndex(0)], "b-");
+    plt::plot(pitch_axes, time_history, theta_history[amphix::pitchIndex(0)], "b-");
     plt::hold(pitch_axes, true);
-    plt::plot(pitch_axes, time_history, theta_history[asr::pitchIndex(1)], "r--");
-    plt::plot(pitch_axes, time_history, theta_history[asr::pitchIndex(2)], "m-.");
+    plt::plot(pitch_axes, time_history, theta_history[amphix::pitchIndex(1)], "r--");
+    plt::plot(pitch_axes, time_history, theta_history[amphix::pitchIndex(2)], "m-.");
     plt::title(pitch_axes, "Pitch joint angles");
     plt::xlabel(pitch_axes, "time [s]");
     plt::ylabel(pitch_axes, "pitch [rad]");
@@ -503,10 +503,10 @@ int main()
     plt::legend(pitch_axes, {"joint1 pitch", "joint2 pitch", "joint3 pitch"});
 
     auto yaw_axes = plt::nexttile();
-    plt::plot(yaw_axes, time_history, theta_history[asr::yawIndex(0)], "b-");
+    plt::plot(yaw_axes, time_history, theta_history[amphix::yawIndex(0)], "b-");
     plt::hold(yaw_axes, true);
-    plt::plot(yaw_axes, time_history, theta_history[asr::yawIndex(1)], "r--");
-    plt::plot(yaw_axes, time_history, theta_history[asr::yawIndex(2)], "m-.");
+    plt::plot(yaw_axes, time_history, theta_history[amphix::yawIndex(1)], "r--");
+    plt::plot(yaw_axes, time_history, theta_history[amphix::yawIndex(2)], "m-.");
     plt::title(yaw_axes, "Yaw joint angles");
     plt::xlabel(yaw_axes, "time [s]");
     plt::ylabel(yaw_axes, "yaw [rad]");
@@ -630,10 +630,10 @@ int main()
 
   // 8.1 常曲率圆弧稳态：相对 link1 的路径滞后误差 < 1mm
   {
-    asr::FrontUnitController3DParameters arc_params = params;
+    amphix::FrontUnitController3DParameters arc_params = params;
     arc_params.max_curvature = 2.0;
-    asr::FrontUnitFollowingController3D arc_controller(arc_params);
-    asr::SimulationState3D arc_state = arc_controller.makeInitialState();
+    amphix::FrontUnitFollowingController3D arc_controller(arc_params);
+    amphix::SimulationState3D arc_state = arc_controller.makeInitialState();
     constexpr double arc_v = 0.5;
     constexpr double arc_yaw_rate = 0.5;
     constexpr double arc_dt = 0.0025;
@@ -642,7 +642,7 @@ int main()
     const double arc_radius = arc_v / arc_yaw_rate;
     const double arc_lag = 2.0 * arc_radius * std::asin(link_length / (2.0 * arc_radius));
     const auto arc_cmd = makeRobotCommand(arc_v, 0.0, arc_yaw_rate);
-    std::vector<std::array<asr::Vec3, asr::kNum3dPoints>> arc_samples;
+    std::vector<std::array<amphix::Vec3, amphix::kNum3dPoints>> arc_samples;
     arc_samples.reserve(arc_steps);
 
     for (size_t k = 0; k < arc_steps; ++k) {
@@ -665,7 +665,7 @@ int main()
 
   // 8.2 直线归零：v=0.5 直线 2s，所有关节角 ≈ 0
   {
-    asr::SimulationState3D straight_state = controller.makeInitialState();
+    amphix::SimulationState3D straight_state = controller.makeInitialState();
     constexpr double straight_v = 0.5;
     constexpr double straight_dt = 0.02;
     constexpr size_t straight_steps = 100;
@@ -690,7 +690,7 @@ int main()
   // 8.3 纯偏航/纯俯仰无串扰
   {
     // 纯偏航：只有 yaw 关节应有非零速率
-    asr::SimulationState3D yaw_state = controller.makeInitialState();
+    amphix::SimulationState3D yaw_state = controller.makeInitialState();
     constexpr double yaw_v = 0.3;
     constexpr double yaw_yaw_rate = 0.4;
     constexpr double yaw_dt = 0.02;
@@ -699,9 +699,9 @@ int main()
     double max_pitch_dot = 0.0;
     for (size_t k = 0; k < yaw_steps; ++k) {
       const auto vel = controller.step(yaw_cmd, yaw_dt, yaw_state);
-      for (size_t j = 0; j < asr::kNum3dJoints; ++j) {
+      for (size_t j = 0; j < amphix::kNum3dJoints; ++j) {
         max_pitch_dot = std::max(
-          max_pitch_dot, std::abs(vel.theta_dot[asr::pitchIndex(j)]));
+          max_pitch_dot, std::abs(vel.theta_dot[amphix::pitchIndex(j)]));
       }
     }
     const bool yaw_only_ok = max_pitch_dot < 1e-9;
@@ -712,16 +712,16 @@ int main()
     }
 
     // 纯俯仰：只有 pitch 关节应有非零速率
-    asr::SimulationState3D pitch_state = controller.makeInitialState();
+    amphix::SimulationState3D pitch_state = controller.makeInitialState();
     constexpr double pitch_v = 0.3;
     constexpr double pitch_pitch_rate = 0.3;
     const auto pitch_cmd = makeRobotCommand(pitch_v, pitch_pitch_rate, 0.0);
     double max_yaw_dot = 0.0;
     for (size_t k = 0; k < yaw_steps; ++k) {
       const auto vel = controller.step(pitch_cmd, yaw_dt, pitch_state);
-      for (size_t j = 0; j < asr::kNum3dJoints; ++j) {
+      for (size_t j = 0; j < amphix::kNum3dJoints; ++j) {
         max_yaw_dot = std::max(
-          max_yaw_dot, std::abs(vel.theta_dot[asr::yawIndex(j)]));
+          max_yaw_dot, std::abs(vel.theta_dot[amphix::yawIndex(j)]));
       }
     }
     const bool pitch_only_ok = max_yaw_dot < 1e-9;
@@ -744,12 +744,12 @@ int main()
     const auto arc_cmd = makeRobotCommand(arc_v, 0.0, arc_yaw_rate);
 
     auto run_with_damping = [&](double lam) {
-      asr::FrontUnitController3DParameters p = params;
+      amphix::FrontUnitController3DParameters p = params;
       p.max_curvature = 2.0;
       p.damping = lam;
-      asr::FrontUnitFollowingController3D ctrl(p);
-      asr::SimulationState3D st = ctrl.makeInitialState();
-      std::vector<std::array<asr::Vec3, asr::kNum3dPoints>> samples;
+      amphix::FrontUnitFollowingController3D ctrl(p);
+      amphix::SimulationState3D st = ctrl.makeInitialState();
+      std::vector<std::array<amphix::Vec3, amphix::kNum3dPoints>> samples;
       samples.reserve(arc_steps);
       for (size_t k = 0; k < arc_steps; ++k) {
         ctrl.step(arc_cmd, arc_dt, st);
@@ -779,11 +779,11 @@ int main()
     constexpr size_t steady_start = arc_steps / 2;
 
     auto run_arc_tail_lag = [&](double velocity) {
-      asr::FrontUnitController3DParameters arc_params = params;
+      amphix::FrontUnitController3DParameters arc_params = params;
       arc_params.max_curvature = 2.0;
-      asr::FrontUnitFollowingController3D ctrl(arc_params);
-      asr::SimulationState3D st = ctrl.makeInitialState();
-      std::vector<std::array<asr::Vec3, asr::kNum3dPoints>> samples;
+      amphix::FrontUnitFollowingController3D ctrl(arc_params);
+      amphix::SimulationState3D st = ctrl.makeInitialState();
+      std::vector<std::array<amphix::Vec3, amphix::kNum3dPoints>> samples;
       samples.reserve(arc_steps);
       const auto cmd = makeRobotCommand(velocity, 0.0, arc_yaw_rate);
       const double radius = std::abs(velocity / arc_yaw_rate);
@@ -809,7 +809,7 @@ int main()
 
   // 8.6 链式传播：螺旋指令下三处关节都应明显弯曲
   {
-    asr::SimulationState3D chain_state = controller.makeInitialState();
+    amphix::SimulationState3D chain_state = controller.makeInitialState();
     constexpr double chain_dt = 0.02;
     constexpr size_t chain_steps = 500;
     const auto chain_cmd = makeRobotCommand(0.10, 0.08, 0.10);
@@ -818,11 +818,11 @@ int main()
       controller.step(chain_cmd, chain_dt, chain_state);
     }
 
-    std::array<double, asr::kNum3dJoints> bend{};
-    for (size_t j = 0; j < asr::kNum3dJoints; ++j) {
+    std::array<double, amphix::kNum3dJoints> bend{};
+    for (size_t j = 0; j < amphix::kNum3dJoints; ++j) {
       bend[j] = std::hypot(
-        chain_state.joints.theta[asr::yawIndex(j)],
-        chain_state.joints.theta[asr::pitchIndex(j)]);
+        chain_state.joints.theta[amphix::yawIndex(j)],
+        chain_state.joints.theta[amphix::pitchIndex(j)]);
     }
     const bool chain_ok = bend[0] > 0.35 && bend[1] > 0.20 && bend[2] > 0.20;
     std::cout << "  8.6 Chain propagation: bend joint0/1/2=" << bend[0]
@@ -835,7 +835,7 @@ int main()
 
   // 8.7 关节限幅稳定性：高指令下不抖动、不发散
   {
-    asr::SimulationState3D limit_state = controller.makeInitialState();
+    amphix::SimulationState3D limit_state = controller.makeInitialState();
     constexpr double high_v = 0.12;
     constexpr double high_pitch = 0.35;
     constexpr double high_yaw = 0.35;
@@ -846,12 +846,12 @@ int main()
     bool stable = true;
     for (size_t k = 0; k < limit_steps; ++k) {
       controller.step(limit_cmd, limit_dt, limit_state);
-      const double tail_norm = asr::norm(limit_state.body_points[4]);
+      const double tail_norm = amphix::norm(limit_state.body_points[4]);
 
       // 检查所有关节角在限位内
-      for (size_t j = 0; j < asr::kNum3dJoints; ++j) {
-        const double y = limit_state.joints.theta[asr::yawIndex(j)];
-        const double p = limit_state.joints.theta[asr::pitchIndex(j)];
+      for (size_t j = 0; j < amphix::kNum3dJoints; ++j) {
+        const double y = limit_state.joints.theta[amphix::yawIndex(j)];
+        const double p = limit_state.joints.theta[amphix::pitchIndex(j)];
         if (std::abs(p) > params.joint_limit + 1e-9 || std::abs(y) > params.joint_limit + 1e-9) {
           stable = false;
         }
@@ -882,13 +882,13 @@ int main()
     const size_t table_lag_steps = static_cast<size_t>(
       std::round(table_link_length / (table_v * table_dt)));
 
-    asr::FrontUnitController3DParameters table_params = params;
+    amphix::FrontUnitController3DParameters table_params = params;
     table_params.link_length = table_link_length;
     table_params.max_curvature = 2.0;
     table_params.damping = 0.0;
-    asr::FrontUnitFollowingController3D table_ctrl(table_params);
-    asr::SimulationState3D table_hist_state = table_ctrl.makeInitialState();
-    std::vector<std::array<asr::Vec3, asr::kNum3dPoints>> table_samples;
+    amphix::FrontUnitFollowingController3D table_ctrl(table_params);
+    amphix::SimulationState3D table_hist_state = table_ctrl.makeInitialState();
+    std::vector<std::array<amphix::Vec3, amphix::kNum3dPoints>> table_samples;
     for (size_t k = 0; k < table_steps; ++k) {
       const double t = k * table_dt;
       const double yaw_rate = -table_omega_0 * std::cos(table_curvature_lambda * pi_value * t / 60.0);
@@ -947,26 +947,26 @@ int main()
   }
 
   std::cout << "Final yaw-pitch joint angles:" << std::endl;
-  for (size_t joint = 0; joint < asr::kNum3dJoints; ++joint) {
+  for (size_t joint = 0; joint < amphix::kNum3dJoints; ++joint) {
     std::cout << "  joint " << (joint + 1)
-              << ": yaw=" << state.joints.theta[asr::yawIndex(joint)]
-              << ", pitch=" << state.joints.theta[asr::pitchIndex(joint)] << std::endl;
+              << ": yaw=" << state.joints.theta[amphix::yawIndex(joint)]
+              << ", pitch=" << state.joints.theta[amphix::pitchIndex(joint)] << std::endl;
   }
 
   std::cout << "Delayed joint angle RMS error relative to joint 1:" << std::endl;
   std::cout << "  joint 2 lag=" << fixed_lag_steps * dt << "s pitch="
             << rms_lagged_difference(
-                 theta_history[asr::pitchIndex(0)], theta_history[asr::pitchIndex(1)], fixed_lag_steps)
+                 theta_history[amphix::pitchIndex(0)], theta_history[amphix::pitchIndex(1)], fixed_lag_steps)
             << ", yaw="
             << rms_lagged_difference(
-                 theta_history[asr::yawIndex(0)], theta_history[asr::yawIndex(1)], fixed_lag_steps)
+                 theta_history[amphix::yawIndex(0)], theta_history[amphix::yawIndex(1)], fixed_lag_steps)
             << std::endl;
   std::cout << "  joint 3 lag=" << 2 * fixed_lag_steps * dt << "s pitch="
             << rms_lagged_difference(
-                 theta_history[asr::pitchIndex(0)], theta_history[asr::pitchIndex(2)], 2 * fixed_lag_steps)
+                 theta_history[amphix::pitchIndex(0)], theta_history[amphix::pitchIndex(2)], 2 * fixed_lag_steps)
             << ", yaw="
             << rms_lagged_difference(
-                 theta_history[asr::yawIndex(0)], theta_history[asr::yawIndex(2)], 2 * fixed_lag_steps)
+                 theta_history[amphix::yawIndex(0)], theta_history[amphix::yawIndex(2)], 2 * fixed_lag_steps)
             << std::endl;
 
   auto print_path_lag_rms = [&](const std::string & label, size_t follower_point, double lag_distance) {

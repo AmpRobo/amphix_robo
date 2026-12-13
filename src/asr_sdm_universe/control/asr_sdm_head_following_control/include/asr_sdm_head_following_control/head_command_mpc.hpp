@@ -7,7 +7,7 @@
 
 #include <memory>
 
-namespace asr
+namespace amphix
 {
 
 struct HeadCommandMPCParameters
@@ -65,6 +65,6 @@ private:
   std::unique_ptr<Impl> impl_;
 };
 
-}  // namespace asr
+}  // namespace amphix
 
 #endif  // ASR_SDM_HEAD_FOLLOWING_CONTROL_HEAD_COMMAND_MPC_HPP_

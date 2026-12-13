@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace amprobo
+namespace amphix
 {
 
 struct LbfgsPathOptimizerOptions
@@ -57,6 +57,6 @@ private:
     const std::vector<Eigen::Vector3d> & raw_path) const;
 };
 
-}  // namespace amprobo
+}  // namespace amphix
 
 #endif  // ASR_SDM_GUIDANCE_PLANNER_OPTIMIZER_LBFGS_PATH_OPTIMIZER_HPP_

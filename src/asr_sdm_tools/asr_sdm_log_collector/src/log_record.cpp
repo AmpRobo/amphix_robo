@@ -7,7 +7,7 @@
 #include <cstring>
 #include <string_view>
 
-namespace asr_sdm::log
+namespace amphix::log
 {
 
 namespace
@@ -191,4 +191,4 @@ std::string serializeRecord(const LogRecord & record)
   return datagram;
 }
 
-}  // namespace asr_sdm::log
+}  // namespace amphix::log

@@ -9,7 +9,7 @@
 #include <rclcpp/clock.hpp>
 #include <rclcpp/time.hpp>
 
-namespace asr_sdm_monitor
+namespace amphix::monitor
 {
 namespace system_monitor
 {
@@ -44,4 +44,4 @@ std::vector<std::string> splitWhitespace(const std::string & text);
 std::vector<std::string> splitLines(const std::string & text);
 
 }  // namespace system_monitor
-}  // namespace asr_sdm_monitor
+}  // namespace amphix::monitor

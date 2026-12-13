@@ -4,7 +4,7 @@
 
 #include "polygon.hpp"
 
-namespace asr
+namespace amphix
 {
 namespace geometry
 {
@@ -22,6 +22,6 @@ inline Real area(const Polygon & p)
 }
 
 }  // namespace geometry
-}  // namespace asr
+}  // namespace amphix
 
 #endif  // AREA_HPP_

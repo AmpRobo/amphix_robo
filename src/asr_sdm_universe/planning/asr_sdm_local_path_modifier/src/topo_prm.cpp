@@ -12,7 +12,7 @@
 #include <numeric>
 #include <thread>
 
-namespace amprobo
+namespace amphix
 {
 TopologyPRM::TopologyPRM(/* args */)
 {
@@ -866,4 +866,4 @@ bool TopologyPRM::triangleVisib(Eigen::Vector3d pt, Eigen::Vector3d p1, Eigen::V
   return true;
 }
 // TopologyPRM::
-}  // namespace amprobo
+}  // namespace amphix

@@ -23,7 +23,7 @@
 #include <string>
 #include <vector>
 
-namespace amprobo
+namespace amphix
 {
 
 class RvizPlanningNode final : public rclcpp::Node
@@ -131,6 +131,6 @@ private:
   rclcpp::TimerBase::SharedPtr occupied_map_timer_;
 };
 
-}  // namespace amprobo
+}  // namespace amphix
 
 #endif  // ASR_SDM_GUIDANCE_PLANNER_NODE_RVIZ_PLANNING_NODE_HPP_

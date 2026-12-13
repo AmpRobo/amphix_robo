@@ -10,7 +10,7 @@
 #include <string>
 #include <thread>
 
-namespace amphix_forge_bridge
+namespace amphix::forge_bridge
 {
 
 enum class LogLevel { Debug, Info, Warn };
@@ -48,4 +48,4 @@ private:
   std::thread thread_;
 };
 
-}  // namespace amphix_forge_bridge
+}  // namespace amphix::forge_bridge

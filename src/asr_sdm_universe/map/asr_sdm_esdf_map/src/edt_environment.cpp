@@ -3,7 +3,7 @@
 
 #include <asr_sdm_esdf_map/edt_environment.hpp>
 
-namespace amprobo
+namespace amphix
 {
 /* ============================== edt_environment ==============================
  */
@@ -115,4 +115,4 @@ double EDTEnvironment::evaluateCoarseEDT(Eigen::Vector3d & pos, double time)
 }
 
 // EDTEnvironment::
-}  // namespace amprobo
+}  // namespace amphix

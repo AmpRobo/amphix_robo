@@ -5,7 +5,7 @@
 #include "cross_point_ll.hpp"
 #include "polygon.hpp"
 
-namespace asr
+namespace amphix
 {
 namespace geometry
 {
@@ -28,6 +28,6 @@ inline Polygon convex_polygon_cut(const Polygon & U, const Line & l)
 }
 
 }  // namespace geometry
-}  // namespace asr
+}  // namespace amphix
 
 #endif  // CONVEX_POLYGON_CUT_HPP_

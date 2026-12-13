@@ -7,7 +7,7 @@
 #include <Eigen/Core>
 #include <types.hpp>
 
-namespace amprobo
+namespace amphix
 {
 
 class PlannerBase
@@ -19,6 +19,6 @@ public:
     const MapQueryInterface & map, const Eigen::Vector3d & start, const Eigen::Vector3d & goal) = 0;
 };
 
-}  // namespace amprobo
+}  // namespace amphix
 
 #endif  // ASR_SDM_GUIDANCE_PLANNER_PLANNER_PLANNER_BASE_HPP_

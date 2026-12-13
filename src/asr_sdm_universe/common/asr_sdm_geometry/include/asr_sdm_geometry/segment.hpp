@@ -4,7 +4,7 @@
 
 #include "line.hpp"
 
-namespace asr
+namespace amphix
 {
 namespace geometry
 {
@@ -18,6 +18,6 @@ struct Segment : Line
 using Segments = vector<Segment>;
 
 }  // namespace geometry
-}  // namespace asr
+}  // namespace amphix
 
 #endif  // SEGMENT_HPP_

@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace asr_sdm::log
+namespace amphix::log
 {
 
 /// Aggregates the log output of every process on the robot into one place.
@@ -79,6 +79,6 @@ private:
   std::atomic<uint64_t> filtered_records_{0};
 };
 
-}  // namespace asr_sdm::log
+}  // namespace amphix::log
 
 #endif  // ASR_SDM_LOG_COLLECTOR__LOG_COLLECTOR_NODE_HPP_

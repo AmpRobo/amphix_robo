@@ -6,7 +6,7 @@
 #include "distance_lp.hpp"
 #include "line.hpp"
 
-namespace asr
+namespace amphix
 {
 namespace geometry
 {
@@ -17,6 +17,6 @@ inline bool is_intersect_cl(const Circle & c, const Line & l)
 }
 
 }  // namespace geometry
-}  // namespace asr
+}  // namespace amphix
 
 #endif  // IS_INTERSECT_CL_HPP_

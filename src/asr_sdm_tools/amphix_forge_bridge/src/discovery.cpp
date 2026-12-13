@@ -17,7 +17,7 @@
 
 #include "amphix_forge_bridge/protocol.hpp"
 
-namespace amphix_forge_bridge
+namespace amphix::forge_bridge
 {
 
 namespace
@@ -132,4 +132,4 @@ void DiscoveryResponder::closeSockets()
   }
 }
 
-}  // namespace amphix_forge_bridge
+}  // namespace amphix::forge_bridge

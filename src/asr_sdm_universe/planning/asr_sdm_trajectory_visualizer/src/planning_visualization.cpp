@@ -7,7 +7,7 @@
 
 using std::cout;
 using std::endl;
-namespace amprobo
+namespace amphix
 {
 PlanningVisualization::PlanningVisualization(const std::shared_ptr<rclcpp::Node> & nh)
 {
@@ -483,4 +483,4 @@ Eigen::Vector4d PlanningVisualization::getColor(double h, double alpha)
   return fcolor;
 }
 // PlanningVisualization::
-}  // namespace amprobo
+}  // namespace amphix

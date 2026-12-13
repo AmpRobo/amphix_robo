@@ -4,7 +4,7 @@
 
 #include "point.hpp"
 
-namespace asr
+namespace amphix
 {
 namespace geometry
 {
@@ -30,6 +30,6 @@ inline int ccw(const Point & a, Point b, Point c)
 }
 
 }  // namespace geometry
-}  // namespace asr
+}  // namespace amphix
 
 #endif  // CCW_HPP_

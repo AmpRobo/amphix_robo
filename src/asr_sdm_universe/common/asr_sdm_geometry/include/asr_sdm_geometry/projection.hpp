@@ -4,7 +4,7 @@
 
 #include "line.hpp"
 
-namespace asr
+namespace amphix
 {
 namespace geometry
 {
@@ -17,6 +17,6 @@ inline Point projection(const Line & l, const Point & p)
 }
 
 }  // namespace geometry
-}  // namespace asr
+}  // namespace amphix
 
 #endif  // PROJECTION_HPP_

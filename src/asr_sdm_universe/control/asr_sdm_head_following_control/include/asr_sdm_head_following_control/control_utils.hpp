@@ -3,7 +3,7 @@
 
 #include <cmath>
 
-namespace asr
+namespace amphix
 {
 
 inline double wrapAngle(double angle)
@@ -19,6 +19,6 @@ inline double wrapAngle(double angle)
   return angle;
 }
 
-}  // namespace asr
+}  // namespace amphix
 
 #endif  // ASR_SDM_HEAD_FOLLOWING_CONTROL_CONTROL_UTILS_HPP_

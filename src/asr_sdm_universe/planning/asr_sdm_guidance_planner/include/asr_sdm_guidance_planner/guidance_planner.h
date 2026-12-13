@@ -12,7 +12,7 @@
 #include <memory>
 #include <vector>
 
-namespace amprobo
+namespace amphix
 {
 
 class GuidancePlanner
@@ -73,6 +73,6 @@ public:
   typedef std::shared_ptr<GuidancePlanner> Ptr;
 };
 
-}  // namespace amprobo
+}  // namespace amphix
 
 #endif

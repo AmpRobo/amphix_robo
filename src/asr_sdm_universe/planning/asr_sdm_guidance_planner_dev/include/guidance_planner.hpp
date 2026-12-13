@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-namespace amprobo
+namespace amphix
 {
 
 struct GuidancePlannerOptions
@@ -80,6 +80,6 @@ private:
   LbfgsPathOptimizer optimizer_;
 };
 
-}  // namespace amprobo
+}  // namespace amphix
 
 #endif  // ASR_SDM_GUIDANCE_PLANNER_GUIDANCE_PLANNER_HPP_

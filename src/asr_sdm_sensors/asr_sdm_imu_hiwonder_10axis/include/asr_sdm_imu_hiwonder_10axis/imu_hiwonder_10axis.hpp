@@ -21,7 +21,7 @@
 #define FRAME_HEADER 0x55
 #define FRAME_SIZE 88
 
-namespace amp
+namespace amphix
 {
 class ImuHiWonder10Axis
 {
@@ -57,6 +57,6 @@ private:
 
   // typedef std::unique_ptr<ImuHiWonder10Axis> Ptr;
 };
-}  // namespace amp
+}  // namespace amphix
 
 #endif /* IMU_HIWONDER_10AXIS_HPP_ */

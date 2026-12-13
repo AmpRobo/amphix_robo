@@ -15,9 +15,9 @@ int main(int argc, char * argv[])
   const std::string node_name = argc > 1 ? argv[1] : "log_client_demo";
   const int rounds = argc > 2 ? std::atoi(argv[2]) : 5;
 
-  auto config = asr_sdm::log::configFromEnv(node_name);
+  auto config = amphix::log::configFromEnv(node_name);
   config.level = spdlog::level::trace;
-  asr_sdm::log::initialize(config);
+  amphix::log::initialize(config);
 
   for (int round = 0; round < rounds; ++round) {
     SPDLOG_TRACE("tick {}", round);
@@ -28,7 +28,7 @@ int main(int argc, char * argv[])
     std::this_thread::sleep_for(std::chrono::milliseconds{50});
   }
 
-  SPDLOG_INFO("finished, {} record(s) dropped", asr_sdm::log::droppedRecordCount());
-  asr_sdm::log::shutdown();
+  SPDLOG_INFO("finished, {} record(s) dropped", amphix::log::droppedRecordCount());
+  amphix::log::shutdown();
   return 0;
 }

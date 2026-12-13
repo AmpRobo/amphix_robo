@@ -6,7 +6,7 @@
 #include "projection.hpp"
 #include "segment.hpp"
 
-namespace asr
+namespace amphix
 {
 namespace geometry
 {
@@ -27,6 +27,6 @@ inline int is_intersect_cs(const Circle & c, const Segment & l)
 }
 
 }  // namespace geometry
-}  // namespace asr
+}  // namespace amphix
 
 #endif  // IS_INTERSECT_CS_HPP_

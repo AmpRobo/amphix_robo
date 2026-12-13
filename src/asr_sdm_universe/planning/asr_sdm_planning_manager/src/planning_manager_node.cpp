@@ -25,7 +25,7 @@ namespace backward
 backward::SignalHandling sh;
 }
 
-namespace amprobo
+namespace amphix
 {
 
 namespace
@@ -1394,16 +1394,16 @@ void PlanningManager::calcNextYaw(const double & last_yaw, double & yaw)
   }
 }
 
-}  // namespace amprobo
+}  // namespace amphix
 
 int main(int argc, char ** argv)
 {
   rclcpp::init(argc, argv);
   auto nh = std::make_shared<rclcpp::Node>("planning_manager_node");
-  asr_sdm::log::initialize("asr_sdm_planning_manager");
+  amphix::log::initialize("asr_sdm_planning_manager");
 
   {
-    amprobo::TopoReplanFSM topo_replan;
+    amphix::TopoReplanFSM topo_replan;
     topo_replan.init(nh);
 
     std::this_thread::sleep_for(std::chrono::seconds(1));
@@ -1415,7 +1415,7 @@ int main(int argc, char ** argv)
     executor.spin();
   }
 
-  asr_sdm::log::shutdown();
+  amphix::log::shutdown();
   rclcpp::shutdown();
 
   return 0;

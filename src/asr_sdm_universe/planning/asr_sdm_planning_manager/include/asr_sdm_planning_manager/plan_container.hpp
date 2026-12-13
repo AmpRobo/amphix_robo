@@ -17,7 +17,7 @@
 
 using std::vector;
 
-namespace amprobo
+namespace amphix
 {
 
 class GlobalTrajData
@@ -288,6 +288,6 @@ public:
   }
 };
 
-}  // namespace amprobo
+}  // namespace amphix
 
 #endif

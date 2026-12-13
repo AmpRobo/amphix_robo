@@ -26,7 +26,7 @@
 
 extern char ** environ;
 
-namespace afb = amphix_forge_bridge;
+namespace afb = amphix::forge_bridge;
 using namespace std::chrono_literals;
 
 namespace

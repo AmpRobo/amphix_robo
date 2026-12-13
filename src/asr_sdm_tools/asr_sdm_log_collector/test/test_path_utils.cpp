@@ -46,41 +46,41 @@ private:
 
 TEST_F(PathUtilsTest, LeavesPlainPathsAlone)
 {
-  EXPECT_EQ(asr_sdm::log::expandUserPath("/run/vehicle/log.sock"), "/run/vehicle/log.sock");
-  EXPECT_EQ(asr_sdm::log::expandUserPath(""), "");
+  EXPECT_EQ(amphix::log::expandUserPath("/run/vehicle/log.sock"), "/run/vehicle/log.sock");
+  EXPECT_EQ(amphix::log::expandUserPath(""), "");
 }
 
 TEST_F(PathUtilsTest, ExpandsBareAndBracedVariables)
 {
-  EXPECT_EQ(asr_sdm::log::expandUserPath("$HOME/log/vehicle"), "/home/tester/log/vehicle");
-  EXPECT_EQ(asr_sdm::log::expandUserPath("${HOME}/log/vehicle"), "/home/tester/log/vehicle");
-  EXPECT_EQ(asr_sdm::log::expandUserPath("$ASR_SDM_TEST_DIR/run"), "/data/logs/run");
+  EXPECT_EQ(amphix::log::expandUserPath("$HOME/log/vehicle"), "/home/tester/log/vehicle");
+  EXPECT_EQ(amphix::log::expandUserPath("${HOME}/log/vehicle"), "/home/tester/log/vehicle");
+  EXPECT_EQ(amphix::log::expandUserPath("$ASR_SDM_TEST_DIR/run"), "/data/logs/run");
   // A variable at the very end has no separator to stop the name scan.
-  EXPECT_EQ(asr_sdm::log::expandUserPath("$HOME"), "/home/tester");
+  EXPECT_EQ(amphix::log::expandUserPath("$HOME"), "/home/tester");
 }
 
 TEST_F(PathUtilsTest, ExpandsLeadingTildeOnly)
 {
-  EXPECT_EQ(asr_sdm::log::expandUserPath("~/log/vehicle"), "/home/tester/log/vehicle");
-  EXPECT_EQ(asr_sdm::log::expandUserPath("~"), "/home/tester");
+  EXPECT_EQ(amphix::log::expandUserPath("~/log/vehicle"), "/home/tester/log/vehicle");
+  EXPECT_EQ(amphix::log::expandUserPath("~"), "/home/tester");
   // Anywhere else a tilde is an ordinary character, as are backup file names.
-  EXPECT_EQ(asr_sdm::log::expandUserPath("/var/log/all.log~"), "/var/log/all.log~");
-  EXPECT_EQ(asr_sdm::log::expandUserPath("/var/~/log"), "/var/~/log");
+  EXPECT_EQ(amphix::log::expandUserPath("/var/log/all.log~"), "/var/log/all.log~");
+  EXPECT_EQ(amphix::log::expandUserPath("/var/~/log"), "/var/~/log");
 }
 
 TEST_F(PathUtilsTest, DropsUnsetVariablesLikeAShell)
 {
-  EXPECT_EQ(asr_sdm::log::expandUserPath("$ASR_SDM_TEST_MISSING/log"), "/log");
-  EXPECT_EQ(asr_sdm::log::expandUserPath("${ASR_SDM_TEST_MISSING}"), "");
+  EXPECT_EQ(amphix::log::expandUserPath("$ASR_SDM_TEST_MISSING/log"), "/log");
+  EXPECT_EQ(amphix::log::expandUserPath("${ASR_SDM_TEST_MISSING}"), "");
 }
 
 TEST_F(PathUtilsTest, KeepsTextThatIsNotAReference)
 {
   // A '$' with no name after it, and an unbalanced brace, stay as written rather
   // than silently eating the rest of the path.
-  EXPECT_EQ(asr_sdm::log::expandUserPath("/var/log/$"), "/var/log/$");
-  EXPECT_EQ(asr_sdm::log::expandUserPath("/var/$/log"), "/var/$/log");
-  EXPECT_EQ(asr_sdm::log::expandUserPath("/var/${HOME/log"), "/var/${HOME/log");
+  EXPECT_EQ(amphix::log::expandUserPath("/var/log/$"), "/var/log/$");
+  EXPECT_EQ(amphix::log::expandUserPath("/var/$/log"), "/var/$/log");
+  EXPECT_EQ(amphix::log::expandUserPath("/var/${HOME/log"), "/var/${HOME/log");
 }
 
 }  // namespace

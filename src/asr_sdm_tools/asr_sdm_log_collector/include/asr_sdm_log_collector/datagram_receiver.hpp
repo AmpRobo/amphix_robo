@@ -8,7 +8,7 @@
 #include <string>
 #include <thread>
 
-namespace asr_sdm::log
+namespace amphix::log
 {
 
 /// Owns one listening socket and pushes every datagram it receives into a
@@ -76,6 +76,6 @@ private:
   std::atomic<uint64_t> errors_{0};
 };
 
-}  // namespace asr_sdm::log
+}  // namespace amphix::log
 
 #endif  // ASR_SDM_LOG_COLLECTOR__DATAGRAM_RECEIVER_HPP_

@@ -42,14 +42,14 @@ asr_sdm_control_msgs::msg::RobotCommand makePlanningCommand(
 
 int main()
 {
-  asr::HeadCommandMPCParameters params;
+  amphix::HeadCommandMPCParameters params;
   params.Thor = 0.4;
   params.dt = 0.02;
   params.Nhor = 16;
   params.max_linear_velocity = 1.0;
-  asr::HeadCommandMPC mpc(params);
-  asr::FrontUnitFollowingController3D controller({0.25, 2.0, 1.57, 1.2, 1.0e-6, 0.02});
-  asr::SimulationState3D state = controller.makeInitialState();
+  amphix::HeadCommandMPC mpc(params);
+  amphix::FrontUnitFollowingController3D controller({0.25, 2.0, 1.57, 1.2, 1.0e-6, 0.02});
+  amphix::SimulationState3D state = controller.makeInitialState();
 
   const auto teleop = makeFeedforward(0.12, 0.0, 0.2);
   const auto teleop_out = mpc.compensate(teleop, teleop, state);
@@ -93,9 +93,9 @@ int main()
   {
     const double yaw_rate = 0.4;
     const double pitch_rate = -0.2;
-    const asr::Mat3 pitched = asr::multiply(asr::rotationZ(0.3), asr::rotationY(0.6));
-    const asr::Vec3 body = asr::headBodyAngularVelocity(pitch_rate, yaw_rate, pitched);
-    const asr::Vec3 world = asr::multiply(pitched, body);
+    const amphix::Mat3 pitched = amphix::multiply(amphix::rotationZ(0.3), amphix::rotationY(0.6));
+    const amphix::Vec3 body = amphix::headBodyAngularVelocity(pitch_rate, yaw_rate, pitched);
+    const amphix::Vec3 world = amphix::multiply(pitched, body);
     require(std::abs(world.z - yaw_rate) < 1.0e-9, "world yaw rate must equal commanded yaw rate");
     require(std::abs(body.y - pitch_rate) < 1.0e-9, "body y rate must equal commanded pitch rate");
     // Turn rate perpendicular to the heading is what the curvature limit constrains.

@@ -5,7 +5,7 @@
 #include "is_parallel.hpp"
 #include "line.hpp"
 
-namespace asr
+namespace amphix
 {
 namespace geometry
 {
@@ -19,6 +19,6 @@ inline bool is_intersect_ll(const Line & l, const Line & m)
 }
 
 }  // namespace geometry
-}  // namespace asr
+}  // namespace amphix
 
 #endif  // IS_INTERSECT_LL_HPP_

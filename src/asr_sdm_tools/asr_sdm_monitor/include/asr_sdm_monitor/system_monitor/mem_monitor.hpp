@@ -9,7 +9,7 @@
 #include <diagnostic_updater/diagnostic_updater.hpp>
 #include <rclcpp/rclcpp.hpp>
 
-namespace asr_sdm_monitor
+namespace amphix::monitor
 {
 namespace system_monitor
 {
@@ -39,4 +39,4 @@ private:
 };
 
 }  // namespace system_monitor
-}  // namespace asr_sdm_monitor
+}  // namespace amphix::monitor

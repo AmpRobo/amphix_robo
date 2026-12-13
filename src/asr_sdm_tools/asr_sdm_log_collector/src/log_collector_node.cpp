@@ -10,7 +10,7 @@
 #include <string>
 #include <utility>
 
-namespace asr_sdm::log
+namespace amphix::log
 {
 
 namespace
@@ -229,4 +229,4 @@ void LogCollectorNode::reportStatistics()
   RCLCPP_INFO(get_logger(), "Collected from %zu nodes (%s)", counts.size(), sources.str().c_str());
 }
 
-}  // namespace asr_sdm::log
+}  // namespace amphix::log

@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace asr_sdm::log
+namespace amphix::log
 {
 
 namespace
@@ -252,4 +252,4 @@ void DatagramReceiver::receiveLoop()
   }
 }
 
-}  // namespace asr_sdm::log
+}  // namespace amphix::log

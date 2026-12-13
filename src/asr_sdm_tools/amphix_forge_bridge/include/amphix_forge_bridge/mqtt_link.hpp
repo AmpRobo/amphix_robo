@@ -20,7 +20,7 @@
 struct mosquitto;
 struct mosquitto_message;
 
-namespace amphix_forge_bridge
+namespace amphix::forge_bridge
 {
 
 struct MqttConfig
@@ -101,4 +101,4 @@ private:
   std::set<int> acked_;
 };
 
-}  // namespace amphix_forge_bridge
+}  // namespace amphix::forge_bridge

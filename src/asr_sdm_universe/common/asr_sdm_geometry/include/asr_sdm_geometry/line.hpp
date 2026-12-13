@@ -4,7 +4,7 @@
 
 #include "point.hpp"
 
-namespace asr
+namespace amphix
 {
 namespace geometry
 {
@@ -73,6 +73,6 @@ struct Line
 using Lines = vector<Line>;
 
 }  // namespace geometry
-}  // namespace asr
+}  // namespace amphix
 
 #endif  // LINE_HPP_

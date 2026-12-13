@@ -71,16 +71,16 @@ public:
       imu_port.c_str(), imu_baudrate);
 
     // Initialize UART2CAN instance
-    uart2can_.reset(new amp::UART2CAN);
+    uart2can_.reset(new amphix::UART2CAN);
     uart2can_->initModules(
       uart2can_port, uart2can_baudrate, uart2can_can_id_mask, uart2can_can_frame_length,
       uart2can_uart_frame_head, uart2can_uart_frame_tail);
 
-    comm_protocol_ = std::make_unique<amp::CommProtocol>(uart2can_);
+    comm_protocol_ = std::make_unique<amphix::CommProtocol>(uart2can_);
 
     // Initialize IMU instance
     if (imu_enable) {
-      imu_hiwonder_10axis_.reset(new amp::ImuHiWonder10Axis);
+      imu_hiwonder_10axis_.reset(new amphix::ImuHiWonder10Axis);
       imu_hiwonder_10axis_->initModules(imu_port, imu_baudrate);
     }
 
@@ -168,9 +168,9 @@ private:
         // std::cout << "proceed_control_cmd_[" << i << "]: ";
         std::vector<uint8_t> uart2can_msg;
         comm_protocol_->setActuatorCMD(
-          amp::CommProtocol::REGISTER_SCREW_VEL, amp::CommProtocol::WRITE, proceed_control_cmd_,
+          amphix::CommProtocol::REGISTER_SCREW_VEL, amphix::CommProtocol::WRITE, proceed_control_cmd_,
           &uart2can_msg);
-        // uart2can_->sendMsg(uart2can_msg.data(), 0, amp::UART2CAN::CAN_EXT_FRAME, 8);
+        // uart2can_->sendMsg(uart2can_msg.data(), 0, amphix::UART2CAN::CAN_EXT_FRAME, 8);
       }
 
       // Clear the command buffer and reset the flag
@@ -186,9 +186,9 @@ private:
   rclcpp::Publisher<sensor_msgs::msg::Imu>::SharedPtr pub_imu_;
   rclcpp::Subscription<asr_sdm_control_msgs::msg::ActuatorCmd>::SharedPtr sub_control_cmd_;
 
-  amp::UART2CAN::Ptr uart2can_;
-  std::unique_ptr<amp::CommProtocol> comm_protocol_;
-  std::unique_ptr<amp::ImuHiWonder10Axis> imu_hiwonder_10axis_;
+  amphix::UART2CAN::Ptr uart2can_;
+  std::unique_ptr<amphix::CommProtocol> comm_protocol_;
+  std::unique_ptr<amphix::ImuHiWonder10Axis> imu_hiwonder_10axis_;
 
   // asr_sdm_control_msgs::msg::ActuatorCmd msg_robot_cmd_;
   std::vector<std::vector<int32_t>> proceed_control_cmd_;

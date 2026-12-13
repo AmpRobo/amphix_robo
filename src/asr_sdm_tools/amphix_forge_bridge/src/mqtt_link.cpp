@@ -12,7 +12,7 @@
 #include <thread>
 #include <utility>
 
-namespace amphix_forge_bridge
+namespace amphix::forge_bridge
 {
 
 namespace
@@ -282,4 +282,4 @@ void MqttLink::log(LogLevel level, const std::string & text) const
   }
 }
 
-}  // namespace amphix_forge_bridge
+}  // namespace amphix::forge_bridge

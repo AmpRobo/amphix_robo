@@ -33,7 +33,7 @@
 
 using std::vector;
 
-namespace amprobo
+namespace amphix
 {
 
 class TopoReplanFSM
@@ -133,6 +133,6 @@ public:
   EIGEN_MAKE_ALIGNED_OPERATOR_NEW
 };
 
-}  // namespace amprobo
+}  // namespace amphix
 
 #endif

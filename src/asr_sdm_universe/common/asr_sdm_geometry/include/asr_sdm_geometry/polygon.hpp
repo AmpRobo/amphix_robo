@@ -4,7 +4,7 @@
 
 #include "point.hpp"
 
-namespace asr
+namespace amphix
 {
 namespace geometry
 {
@@ -13,6 +13,6 @@ using Polygon = vector<Point>;
 using Polygons = vector<Polygon>;
 
 }  // namespace geometry
-}  // namespace asr
+}  // namespace amphix
 
 #endif  // POLYGON_HPP_

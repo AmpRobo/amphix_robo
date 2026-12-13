@@ -1,6 +1,6 @@
 #include "asr_sdm_imu_hiwonder_10axis/imu_hiwonder_10axis.hpp"
 
-namespace amp
+namespace amphix
 {
 ImuHiWonder10Axis::ImuHiWonder10Axis()
 : serial_(serial_new()), data_rxbuffer_(FRAME_SIZE), buffer_cleared_(false)
@@ -132,4 +132,4 @@ bool ImuHiWonder10Axis::readDataLoop(
   return true;
 }
 
-}  // namespace amp
+}  // namespace amphix

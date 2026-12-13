@@ -10,7 +10,7 @@
 
 #include "asr_sdm_monitor/system_monitor/monitor_utils.hpp"
 
-namespace asr_sdm_monitor
+namespace amphix::monitor
 {
 namespace system_monitor
 {
@@ -455,4 +455,4 @@ void CpuMonitor::updateUsageStatus(diagnostic_updater::DiagnosticStatusWrapper &
 }
 
 }  // namespace system_monitor
-}  // namespace asr_sdm_monitor
+}  // namespace amphix::monitor

@@ -66,7 +66,7 @@ void visualizeObj(int id);
 
 int main(int argc, char **argv) {
   rclcpp::init(argc, argv);
-  asr_sdm::log::initialize("obj_generator");
+  amphix::log::initialize("obj_generator");
   auto node = std::make_shared<rclcpp::Node>("dynamic_obj");
   g_node = node;
 
@@ -148,7 +148,7 @@ int main(int argc, char **argv) {
   time_change = node->now();
 
   rclcpp::spin(node);
-  asr_sdm::log::shutdown();
+  amphix::log::shutdown();
   rclcpp::shutdown();
 
   return 0;

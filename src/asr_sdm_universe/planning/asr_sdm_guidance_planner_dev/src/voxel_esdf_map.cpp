@@ -7,7 +7,7 @@
 #include <cmath>
 #include <limits>
 
-namespace amprobo
+namespace amphix
 {
 
 namespace
@@ -351,4 +351,4 @@ Eigen::Vector3d VoxelEsdfMap::gradient(const Eigen::Vector3d & position) const
   return grad.normalized();
 }
 
-}  // namespace amprobo
+}  // namespace amphix

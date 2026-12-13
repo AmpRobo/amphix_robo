@@ -8,7 +8,7 @@
 #include <memory>
 #include <string>
 
-namespace asr_sdm::log
+namespace amphix::log
 {
 
 struct ClientConfig
@@ -71,6 +71,6 @@ void shutdown();
 /// Records lost to a full queue or a refused socket, for health reporting.
 uint64_t droppedRecordCount();
 
-}  // namespace asr_sdm::log
+}  // namespace amphix::log
 
 #endif  // ASR_SDM_LOG_COLLECTOR__LOG_CLIENT_HPP_

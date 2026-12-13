@@ -10,7 +10,7 @@
 using namespace std;
 using namespace Eigen;
 
-namespace amprobo
+namespace amphix
 {
 KinodynamicAstar::~KinodynamicAstar()
 {
@@ -692,4 +692,4 @@ void KinodynamicAstar::stateTransit(
   state1 = phi_ * state0 + integral;
 }
 
-}  // namespace amprobo
+}  // namespace amphix

@@ -4,7 +4,7 @@
 
 #include "line.hpp"
 
-namespace asr
+namespace amphix
 {
 namespace geometry
 {
@@ -16,6 +16,6 @@ inline bool is_parallel(const Line & a, const Line & b)
 }
 
 }  // namespace geometry
-}  // namespace asr
+}  // namespace amphix
 
 #endif  // IS_PARALLEL_HPP_
