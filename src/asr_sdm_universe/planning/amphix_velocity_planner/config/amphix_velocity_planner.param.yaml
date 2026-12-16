@@ -1,0 +1,58 @@
+# amphix_velocity_planner parameters. Names in brackets are the Context-POMDP counterparts.
+/**:
+  ros__parameters:
+    control_rate: 3.0               # [Hz] planning cycles per second; one POMDP step per cycle (CONTROL_FREQ)
+
+    robot:
+      max_speed: 0.4                # [m/s] (VEL_MAX); planning_manager uses max_vel 0.4
+      acceleration: 0.3             # [m/s^2] ACCELERATE action (ACC_SPEED)
+      deceleration: 0.4             # [m/s^2] DECELERATE action (ACC_SPEED)
+      front_length: 0.5             # [m] reference point to front (CAR_FRONT)
+      rear_length: 0.5              # [m] reference point to rear (CAR_REAR)
+      radius: 0.25                  # [m] half width of the body
+
+    model:
+      crash_penalty: -1000.0        # times (v^2 + crash_base_speed_sq) (CRASH_PENALTY)
+      crash_base_speed_sq: 0.5      # (REWARD_BASE_CRASH_VEL)
+      speed_reward_factor: 0.5      # (REWARD_FACTOR_VEL)
+      decel_penalty: 0.1            # cost of DECELERATE (ActionPenalty)
+      accel_penalty: 0.0
+      collision_margin: 0.2         # [m] added to the robot and agent radii
+      stop_at_path_end: true        # false: the path end is only a planning horizon
+      goal_tolerance: 0.2           # [m]
+      goal_deceleration: 0.2        # [m/s^2] braking curve of the reference speed into the end
+      stop_speed: 0.02              # [m/s] at or below this the robot counts as stopped
+      agent_speed_noise: 0.2        # [m/s] (NOISE_PED_VEL)
+      agent_heading_noise: 0.314    # [rad] (NOISE_GOAL_ANGLE)
+      obs_position_resolution: 0.4  # [m] (POS_RLN)
+      obs_speed_resolution: 0.1     # [m/s] (VEL_RLN)
+      policy_lateral_buffer: 0.3    # [m] rollout policy: extra corridor half width
+      policy_gap_buffer: 0.5        # [m] rollout policy: gap kept to a blocking agent
+
+    belief:
+      constant_velocity_prior: 0.1  # prior of "keeps its current velocity"
+      stop_prior: 0.05              # prior of "stops"
+      smoothing: 0.05               # mixing toward the prior on each update (BELIEF_SMOOTHING)
+      agent_timeout: 1.0            # [s] forget agents not seen for this long
+      max_agents: 10                # nearest agents in the POMDP state (at most 20, N_PED_IN)
+      max_agent_distance: 15.0      # [m]
+      default_agent_radius: 0.3     # [m] when the object shape gives no size
+
+    solver:                         # HyP-DESPOT on the CPU
+      planning_time: 0.25           # [s] search time per cycle, below 1 / control_rate
+      num_scenarios: 50
+      search_depth: 12
+      discount: 0.95
+      max_policy_sim_len: 20
+      pruning_constant: 0.001
+      exploration_constant: 0.1
+      xi: 0.97
+      num_threads: 4                # 1: single-threaded DESPOT
+      seed: 42
+      quiet: true                   # drop HyP-DESPOT's per-search console output
+
+    max_path_deviation: 2.0         # [m] farther from the path: stop
+    odometry_timeout: 0.5           # [s] older odometry: stop
+    objects_timeout: 1.0            # [s] older objects: plan without agents
+    path_transient_local: false     # true when the path publisher is transient-local (latched)
+    publish_markers: true

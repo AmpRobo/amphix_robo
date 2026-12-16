@@ -1,7 +1,7 @@
 # ASR-SDM planning packages
 
 This directory contains the planning-side packages used by the ASR-SDM stack.
-Four executables use ROS 2 topics; the remaining packages are libraries called
+Five executables use ROS 2 topics; the remaining packages are libraries called
 by those nodes.
 
 [English](#english) · [中文](#中文)
@@ -23,6 +23,7 @@ by those nodes.
 | [`asr_sdm_trajectory_generator`](asr_sdm_trajectory_generator/) | Closed-form minimum-snap polynomial trajectory | library only; the legacy `traj_generator` node is not built |
 | [`asr_sdm_trajectory_visualizer`](asr_sdm_trajectory_visualizer/) | RViz markers for goals, paths, B-splines, heading | library used by `planning_manager_node` |
 | [`asr_sdm_planning_manager`](asr_sdm_planning_manager/) | Topological replan FSM, heading B-splines, trajectory execution | `planning_manager_node`, `traj_server`; msg `Bspline` |
+| [`amphix_velocity_planner`](amphix_velocity_planner/) | Longitudinal speed along a reference path: Context-POMDP-style POMDP over agent intentions, solved with HyP-DESPOT on the CPU | `velocity_planner_node`; msg `VelocityCommand` |
 
 Production dependencies are one-way:
 
@@ -183,6 +184,28 @@ The library does not publish. The test node does.
 It does **not** publish `/planning/modified_path`; it publishes all selected
 candidates.
 
+#### 5. `velocity_planner_node` (`amphix_velocity_planner`)
+
+Chooses KEEP / ACCELERATE / DECELERATE at 3 Hz along a given path. Not wired into
+the production chain yet: nothing publishes its inputs below or consumes its
+command. Topics as remapped by `amphix_velocity_planner.launch.py`; see the
+[package README](amphix_velocity_planner/README.md).
+
+**Subscribe**
+
+| Topic | Type | Role |
+|---|---|---|
+| `/planning/reference_path` | `nav_msgs/msg/Path` | Path to follow; its frame is the planning frame |
+| `/visual_slam/odom` | `nav_msgs/msg/Odometry` | Robot position and speed |
+| `/perception/object_recognition/objects` | `autoware_perception_msgs/msg/PredictedObjects` | Agents and their predicted paths (optional) |
+
+**Publish**
+
+| Topic | Type | Role |
+|---|---|---|
+| `/planning/velocity_command` | `amphix_velocity_planner/msg/VelocityCommand` | Target speed, acceleration, action, mode |
+| `/velocity_planner/debug/markers` | `visualization_msgs/msg/MarkerArray` | Robot body, agents, intention paths |
+
 ### Packages that do not publish
 
 - `asr_sdm_trajectory_optimizer`: B-spline optimizer library (L-BFGS)
@@ -239,8 +262,9 @@ source install/setup.bash
 
 ## 中文
 
-`planning` 目录里真正走 ROS topic 的是 4 个节点：`planning_manager_node`、
-`traj_server`、`rviz_astar_lbfgs_planner`、`local_path_modifier_test`。其余包是库。
+`planning` 目录里真正走 ROS topic 的是 5 个节点：`planning_manager_node`、
+`traj_server`、`rviz_astar_lbfgs_planner`、`local_path_modifier_test`、
+`velocity_planner_node`。其余包是库。
 
 正式规划路径：
 
@@ -387,6 +411,29 @@ launch 同时 remap 进程内 ESDF 地图输入（`/esdf_map/odom`、`/esdf_map/
 | `/planning/topo_candidate_paths` | `visualization_msgs/msg/MarkerArray` | TopologyPRM 选出的黄色候选绕行路径 |
 
 不发 `/planning/modified_path`，只发全部候选路径。
+
+#### 5. `velocity_planner_node`（`amphix_velocity_planner`，纵向速度规划）
+
+沿给定路径以 3 Hz 选择 保持 / 加速 / 减速：仿 Context-POMDP，对周围目标的意图
+（走哪条预测路径）建 POMDP，用 HyP-DESPOT 在 CPU 上求解。尚未接入正式链路：
+下面的输入目前没有节点发布，输出的速度指令也还没有节点使用。topic 名为
+`amphix_velocity_planner.launch.py` 重映射后的名字，详见
+[包 README](amphix_velocity_planner/README.md)。
+
+**Subscribe**
+
+| Topic | 类型 | 内容 |
+|---|---|---|
+| `/planning/reference_path` | `nav_msgs/msg/Path` | 要跟随的路径，其坐标系即规划坐标系 |
+| `/visual_slam/odom` | `nav_msgs/msg/Odometry` | 机器人位置与速度 |
+| `/perception/object_recognition/objects` | `autoware_perception_msgs/msg/PredictedObjects` | 目标及其预测路径（可选） |
+
+**Publish**
+
+| Topic | 类型 | 内容 |
+|---|---|---|
+| `/planning/velocity_command` | `amphix_velocity_planner/msg/VelocityCommand` | 目标速度、加速度、动作、模式 |
+| `/velocity_planner/debug/markers` | `visualization_msgs/msg/MarkerArray` | 机体、目标、意图路径 |
 
 ### 不发布 topic 的包
 
