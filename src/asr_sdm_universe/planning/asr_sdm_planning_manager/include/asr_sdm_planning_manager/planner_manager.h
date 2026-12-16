@@ -88,9 +88,9 @@ private:
   double hardClearance() const;
   // v_max(d) at pos, floored at minRetimeSpeed().
   double clearanceSpeedLimit(const Eigen::Vector3d & pos) const;
-  // Stretches the knot spans of traj that are faster than the clearance allows
-  // (and than max_vel / max_acc), leaving the boundary states unchanged.
-  // Returns the added duration.
+  // Times traj from scratch: each span runs at min(max_vel, v_max(d)), no
+  // faster than its turns allow, within max_acc, boundary states unchanged.
+  // Returns the change in duration, negative when traj got faster.
   double retimeForClearance(fast_planner::NonUniformBspline & traj);
 
   /* global trajectory helpers */

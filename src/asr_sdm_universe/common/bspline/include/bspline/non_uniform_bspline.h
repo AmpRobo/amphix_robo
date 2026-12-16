@@ -55,6 +55,9 @@ private:
 public:
   // Largest speed allowed at a position, for the spatial reallocateTime().
   using SpeedLimit = std::function<double(const Eigen::VectorXd&)>;
+  // Shortest time allowed between two consecutive velocity control points,
+  // given their directions, for resetTime().
+  using TurnTime = std::function<double(const Eigen::VectorXd&, const Eigen::VectorXd&)>;
 
 private:
   // Smallest speed_limit on the curve over the knots [u_(first), u_(last)].
@@ -107,6 +110,16 @@ public:
   // the curve still starts and ends in the same state; violations inside those
   // spans are not repaired. Returns true when nothing was too fast.
   bool   reallocateTime(const SpeedLimit& speed_limit, bool keep_boundary, bool show = false);
+  // Re-derives the knot spacing from scratch instead of stretching the current
+  // one: every knot interval the boundary states do not depend on is set to
+  // the shortest length that keeps the speed of each velocity control point
+  // within limit_vel_ and within speed_limit along the curve it shapes,
+  // and that gives each pair of consecutive velocity control points at least
+  // turn_time to turn. Spans may shrink as well as grow. The first 2p-1 and
+  // last 2p-1 intervals keep their length, so the start and end states do not
+  // change. Acceleration is not looked at; run reallocateTime() afterwards.
+  // Empty callbacks drop their bound.
+  void   resetTime(const SpeedLimit& speed_limit, const TurnTime& turn_time);
 
   /* for performance evaluation */
 

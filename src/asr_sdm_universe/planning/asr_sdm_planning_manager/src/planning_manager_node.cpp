@@ -840,6 +840,10 @@ bool PlanningManager::topoReplan(bool collide, const std::function<bool()> & abo
       }
       if (select_paths.size() == 0) {
         SPDLOG_WARN("No path.");
+        // The trajectory being followed stays, so must the time it started at.
+        // Left at time_now, the next check and replan read that trajectory
+        // from its start instead of from where the robot is.
+        local_data_.start_time_ = previous_start_time;
         return false;
       }
       plan_data_.addTopoPaths(graph, raw_paths, filtered_paths, select_paths);
@@ -872,9 +876,9 @@ bool PlanningManager::topoReplan(bool collide, const std::function<bool()> & abo
         "[planner]: candidate {} of {} selected", best_id, static_cast<int>(select_paths.size()));
       // refineTraj(best_traj, time_inc);
       retimeForClearance(best_traj);
-      // optimizeTopoBspline may have stretched the candidate past the window
-      // duration, and the retiming slows it down where it passes close to an
-      // obstacle; the global trajectory after it has to be delayed to match.
+      // The candidate no longer lasts as long as the window it replaces:
+      // optimizeTopoBspline timed it at max_vel and the retiming changed that
+      // again. The global trajectory after it is shifted by the difference.
       time_inc = best_traj.getTimeSum() - local_traj_duration;
       SPDLOG_INFO(
         "[planner]: window duration {:.2f} s, candidate {:.2f} s, time increase {:.2f} s",
@@ -1016,12 +1020,16 @@ double PlanningManager::clearanceSpeedLimit(const Eigen::Vector3d & pos) const
   return std::max(pp_.safety_.maxSpeed(esdf_map_->getDistance(pos)), minRetimeSpeed());
 }
 
-/* reallocateTime() with the global limit_vel_ replaced, span by span, by
- * min(max_vel, v_max(d)). Only the spans that are too fast are stretched, so
- * the trajectory keeps its speed in open space and slows down where it passes
- * close to an obstacle. The knot spans that fix the start state (the robot's
- * current motion) and the end state (the junction with the global trajectory)
- * are left alone. */
+/* Times traj from scratch on every call rather than stretching the timing it
+ * arrived with. resetTime() gives every span the duration that runs it at
+ * min(max_vel, v_max(d)), and on a nonholonomic robot at least the time its
+ * tangent needs to turn at max_yaw_rate / max_pitch_rate; spans may shrink as
+ * well as grow, so the trajectory speeds up again where it is clear. Stretching
+ * only used to carry every slowdown of an earlier window into the next one.
+ * reallocateTime() then stretches what still exceeds max_acc or, by sampling,
+ * v_max(d). The knot spans that fix the start state (the robot's current
+ * motion) and the end state (the junction with the global trajectory) are left
+ * alone. */
 double PlanningManager::retimeForClearance(fast_planner::NonUniformBspline & traj)
 {
   // limit_ratio_ caps every pass at 1.1, so a span can grow by 1.1^20 = 6.7x.
@@ -1039,6 +1047,29 @@ double PlanningManager::retimeForClearance(fast_planner::NonUniformBspline & tra
     };
   }
 
+  // The yaw / pitch rate is read between consecutive control-polygon edges,
+  // the same discretization the optimizer's heading hinges use.
+  fast_planner::NonUniformBspline::TurnTime turn_time;
+  if (pp_.nonholonomic_) {
+    turn_time = [this](const Eigen::VectorXd & d0, const Eigen::VectorXd & d1) {
+      double yaw0 = 0.0, pitch0 = 0.0, yaw1 = 0.0, pitch1 = 0.0;
+      if (
+        !headingFromVelocity(Eigen::Vector3d(d0(0), d0(1), d0(2)), yaw0, pitch0) ||
+        !headingFromVelocity(Eigen::Vector3d(d1(0), d1(1), d1(2)), yaw1, pitch1)) {
+        return 0.0;
+      }
+      double time = 0.0;
+      if (pp_.max_yaw_rate_ > 0.0) {
+        time = std::max(time, std::fabs(wrapToPi(yaw1 - yaw0)) / pp_.max_yaw_rate_);
+      }
+      if (pp_.max_pitch_rate_ > 0.0) {
+        time = std::max(time, std::fabs(pitch1 - pitch0) / pp_.max_pitch_rate_);
+      }
+      return time;
+    };
+  }
+  traj.resetTime(speed_limit, turn_time);
+
   bool feasible = false;
   int passes = 0;
   while (!feasible && passes < kMaxPasses) {
@@ -1047,9 +1078,9 @@ double PlanningManager::retimeForClearance(fast_planner::NonUniformBspline & tra
   }
 
   const double added = traj.getTimeSum() - duration0;
-  if (added > 1.0e-3) {
+  if (std::fabs(added) > 1.0e-3) {
     SPDLOG_INFO(
-      "[Retime]: {:.2f} s -> {:.2f} s in {} passes", duration0, duration0 + added, passes);
+      "[Retime]: {:.2f} s -> {:.2f} s, {} passes", duration0, duration0 + added, passes);
   }
   if (!feasible) {
     SPDLOG_WARN("[Retime]: still too fast for the clearance after {} passes", passes);
@@ -1105,15 +1136,16 @@ void PlanningManager::optimizeTopoBspline(
   double dt;
 
   ctrl_pts = reparamLocalTraj(start_t, duration, seg_num, dt);
-  // A detour is longer than the blocked window it replaces but inherits that
-  // window's duration, so heading rates start far above the hinge saturation
-  // knee. Stretch the knot span (capped) so the yaw / pitch terms can still
-  // shape the corner instead of sitting at cost ≈ 1 with a vanishing gradient.
-  // The fixed boundary points are retimed so the segment still leaves the
-  // current trajectory and joins the global one at their speed.
-  if (pp_.nonholonomic_ && duration > 1.0e-6 && pp_.max_vel_ > 1.0e-6) {
-    const double stretch =
-      std::min(pp_.max_time_lengthen_ratio_, std::max(1.0, guide_len / (pp_.max_vel_ * duration)));
+  /* The window's duration comes from the trajectory it was cut from, along
+   * with every slowdown earlier retimes put into it; a detour fitted to it
+   * smears those over its whole length, and the next window inherits the
+   * result. Every candidate is timed at guide_len / max_vel instead, whatever
+   * the window carried, and retimeForClearance() slows it down afterwards
+   * where the clearance or its turns require. The fixed boundary points are
+   * retimed so the segment still leaves the current trajectory and joins the
+   * global one at their speed. */
+  if (duration > 1.0e-6 && pp_.max_vel_ > 1.0e-6 && guide_len > 1.0e-6) {
+    const double stretch = guide_len / (pp_.max_vel_ * duration);
     retimeBoundaryCtrlPts(ctrl_pts, dt, dt * stretch);
     dt *= stretch;
   }

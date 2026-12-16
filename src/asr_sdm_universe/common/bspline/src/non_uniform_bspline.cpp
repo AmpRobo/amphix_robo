@@ -357,6 +357,81 @@ bool NonUniformBspline::reallocateTime(const SpeedLimit& speed_limit, bool keep_
   return fea;
 }
 
+void NonUniformBspline::resetTime(const SpeedLimit& speed_limit, const TurnTime& turn_time) {
+  // Interval k is [u_(k), u_(k+1)]. The start state depends on u_(0) .. u_(2p-1)
+  // and the end state on the spacing of the last 2p knots, so only intervals
+  // 2p-1 .. m-2p are free.
+  const int k_first = 2 * p_ - 1;
+  const int k_last  = m_ - 2 * p_;
+  if (k_last < k_first) return;
+
+  // A coincident pair of control points needs no time, but a zero interval
+  // would divide by zero in the derivative.
+  constexpr double kMinInterval = 1e-3;
+
+  const Eigen::MatrixXd P       = control_points_;
+  const int             vel_num = P.rows() - 1;
+  const auto            is_free = [&](int k) { return k >= k_first && k <= k_last; };
+
+  vector<double> length(m_), need(m_, 0.0);
+  for (int k = 0; k < m_; ++k) length[k] = u_(k + 1) - u_(k);
+
+  // Where a span runs is read off a uniform-knot copy. The curve itself moves a
+  // little whenever its knots change, and sampling it would make the result
+  // depend on the timing it replaces: resetting twice moved spans by up to 8%
+  // and never settled. On the copy the timing is a function of the control
+  // points alone; reallocateTime() afterwards checks the real curve.
+  NonUniformBspline reference(control_points_, p_, 1.0);
+
+  // Spreads a minimum total time over intervals first .. last: the locked ones
+  // count with their current length, the free ones share what is left.
+  const auto require = [&](int first, int last, double total) {
+    double locked = 0.0;
+    int    free   = 0;
+    for (int k = first; k <= last; ++k) {
+      if (k < 0 || k >= m_) continue;
+      if (is_free(k)) ++free;
+      else locked += length[k];
+    }
+    if (free == 0) return;
+    const double share = max(0.0, total - locked) / double(free);
+    for (int k = first; k <= last; ++k) {
+      if (k >= 0 && k < m_ && is_free(k)) need[k] = max(need[k], share);
+    }
+  };
+
+  // Velocity control point i is p (P_(i+1) - P_(i)) / (u_(i+p+1) - u_(i+1)).
+  for (int i = 0; i < vel_num; ++i) {
+    const Eigen::VectorXd dp = (P.row(i + 1) - P.row(i)).transpose();
+    // limit_vel_ bounds the speed here, not each axis as in reallocateTime():
+    // spans shrink right up to the limit, and on a diagonal the per-axis bound
+    // would let the speed reach sqrt(dim) times it.
+    double span = 0.0;
+    if (limit_vel_ > 0.0) span = p_ * dp.norm() / limit_vel_;
+    if (speed_limit) {
+      const double limit = max(reference.minSpeedLimit(i + 1, i + p_ + 1, speed_limit), 1e-6);
+      span = max(span, p_ * dp.norm() / limit);
+    }
+    require(i + 1, i + p_, span);
+  }
+
+  // Consecutive velocity control points sit (u_(i+p+1) - u_(i+2)) / (p-1) apart
+  // on the time axis, the mean of intervals i+2 .. i+p.
+  if (turn_time && p_ > 1) {
+    for (int i = 0; i + 1 < vel_num; ++i) {
+      const Eigen::VectorXd d0 = (P.row(i + 1) - P.row(i)).transpose();
+      const Eigen::VectorXd d1 = (P.row(i + 2) - P.row(i + 1)).transpose();
+      require(i + 2, i + p_, double(p_ - 1) * turn_time(d0, d1));
+    }
+  }
+
+  Eigen::VectorXd knot = u_;
+  for (int k = k_first; k < m_; ++k) {
+    knot(k + 1) = knot(k) + (is_free(k) ? max(need[k], kMinInterval) : length[k]);
+  }
+  u_ = knot;
+}
+
 void NonUniformBspline::lengthenTime(const double& ratio) {
   int num1 = 5;
   int num2 = getKnot().rows() - 1 - 5;

@@ -112,13 +112,14 @@ Phase 1 starts from the *colliding* local segment. `lambda5` has to outweigh
 carries no heading hinges; phase 2 adds them together with clearance and
 feasibility.
 
-A detour is longer than the window it replaces but inherits that window's
-duration, which saturates the heading hinges. `optimizeTopoBspline` therefore
-stretches the knot span by `guide_len / (max_vel · duration)`, capped at
-`max_time_lengthen_ratio`, before either phase runs. The fixed leading and
-trailing control points are recomputed for the new span, so the segment keeps
-the start and end velocity of the window. `topoReplan` records the extra time
-as `time_inc`, which delays the global trajectory after the segment by the
+The window's duration carries every slowdown earlier retimes put into the
+trajectory it was cut from. `optimizeTopoBspline` therefore does not inherit
+it: before either phase runs it rescales the knot span so that the candidate
+lasts `guide_len / max_vel`, which may shorten as well as lengthen it, and
+`retimeForClearance` slows it down afterwards where needed. The fixed leading
+and trailing control points are recomputed for the new span, so the segment
+keeps the start and end velocity of the window. `topoReplan` records the time
+difference as `time_inc`, which delays the global trajectory after the segment by the
 same amount; without it the reference jumps where the segment hands over to
 the global trajectory, and the next cut bends sharply back onto it.
 
@@ -138,7 +139,7 @@ with `robot_radius` \(r\), `min_margin` \(e_0\) and `time_headway` \(k\)
 | Where | What it does with \(d_{req}\) |
 |---|---|
 | `BsplineOptimizer::calcDistanceCost` | Hinge at \(d_{req}(v_i)\) instead of a fixed `dist0`. On the centre line of a narrow gap the ESDF gradient vanishes and the cost slows the trajectory instead. |
-| `PlanningManager::retimeForClearance` | `reallocateTime` with the global `limit_vel_` replaced, span by span, by \(\min(\text{max\_vel}, v_{max}(d))\). Only too-fast spans are stretched; the spans that fix the start state and the junction with the global trajectory are left alone. Runs on every `topoReplan` window, with or without a detour. |
+| `PlanningManager::retimeForClearance` | Times the window from scratch on every call: `NonUniformBspline::resetTime` gives each span the duration that runs it at \(\min(\text{max\_vel}, v_{max}(d))\) (speed, not per axis) and, on a nonholonomic robot, at least the time its tangent needs at `max_yaw_rate` / `max_pitch_rate`. Spans shrink as well as grow, so the trajectory speeds up again where it is clear. `reallocateTime` then stretches what still exceeds `max_acc` or, by sampling, \(v_{max}(d)\). The spans that fix the start state and the junction with the global trajectory are left alone. Runs on every `topoReplan` window, with or without a detour. |
 | `PlanningManager::checkTrajCollision` | A point is a violation when \(d < d_{req}(v)\), with half a voxel of slack. A violation that is only "too fast" is repaired by retiming (no topological search). |
 | hard clearance \(d_{req}(v_{min})\) | \(v_{min}\) is `manager.min_vel` on a nonholonomic robot. Closer than this no slowdown helps: it is the clearance `TopologyPRM` keeps (`topo_prm.clearance` is overridden), the one `findCollisionRange` uses, and the one behind the emergency stop (`manager.clearance_threshold` is now the arc length to such a point). |
 
@@ -156,7 +157,7 @@ These are used by the manager but are not `lambda*` terms:
 | Global reference | Closed-form **minimum snap** (`minSnapTraj`) through densified waypoints |
 | Candidate pick | `getJerk() * headingRateRatio()`; lowest wins. The ratio is the peak tangent yaw / pitch rate over the matching limit (1.0 if already feasible). |
 | Refine timing | `max(checkRatio(), headingRateRatio())`, then duration stretch capped by `max_time_lengthen_ratio` (`refineTraj`, currently not called) |
-| Clearance retiming | Per-span stretch until every span is below \(\min(\text{max\_vel}, v_{max}(d))\) and `max_acc` (`retimeForClearance`) |
+| Clearance retiming | Per-span durations from scratch for \(\min(\text{max\_vel}, v_{max}(d))\) and the heading rate limits, then stretched for `max_acc` (`retimeForClearance`) |
 
 ### Default weights (`topo_replan.yaml`)
 
@@ -224,10 +225,10 @@ ros2 launch asr_sdm_planning_manager asr_sdm_planning_manager.launch.py
 
 第一阶段初值仍在碰撞段上。`lambda5` 必须压过 `lambda1`，否则到不了绕障同伦。
 第一阶段不带偏航/俯仰铰链，它们在第二阶段与距离、可行性一起加入。绕障段比
-原窗口长却继承原时长，铰链会饱和，因此 `optimizeTopoBspline` 会按
-`guide_len / (max_vel · duration)` 拉长 knot span（不超过
-`max_time_lengthen_ratio`）。首尾固定的控制点按新的 knot span 重算，起点和终点速度
-保持与原窗口一致。`topoReplan` 把多出的时间记为 `time_inc`，局部段之后的全局轨迹
+原窗口长，而窗口时长里还带着之前重分配时间加的减速，因此 `optimizeTopoBspline` 不继承窗口
+时长，而是把 knot span 缩放到候选总时长为 `guide_len / max_vel`（可长可短），之后由
+`retimeForClearance` 按需减速。首尾固定的控制点按新的 knot span 重算，起点和终点速度
+保持与原窗口一致。`topoReplan` 把时间差记为 `time_inc`，局部段之后的全局轨迹
 整体推迟同样的时间；否则局部段交回全局轨迹的地方参考轨迹会跳变，下一次截取会在那里
 急弯回到全局轨迹。
 
@@ -239,9 +240,11 @@ ros2 launch asr_sdm_planning_manager asr_sdm_planning_manager.launch.py
 
 - 优化器 `calcDistanceCost`：铰链阈值从固定 `dist0` 换成 \(d_{req}(v_i)\)；窄缝中线上
   距离梯度接近 0，代价转而压速度。
-- 时间重分配 `retimeForClearance`：`reallocateTime` 里的全局 `limit_vel_` 换成每段的
-  \(\min(\text{max\_vel}, v_{max}(d))\)，只拉长超速的段；决定起点状态和与全局轨迹衔接处的
-  knot span 不动。每次 `topoReplan` 都会对窗口做一次，无论是否绕障。
+- 时间重分配 `retimeForClearance`：每次从标称时间重新算。`NonUniformBspline::resetTime`
+  让每段按 \(\min(\text{max\_vel}, v_{max}(d))\)（限速度大小，不是分轴）定时长；非完整约束时
+  还保证每段转向不超过 `max_yaw_rate` / `max_pitch_rate`。段可长可短，空旷处会重新提速。
+  之后 `reallocateTime` 只拉长仍超 `max_acc` 或（因采样）超 \(v_{max}(d)\) 的段。决定起点状态
+  和与全局轨迹衔接处的 knot span 不动。每次 `topoReplan` 都会对窗口做一次，无论是否绕障。
 - 轨迹检查 `checkTrajCollision`：\(d < d_{req}(v)\)（留半个体素余量）才算违规；只是
   “太快”的违规靠重新分配时间修复，不做拓扑搜索。
 - 硬间隙 \(d_{req}(v_{min})\)（非完整约束时 \(v_{min}\) = `manager.min_vel`）：比它更近
@@ -260,4 +263,4 @@ ros2 launch asr_sdm_planning_manager asr_sdm_planning_manager.launch.py
 - 全局参考：闭式 **minimum snap**
 - 多条拓扑候选：选 `getJerk() * headingRateRatio()` 最小的一条
 - 精修：按速度/加速度/航向角速度超限比拉长时间，再优化间隙（`refineTraj`，目前未调用）
-- 间隙重分配时间：逐段拉长，直到每段不超过 \(\min(\text{max\_vel}, v_{max}(d))\) 和 `max_acc`
+- 间隙重分配时间：逐段从头按 \(\min(\text{max\_vel}, v_{max}(d))\) 和航向角速度限制定时长，再按 `max_acc` 拉长
