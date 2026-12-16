@@ -221,6 +221,29 @@ double NonUniformBspline::checkRatio() {
 }
 
 bool NonUniformBspline::reallocateTime(bool show) {
+  return reallocateTime(SpeedLimit(), false, show);
+}
+
+double NonUniformBspline::minSpeedLimit(int first, int last, const SpeedLimit& speed_limit) {
+  // Clearance changes by at most the distance travelled, so a few samples per
+  // knot span keep the bound within a fraction of the span length.
+  constexpr int kSamplesPerSpan = 4;
+
+  const double t0      = max(u_(first), u_(p_));
+  const double t1      = min(u_(last), u_(m_ - p_));
+  const int    samples = max(1, (last - first) * kSamplesPerSpan);
+
+  double limit = speed_limit(evaluateDeBoor(t0));
+  if (t1 <= t0) return limit;
+  for (int s = 1; s <= samples; ++s) {
+    const double t = t0 + (t1 - t0) * double(s) / double(samples);
+    limit          = min(limit, speed_limit(evaluateDeBoor(t)));
+  }
+  return limit;
+}
+
+bool NonUniformBspline::reallocateTime(const SpeedLimit& speed_limit, bool keep_boundary,
+                                       bool show) {
   // SETY << "[Bspline]: total points size: " << control_points_.rows() << endl;
   // cout << "origin knots:\n" << u_.transpose() << endl;
   bool fea = true;
@@ -228,24 +251,41 @@ bool NonUniformBspline::reallocateTime(bool show) {
   Eigen::MatrixXd P         = control_points_;
   int             dimension = control_points_.cols();
 
+  /* Position, velocity and acceleration at the start depend on the knots up to
+   * u_(2p-1), and at the end on the spacing of the last 2p knots (lengthenTime
+   * leaves the same knots alone). Stretching velocity control point i moves the
+   * knots u_(i+2) .. u_(i+p+1), acceleration control point i the knots
+   * u_(i+3) .. u_(i+p+1); both shift every later knot rigidly. */
+  const int vel_first = keep_boundary ? 2 * p_ - 2 : 0;
+  const int vel_last  = keep_boundary ? n_ + 1 - 2 * p_ : P.rows() - 2;
+  const int acc_first = keep_boundary ? 2 * p_ - 3 : 0;
+  const int acc_last  = keep_boundary ? n_ + 1 - 2 * p_ : P.rows() - 3;
+
   double max_vel, max_acc;
 
   /* check vel feasibility and insert points */
-  for (int i = 0; i < P.rows() - 1; ++i) {
+  for (int i = max(0, vel_first); i <= min(vel_last, int(P.rows()) - 2); ++i) {
     Eigen::VectorXd vel = p_ * (P.row(i + 1) - P.row(i)) / (u_(i + p_ + 1) - u_(i + 1));
 
-    if (fabs(vel(0)) > limit_vel_ + 1e-4 || fabs(vel(1)) > limit_vel_ + 1e-4 ||
-        fabs(vel(2)) > limit_vel_ + 1e-4) {
+    max_vel = -1.0;
+    for (int j = 0; j < dimension; ++j) {
+      max_vel = max(max_vel, fabs(vel(j)));
+    }
 
+    double ratio = 0.0;
+    if (max_vel > limit_vel_ + 1e-4) ratio = max_vel / limit_vel_ + 1e-4;
+
+    // The velocity control point shapes the curve over u_(i+1) .. u_(i+p+1).
+    if (speed_limit) {
+      const double speed = vel.norm();
+      const double limit = minSpeedLimit(i + 1, i + p_ + 1, speed_limit);
+      if (speed > limit + 1e-4) ratio = max(ratio, speed / max(limit, 1e-6) + 1e-4);
+    }
+
+    if (ratio > 0.0) {
       fea = false;
       if (show) cout << "[Realloc]: Infeasible vel " << i << " :" << vel.transpose() << endl;
 
-      max_vel = -1.0;
-      for (int j = 0; j < dimension; ++j) {
-        max_vel = max(max_vel, fabs(vel(j)));
-      }
-
-      double ratio = max_vel / limit_vel_ + 1e-4;
       if (ratio > limit_ratio_) ratio = limit_ratio_;
 
       double time_ori = u_(i + p_ + 1) - u_(i + 1);
@@ -255,9 +295,6 @@ bool NonUniformBspline::reallocateTime(bool show) {
 
       for (int j = i + 2; j <= i + p_ + 1; ++j) {
         u_(j) += double(j - i - 1) * t_inc;
-        if (j <= 5 && j >= 1) {
-          // cout << "vel j: " << j << endl;
-        }
       }
 
       for (int j = i + p_ + 2; j < u_.rows(); ++j) {
@@ -267,23 +304,22 @@ bool NonUniformBspline::reallocateTime(bool show) {
   }
 
   /* acc feasibility */
-  for (int i = 0; i < P.rows() - 2; ++i) {
+  for (int i = max(0, acc_first); i <= min(acc_last, int(P.rows()) - 3); ++i) {
 
     Eigen::VectorXd acc = p_ * (p_ - 1) *
         ((P.row(i + 2) - P.row(i + 1)) / (u_(i + p_ + 2) - u_(i + 2)) -
          (P.row(i + 1) - P.row(i)) / (u_(i + p_ + 1) - u_(i + 1))) /
         (u_(i + p_ + 1) - u_(i + 2));
 
-    if (fabs(acc(0)) > limit_acc_ + 1e-4 || fabs(acc(1)) > limit_acc_ + 1e-4 ||
-        fabs(acc(2)) > limit_acc_ + 1e-4) {
+    max_acc = -1.0;
+    for (int j = 0; j < dimension; ++j) {
+      max_acc = max(max_acc, fabs(acc(j)));
+    }
+
+    if (max_acc > limit_acc_ + 1e-4) {
 
       fea = false;
       if (show) cout << "[Realloc]: Infeasible acc " << i << " :" << acc.transpose() << endl;
-
-      max_acc = -1.0;
-      for (int j = 0; j < dimension; ++j) {
-        max_acc = max(max_acc, fabs(acc(j)));
-      }
 
       double ratio = sqrt(max_acc / limit_acc_) + 1e-4;
       if (ratio > limit_ratio_) ratio = limit_ratio_;
@@ -294,7 +330,8 @@ bool NonUniformBspline::reallocateTime(bool show) {
       double delta_t  = time_new - time_ori;
       double t_inc    = delta_t / double(p_ - 1);
 
-      if (i == 1 || i == 2) {
+      // Legacy head handling for cubic splines; it moves the boundary knots.
+      if (!keep_boundary && (i == 1 || i == 2)) {
         // cout << "acc i: " << i << endl;
         for (int j = 2; j <= 5; ++j) {
           u_(j) += double(j - 1) * t_inc;
@@ -308,9 +345,6 @@ bool NonUniformBspline::reallocateTime(bool show) {
 
         for (int j = i + 3; j <= i + p_ + 1; ++j) {
           u_(j) += double(j - i - 2) * t_inc;
-          if (j <= 5 && j >= 1) {
-            // cout << "acc j: " << j << endl;
-          }
         }
 
         for (int j = i + p_ + 2; j < u_.rows(); ++j) {

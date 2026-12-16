@@ -6,6 +6,7 @@
 #include <sensor_msgs/point_cloud2_iterator.hpp>
 
 #include <chrono>
+#include <cmath>
 #include <functional>
 #include <mutex>
 #include <string>
@@ -520,15 +521,21 @@ void TopoReplanFSM::checkCollisionCallback()
 
   /* ---------- check trajectory ---------- */
   if (exec_state_ == EXEC_TRAJ || exec_state_ == REPLAN_TRAJ) {
-    double dist;
-    bool safe = planning_manager_->checkTrajCollision(dist);
+    double dist, hard_dist;
+    bool safe = planning_manager_->checkTrajCollision(dist, hard_dist);
     if (!safe) {
-      if (dist > planning_manager_->pp_.clearance_) {
-        SPDLOG_WARN("current traj {} m to collision", dist);
+      // Too fast for the clearance is repaired by replanning (retiming); only a
+      // point closer than the hard clearance right ahead stops the robot.
+      if (hard_dist > planning_manager_->pp_.clearance_) {
+        if (std::isfinite(hard_dist)) {
+          SPDLOG_WARN("current traj {} m to collision", hard_dist);
+        } else {
+          SPDLOG_WARN("current traj {} m to a speed-clearance violation", dist);
+        }
         collide_ = true;
         changeFSMExecState(REPLAN_TRAJ, "SAFETY");
       } else {
-        SPDLOG_ERROR("current traj {} m to collision, emergency stop!", dist);
+        SPDLOG_ERROR("current traj {} m to collision, emergency stop!", hard_dist);
         replan_pub_->publish(std_msgs::msg::Empty());
         have_target_ = false;
         changeFSMExecState(WAIT_TARGET, "SAFETY");

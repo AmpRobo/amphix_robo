@@ -57,7 +57,10 @@ The robot is treated as a nonholonomic head: body +x follows the path tangent
 (`R = Rz(yaw) * Ry(pitch)`). The optimizer penalizes yaw rate, pitch rate, and
 too-low forward speed on the position B-spline. After a topological detour is
 chosen, refinement only reallocates time (`manager.max_time_lengthen_ratio`) and
-trims clearance. `traj_server` then samples that heading into the twist fields
+trims clearance. Every replan window is then retimed span by span so that the
+speed stays below \(v_{max}(d)\) of the speed-dependent safety distance
+(`safety.*`, see the planning manager README): being close to an obstacle is
+fine, being close at speed is not. `traj_server` then samples that heading into the twist fields
 that `asr_sdm_control_manager` consumes.
 
 `planning_simulator` can start this chain with `planning:=enable`.
@@ -259,7 +262,9 @@ source install/setup.bash
 机器人按非完整头部处理：机体系 +x 跟随路径切向（`R = Rz(yaw) * Ry(pitch)`）。
 优化器在位置 B-spline 上惩罚偏航角速度、俯仰角速度和过低前向速度。
 选出拓扑绕行后，精修只重新分配时间（`manager.max_time_lengthen_ratio`）并修
-间隙。`traj_server` 再把该朝向采样进 `asr_sdm_control_manager` 使用的
+间隙。之后每个重规划窗口还会逐段重新分配时间，让速度不超过随速度变化的安全距离
+给出的 \(v_{max}(d)\)（`safety.*`，见 planning manager README）：离得近可以，离得近
+还开得快不行。`traj_server` 再把该朝向采样进 `asr_sdm_control_manager` 使用的
 twist 字段。
 
 `GuidancePlanner` 和 `TopoPathModifier` 还没有接到 `planning_manager`；

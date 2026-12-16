@@ -299,6 +299,7 @@ void PlanningManager::initPlanModules(const std::shared_ptr<rclcpp::Node> & nh)
   pp_.min_vel_ = node_->get_parameter("manager.min_vel").as_double();
   pp_.max_time_lengthen_ratio_ =
     std::max(1.0, node_->get_parameter("manager.max_time_lengthen_ratio").as_double());
+  pp_.safety_ = SafetyDistance::fromParams(node_);
 
   node_->declare_parameter("manager.use_guidance_planner", false);
   node_->declare_parameter("manager.use_topo_path", false);
@@ -333,7 +334,17 @@ void PlanningManager::initPlanModules(const std::shared_ptr<rclcpp::Node> & nh)
     topo_prm_.reset(new TopologyPRM);
     topo_prm_->setEnvironment(edt_environment_);
     topo_prm_->init(node_);
+    // Closer than hardClearance() no slowdown helps any more, so that is all
+    // the topological search has to keep clear of; topo_prm.clearance is
+    // overridden. Being closer than d_req(v) at speed is left to the retiming.
+    topo_prm_->clearance_ = hardClearance();
   }
+
+  SPDLOG_INFO(
+    "safety distance: d_req(v) = {:.2f} + {:.2f} + {:.2f} * |v|, hard clearance {:.2f} m at "
+    "{:.2f} m/s",
+    pp_.safety_.robot_radius, pp_.safety_.min_margin, pp_.safety_.time_headway, hardClearance(),
+    minRetimeSpeed());
 }
 
 void PlanningManager::setGlobalWaypoints(vector<Eigen::Vector3d> & waypoints)
@@ -387,11 +398,14 @@ void PlanningManager::setStartMotion(
   }
 }
 
-bool PlanningManager::checkTrajCollision(double & distance)
+bool PlanningManager::checkTrajCollision(double & distance, double & hard_distance)
 {
   // 0.02 s sampling skips any obstacle the trajectory crosses between samples.
   // At the speeds a folded spline actually reaches, that gap is many voxels.
   constexpr int kMaxSamples = 4096;
+
+  distance = std::numeric_limits<double>::infinity();
+  hard_distance = std::numeric_limits<double>::infinity();
 
   double t_now = (node_->now() - local_data_.start_time_).seconds();
   if (t_now < 0.0) t_now = 0.0;
@@ -403,42 +417,71 @@ bool PlanningManager::checkTrajCollision(double & distance)
   const double t0 = tm + t_now;
   const double t1 = tm + local_data_.duration_;
   const Eigen::Vector3d cur_pt = positionAt(local_data_.position_traj_, t0);
+  fast_planner::NonUniformBspline vel_traj = local_data_.position_traj_.getDerivative();
+
+  /* Close is not a violation by itself; close at speed is. The retiming bounds
+   * the speed from a few clearance samples per knot span while this check walks
+   * every voxel, so half a voxel of slack keeps the two from disagreeing about a
+   * trajectory the retiming already accepted. */
+  const double resolution = voxelResolution(esdf_map_);
+  const double hard = hardClearance();
+  const double slack = 0.5 * resolution;
+  const auto required = [&](double speed) {
+    return std::max(hard, pp_.safety_.required(speed) - slack);
+  };
 
   double arc = 0.0;
   Eigen::Vector3d prev = cur_pt;
+  double prev_speed = 0.0;
   bool have_prev = false;
-  bool collision = false;
+  bool violated = false;
 
   const SampleStatus status = sampleTrajectoryForCollision(
-    local_data_.position_traj_, t0, t1, voxelResolution(esdf_map_), kMaxSamples,
-    [&](double /*t*/, const Eigen::Vector3d & pt) {
+    local_data_.position_traj_, t0, t1, resolution, kMaxSamples,
+    [&](double t, const Eigen::Vector3d & pt) {
+      const double speed = vel_traj.evaluateDeBoor(t).norm();
       if (have_prev) {
+        // A hard violation is also a speed violation, never an earlier one, so
+        // once the first violation is found only the hard threshold is walked.
         double travel = 0.0;
         Eigen::Vector3d hit;
-        if (segmentFirstViolation(esdf_map_, prev, pt, pp_.clearance_, travel, hit)) {
+        if (
+          !violated && segmentFirstViolation(
+                         esdf_map_, prev, pt, required(std::max(prev_speed, speed)), travel, hit)) {
           distance = arc + travel;
-          collision = true;
+          violated = true;
+        }
+        if (violated && segmentFirstViolation(esdf_map_, prev, pt, hard, travel, hit)) {
+          hard_distance = arc + travel;
           return false;
         }
         arc += (pt - prev).norm();
-      } else if (esdf_map_->getDistance(pt) < pp_.clearance_) {
-        distance = 0.0;
-        collision = true;
-        return false;
+      } else {
+        const double dist = esdf_map_->getDistance(pt);
+        if (dist < required(speed)) {
+          distance = 0.0;
+          violated = true;
+        }
+        if (dist < hard) {
+          hard_distance = 0.0;
+          return false;
+        }
       }
 
       have_prev = true;
       const bool inside_horizon = (pt - cur_pt).norm() < pp_.local_traj_len_;
       prev = pt;
+      prev_speed = speed;
       return inside_horizon;
     });
 
   if (status == SampleStatus::Capped) {
     SPDLOG_WARN("trajectory collision check capped at {} samples", kMaxSamples);
-    distance = arc;
+    distance = std::min(distance, arc);
+    hard_distance = std::min(hard_distance, arc);
     return false;
   }
-  return !collision;
+  return !violated;
 }
 
 // !SECTION
@@ -748,6 +791,7 @@ bool PlanningManager::topoReplan(bool collide, const std::function<bool()> & abo
     }
     // refineTraj(init_traj, time_inc);
     extendWindowToLocalEnd(t_now, init_traj, local_traj_dt, local_traj_duration);
+    time_inc = retimeForClearance(init_traj);
     local_data_.position_traj_ = init_traj;
     global_data_.setLocalTraj(init_traj, t_now, local_traj_duration + time_inc + t_now, time_inc);
 
@@ -762,7 +806,17 @@ bool PlanningManager::topoReplan(bool collide, const std::function<bool()> & abo
       return false;
     }
 
-    if (colli_start.size() == 1 && colli_end.size() == 0) {
+    if (colli_start.empty()) {
+      // Nothing comes closer than hardClearance(): the window only runs too
+      // fast near an obstacle, and slowing down there is all it needs.
+      SPDLOG_INFO("[Topo]: speed-clearance violation only, retiming the window.");
+      extendWindowToLocalEnd(t_now, init_traj, local_traj_dt, local_traj_duration);
+      time_inc = retimeForClearance(init_traj);
+      local_data_.position_traj_ = init_traj;
+      global_data_.setLocalTraj(
+        init_traj, t_now, local_traj_duration + time_inc + t_now, time_inc);
+
+    } else if (colli_start.size() == 1 && colli_end.size() == 0) {
       SPDLOG_WARN("Init traj ends in obstacle, no replanning.");
       local_data_.position_traj_ = init_traj;
       global_data_.setLocalTraj(init_traj, t_now, local_traj_duration + t_now, 0.0);
@@ -817,8 +871,10 @@ bool PlanningManager::topoReplan(bool collide, const std::function<bool()> & abo
       SPDLOG_INFO(
         "[planner]: candidate {} of {} selected", best_id, static_cast<int>(select_paths.size()));
       // refineTraj(best_traj, time_inc);
+      retimeForClearance(best_traj);
       // optimizeTopoBspline may have stretched the candidate past the window
-      // duration; the global trajectory after it has to be delayed to match.
+      // duration, and the retiming slows it down where it passes close to an
+      // obstacle; the global trajectory after it has to be delayed to match.
       time_inc = best_traj.getTimeSum() - local_traj_duration;
       SPDLOG_INFO(
         "[planner]: window duration {:.2f} s, candidate {:.2f} s, time increase {:.2f} s",
@@ -936,6 +992,69 @@ void PlanningManager::updateTrajInfo()
   local_data_.start_pos_ = local_data_.position_traj_.evaluateDeBoorT(0.0);
   local_data_.duration_ = local_data_.position_traj_.getTimeSum();
   local_data_.traj_id_ += 1;
+}
+
+namespace
+{
+// Floor on the speed the retiming asks for when the robot has no minimum speed
+// of its own; it keeps the stretch of a span inside an obstacle finite.
+constexpr double kMinRetimeSpeed = 0.05;
+}  // namespace
+
+double PlanningManager::minRetimeSpeed() const
+{
+  return pp_.nonholonomic_ ? std::max(pp_.min_vel_, kMinRetimeSpeed) : kMinRetimeSpeed;
+}
+
+double PlanningManager::hardClearance() const
+{
+  return pp_.safety_.required(minRetimeSpeed());
+}
+
+double PlanningManager::clearanceSpeedLimit(const Eigen::Vector3d & pos) const
+{
+  return std::max(pp_.safety_.maxSpeed(esdf_map_->getDistance(pos)), minRetimeSpeed());
+}
+
+/* reallocateTime() with the global limit_vel_ replaced, span by span, by
+ * min(max_vel, v_max(d)). Only the spans that are too fast are stretched, so
+ * the trajectory keeps its speed in open space and slows down where it passes
+ * close to an obstacle. The knot spans that fix the start state (the robot's
+ * current motion) and the end state (the junction with the global trajectory)
+ * are left alone. */
+double PlanningManager::retimeForClearance(fast_planner::NonUniformBspline & traj)
+{
+  // limit_ratio_ caps every pass at 1.1, so a span can grow by 1.1^20 = 6.7x.
+  constexpr int kMaxPasses = 20;
+
+  const double duration0 = traj.getTimeSum();
+  traj.setPhysicalLimits(pp_.max_vel_, pp_.max_acc_);
+
+  // Without a headway the required clearance does not depend on speed, and no
+  // retiming can help with it.
+  fast_planner::NonUniformBspline::SpeedLimit speed_limit;
+  if (pp_.safety_.time_headway > 0.0) {
+    speed_limit = [this](const Eigen::VectorXd & pos) {
+      return clearanceSpeedLimit(Eigen::Vector3d(pos(0), pos(1), pos(2)));
+    };
+  }
+
+  bool feasible = false;
+  int passes = 0;
+  while (!feasible && passes < kMaxPasses) {
+    feasible = traj.reallocateTime(speed_limit, true);
+    ++passes;
+  }
+
+  const double added = traj.getTimeSum() - duration0;
+  if (added > 1.0e-3) {
+    SPDLOG_INFO(
+      "[Retime]: {:.2f} s -> {:.2f} s in {} passes", duration0, duration0 + added, passes);
+  }
+  if (!feasible) {
+    SPDLOG_WARN("[Retime]: still too fast for the clearance after {} passes", passes);
+  }
+  return added;
 }
 
 void PlanningManager::reparamBspline(

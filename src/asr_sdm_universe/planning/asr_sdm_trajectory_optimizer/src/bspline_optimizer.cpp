@@ -193,7 +193,7 @@ void BsplineOptimizer::setParam(const std::shared_ptr<rclcpp::Node> & nh)
   lambda_pitch_rate_ = declareGetDouble(nh, "optimization.lambda_pitch_rate", 0.0);
   lambda_min_vel_ = declareGetDouble(nh, "optimization.lambda_min_vel", 0.0);
 
-  dist0_ = declareGetDouble(nh, "optimization.dist0", -1.0);
+  safety_ = SafetyDistance::fromParams(nh);
   max_vel_ = declareGetDouble(nh, "manager.max_vel", -1.0);
   max_acc_ = declareGetDouble(nh, "manager.max_acc", -1.0);
   max_yaw_rate_ = declareGetDouble(nh, "manager.max_yaw_rate", 0.35);
@@ -392,6 +392,16 @@ double BsplineOptimizer::calcSmoothnessCost(
   return lambda1_ * cost;
 }
 
+/* Clearance hinge with a speed-dependent threshold:
+ *
+ *   J_i = max(0, d_req(|v_i|) - d(q_i))^2,  d_req(v) = r + e0 + k * v
+ *
+ * so a control point close to an obstacle costs nothing as long as the
+ * trajectory is slow there. v_i is the central difference (q_{i+1} - q_{i-1})
+ * / 2ts, the B-spline velocity at the knot q_i shapes. The gradient pushes q_i
+ * away along the ESDF gradient and pulls q_{i-1} and q_{i+1} together. Where
+ * the ESDF gradient vanishes, on the centre line of a narrow gap, only the
+ * second part is left and the cost slows the trajectory down instead. */
 double BsplineOptimizer::calcDistanceCost(
   const vector<Eigen::Vector3d> & q, vector<Eigen::Vector3d> & gradient)
 {
@@ -400,7 +410,9 @@ double BsplineOptimizer::calcDistanceCost(
   double dist;
   Eigen::Vector3d dist_grad;
 
-  int end_idx = (cost_function_ & ENDPOINT) ? q.size() : q.size() - order_;
+  const int end_idx = (cost_function_ & ENDPOINT) ? q.size() : q.size() - order_;
+  const int last_idx = static_cast<int>(q.size()) - 1;
+  const double headway = safety_.time_headway;
 
   for (int i = order_; i < end_idx; i++) {
     bool has_distance = false;
@@ -425,9 +437,25 @@ double BsplineOptimizer::calcDistanceCost(
 
     if (dist_grad.norm() > 1e-4) dist_grad.normalize();
 
-    if (dist < dist0_) {
-      cost += pow(dist - dist0_, 2);
-      gradient[i] += 2.0 * lambda2_ * (dist - dist0_) * dist_grad;
+    // order_ >= 1, so i - 1 is a valid index; the last point has no successor
+    // when the end is free and falls back to a one-sided difference.
+    const int prev = i - 1;
+    const int next = std::min(i + 1, last_idx);
+    const Eigen::Vector3d dq = q[next] - q[prev];
+    const double span = (next - prev) * bspline_interval_;
+    const double dq_norm = dq.norm();
+    const double speed = dq_norm / span;
+
+    const double excess = safety_.required(speed) - dist;
+    if (excess <= 0.0) continue;
+
+    cost += excess * excess;
+    gradient[i] += -2.0 * lambda2_ * excess * dist_grad;
+
+    if (headway > 0.0 && dq_norm > 1.0e-9) {
+      const Eigen::Vector3d g = (2.0 * lambda2_ * excess * headway / (span * dq_norm)) * dq;
+      gradient[next] += g;
+      gradient[prev] -= g;
     }
   }
 

@@ -9,6 +9,7 @@
 
 #include <asr_sdm_local_path_modifier/topo_prm.h>
 #include <asr_sdm_trajectory_generator/mini_snap_traj.h>
+#include <asr_sdm_trajectory_optimizer/safety_distance.hpp>
 #include <bspline/non_uniform_bspline.h>
 
 #include <algorithm>
@@ -201,7 +202,11 @@ struct PlanParameters
   double window_end_margin_, max_window_extension_;
   double ctrl_pt_dist;                   // distance between adjacient B-spline
                                          // control points
+  // Arc length to the first point closer than PlanningManager::hardClearance()
+  // below which the FSM stops instead of replanning.
   double clearance_;
+  // Speed-dependent clearance d_req(v) shared with the optimizer.
+  SafetyDistance safety_;
   int dynamic_;
   // Largest factor by which refinement may stretch the duration of a local
   // segment to bring it back inside the velocity, acceleration and heading-rate

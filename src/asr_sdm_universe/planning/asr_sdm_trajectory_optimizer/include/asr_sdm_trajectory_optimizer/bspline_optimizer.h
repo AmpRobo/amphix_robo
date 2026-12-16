@@ -6,6 +6,7 @@
 
 #include <Eigen/Eigen>
 #include <asr_sdm_esdf_map/edt_environment.hpp>
+#include <asr_sdm_trajectory_optimizer/safety_distance.hpp>
 #include <map_query_interface.hpp>
 #include <rclcpp/rclcpp.hpp>
 
@@ -101,7 +102,7 @@ private:
   double lambda_pitch_rate_;      // pitch rate feasibility weight
   double lambda_min_vel_;         // minimum forward speed weight
                                   //
-  double dist0_;                  // safe distance
+  SafetyDistance safety_;         // clearance hinge d_req(v), see safety_distance.hpp
   double max_vel_, max_acc_;      // dynamic limits
   double max_yaw_rate_;           // heading rate limit [rad/s]
   double max_pitch_rate_;         // pitch rate limit [rad/s]

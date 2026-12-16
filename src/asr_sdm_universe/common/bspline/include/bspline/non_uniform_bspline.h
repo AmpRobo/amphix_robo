@@ -28,6 +28,7 @@
 
 #include <Eigen/Eigen>
 #include <algorithm>
+#include <functional>
 #include <iostream>
 
 using namespace std;
@@ -50,6 +51,14 @@ private:
   Eigen::MatrixXd getDerivativeControlPoints();
 
   double limit_vel_, limit_acc_, limit_ratio_;  // physical limits and time adjustment ratio
+
+public:
+  // Largest speed allowed at a position, for the spatial reallocateTime().
+  using SpeedLimit = std::function<double(const Eigen::VectorXd&)>;
+
+private:
+  // Smallest speed_limit on the curve over the knots [u_(first), u_(last)].
+  double minSpeedLimit(int first, int last, const SpeedLimit& speed_limit);
 
 public:
   NonUniformBspline() {}
@@ -89,6 +98,15 @@ public:
   double checkRatio();
   void   lengthenTime(const double& ratio);
   bool   reallocateTime(bool show = false);
+  // reallocateTime() against a speed bound that varies along the path. A
+  // velocity control point is too fast when an axis exceeds limit_vel_ or its
+  // norm exceeds speed_limit anywhere on the part of the curve it shapes; its
+  // knot span is then stretched by at most limit_ratio_ per call. An empty
+  // speed_limit leaves the global limit only. keep_boundary leaves the knot
+  // spans that fix position, velocity and acceleration at both ends alone, so
+  // the curve still starts and ends in the same state; violations inside those
+  // spans are not repaired. Returns true when nothing was too fast.
+  bool   reallocateTime(const SpeedLimit& speed_limit, bool keep_boundary, bool show = false);
 
   /* for performance evaluation */
 

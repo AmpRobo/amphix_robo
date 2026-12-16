@@ -47,7 +47,12 @@ public:
   // was requested and the trajectory ends at rest, as it did before.
   void setGoalHeading(const Eigen::Vector3d & heading);
 
-  bool checkTrajCollision(double & distance);
+  // False when the trajectory ahead, within the local horizon, comes closer to
+  // an obstacle than its speed allows (pp_.safety_). distance is the arc length
+  // to the first such point. hard_distance is the arc length to the first point
+  // closer than hardClearance(), which no slowdown makes safe; infinity when
+  // there is none.
+  bool checkTrajCollision(double & distance, double & hard_distance);
 
   PlanParameters pp_;
   LocalTrajData local_data_;
@@ -73,6 +78,20 @@ private:
   Eigen::Vector3d goal_heading_{Eigen::Vector3d::Zero()};
 
   void updateTrajInfo();
+
+  /* speed-dependent clearance */
+  // Slowest speed the retiming may ask for. A nonholonomic robot cannot go
+  // below manager.min_vel without losing its heading.
+  double minRetimeSpeed() const;
+  // Clearance needed at minRetimeSpeed(). Closer than this, slowing down no
+  // longer helps and the topological search has to go around.
+  double hardClearance() const;
+  // v_max(d) at pos, floored at minRetimeSpeed().
+  double clearanceSpeedLimit(const Eigen::Vector3d & pos) const;
+  // Stretches the knot spans of traj that are faster than the clearance allows
+  // (and than max_vel / max_acc), leaving the boundary states unchanged.
+  // Returns the added duration.
+  double retimeForClearance(fast_planner::NonUniformBspline & traj);
 
   /* global trajectory helpers */
   vector<Eigen::Vector3d> buildGlobalWaypoints(const Eigen::Vector3d & start_pos);

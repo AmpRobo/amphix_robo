@@ -85,6 +85,8 @@
       # grows in 0.5 m steps, by at most max_window_extension, until it is not.
       window_end_margin: 1.0
       max_window_extension: 3.0
+      # Arc length to the first point closer than the hard clearance (see
+      # safety below) under which the FSM stops instead of replanning.
       clearance_threshold: 0.2
       control_points_distance: 0.3
       use_guidance_planner: false
@@ -102,6 +104,25 @@
       # inherits its duration, so it starts out over-speed and needs the extra
       # time. Set to 1.01 to leave the timing almost untouched.
       max_time_lengthen_ratio: 1.5
+
+    # Speed-dependent safety distance, shared by the optimizer clearance cost,
+    # the time reallocation and the trajectory check:
+    #   d_req(v) = robot_radius + min_margin + time_headway * |v|
+    # Being close to an obstacle is not a violation; being close at speed is.
+    # Equivalently the clearance d allows at most
+    #   v_max(d) = (d - robot_radius - min_margin) / time_headway
+    # and the replan slows the trajectory down to that where it passes close.
+    # Closer than d_req(manager.min_vel), the "hard clearance", slowing down no
+    # longer helps: that is the clearance the topological search keeps
+    # (topo_prm.clearance is overridden) and the one the emergency stop uses.
+    # Distances are measured to obstacles already inflated by
+    # esdf_map.obstacles_inflation. These values keep the hard clearance at
+    # 0.10 + 0.05 + 0.5 * 0.1 = 0.20 m, the old fixed check threshold, and ask
+    # for 0.35 m at max_vel. Set robot_radius to the real body radius.
+    safety:
+      robot_radius: 0.10         # [m]
+      min_margin: 0.05           # [m] kept even at standstill
+      time_headway: 0.5          # [s] extra clearance per m/s; 0 = fixed threshold
 
     # 3D Dubins front end used when manager.use_guidance_planner is true.
     # Turning radii match max_vel / max_yaw_rate and max_vel / max_pitch_rate.
@@ -121,7 +142,8 @@
       sample_inflate_x: 1.0
       sample_inflate_y: 3.0
       sample_inflate_z: 3.0
-      clearance: 0.3
+      # clearance is not read here: planning_manager sets it to the hard
+      # clearance from the safety section.
       max_sample_time: 0.005
       # Samples generated per graph, allocated to region valuation cells in
       # proportion to the sum of (1 - region value) over their voxels in the box.
@@ -136,7 +158,7 @@
 
     optimization:
       lambda1: 10.0              # smoothness
-      lambda2: 3.0               # clearance
+      lambda2: 3.0               # clearance, hinge at safety d_req(v)
       lambda3: 1.0               # vel / acc feasibility
       lambda4: 0.001             # unused (endpoint)
       lambda5: 1.5               # topo guide
@@ -146,7 +168,6 @@
       lambda_yaw_rate: 15.0      # with manager.max_yaw_rate
       lambda_pitch_rate: 15.0    # with manager.max_pitch_rate
       lambda_min_vel: 0.1        # with manager.min_vel
-      dist0: 0.3                 # clearance hinge [m]
       max_iteration_num1: 30     # guide-phase eval budget
       max_iteration_num2: 300    # full / refine eval budget
       max_iteration_time1: 0.003 # guide-phase time [s]
