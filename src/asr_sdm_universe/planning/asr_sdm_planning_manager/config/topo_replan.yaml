@@ -102,6 +102,10 @@
       # inherits its duration, so it starts out over-speed and needs the extra
       # time. Set to 1.01 to leave the timing almost untouched.
       max_time_lengthen_ratio: 1.5
+      # Replan topological candidates with the quintic Hermite optimizer
+      # (hermite.* below), which optimizes knot states and segment durations
+      # jointly, instead of the fixed-time B-spline optimizer.
+      use_hermite_optimizer: true
 
     # 3D Dubins front end used when manager.use_guidance_planner is true.
     # Turning radii match max_vel / max_yaw_rate and max_vel / max_pitch_rate.
@@ -152,6 +156,31 @@
       max_iteration_time1: 0.003 # guide-phase time [s]
       max_iteration_time2: 0.005 # full / refine time [s]
       order: 3                   # B-spline degree
+
+    # Joint space-time optimizer, used when manager.use_hermite_optimizer is
+    # true. Limits come from manager.*; every penalty is normalized by its own
+    # limit, so the weights are dimensionless.
+    hermite:
+      seg_length: 1.0            # knot spacing of the initial guess [m]
+      init_speed_ratio: 0.7      # initial speed as a fraction of max_vel
+      samples_per_seg: 16        # constraint samples per segment
+      dist0: 0.3                 # clearance hinge [m]
+      w_time: 1.0                # travel time
+      w_smooth: 10.0             # integrated squared jerk
+      w_guide: 0.5               # interior knots to the topological path
+      w_dist: 100.0              # clearance
+      w_vel: 100.0               # with manager.max_vel
+      w_acc: 100.0               # with manager.max_acc
+      w_jerk: 0.0                # with manager.max_jerk
+      w_yaw_rate: 100.0          # with manager.max_yaw_rate
+      w_pitch_rate: 100.0        # with manager.max_pitch_rate
+      w_min_vel: 10.0            # with manager.min_vel
+      max_iterations: 500        # L-BFGS iterations, 0 = until converged
+      max_time: 0.03             # [s]
+      line_search: 1             # 0 More-Thuente, 1 Armijo, 2 Wolfe, 3 strong Wolfe
+      max_restarts: 5            # L-BFGS restarts after the line search gives up
+      stop_delta: 3.0e-4         # stop when the cost falls by less than this (relative)
+      stop_past: 5               # ... over this many iterations
 
     heading_planner:
       yaw_diff: 0.08726646

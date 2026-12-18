@@ -11,6 +11,7 @@
 #include <asr_sdm_guidance_planner/guidance_planner.h>
 #include <asr_sdm_local_path_modifier/topo_prm.h>
 #include <asr_sdm_trajectory_optimizer/bspline_optimizer.h>
+#include <asr_sdm_trajectory_optimizer/hermite_optimizer.h>
 #include <bspline/non_uniform_bspline.h>
 
 #include <functional>
@@ -65,6 +66,10 @@ private:
   unique_ptr<GuidancePlanner> guidance_planner_;
   unique_ptr<TopologyPRM> topo_prm_;
   vector<BsplineOptimizer::Ptr> bspline_optimizers_;
+  // manager.use_hermite_optimizer: replan the topological candidates with the
+  // joint space-time Hermite optimizer instead of the fixed-time B-spline one.
+  bool use_hermite_optimizer_ = false;
+  HermiteOptimizer::Params hermite_params_;
 
   Eigen::Vector3d start_yaw_{Eigen::Vector3d::Zero()};
   Eigen::Vector3d start_pitch_{Eigen::Vector3d::Zero()};
@@ -100,6 +105,14 @@ private:
 
   void optimizeTopoBspline(
     double start_t, double duration, vector<Eigen::Vector3d> guide_path, int traj_id);
+  // Hermite counterpart of optimizeTopoBspline, writing the same candidate
+  // slots. Returns false when the window gives no valid initial guess.
+  bool optimizeTopoHermite(
+    double start_t, double duration, const vector<Eigen::Vector3d> & guide_path, int traj_id);
+  // Uniform cubic B-spline through samples of traj at the control-point
+  // spacing, with its exact boundary velocity and acceleration. Lets the
+  // B-spline based modules downstream consume a Hermite result unchanged.
+  fast_planner::NonUniformBspline hermiteToBspline(const QuinticHermiteTraj & traj) const;
   int localCostFunction() const;
   int topoGuideCostFunction() const;
   // Peak |yaw|/|pitch| rate of the position spline, divided by the matching

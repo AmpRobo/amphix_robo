@@ -102,6 +102,8 @@ private:
   void resetPlanning(const std::string & pos_call);
   // Install a target. Caller must hold mutex_. interrupt replaces the plan or
   // trajectory already in progress with a new one from the current pose.
+  // Without it, a different target that arrives during EXEC_TRAJ or
+  // REPLAN_TRAJ is reached by replanning (REPLAN_NEW) from the commanded state.
   bool installTarget(
     const nav_msgs::msg::Path & path, const Eigen::Vector3d & arrival_heading, bool interrupt);
   // Copy a queued goal pose into the planner. Caller must hold mutex_.

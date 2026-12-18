@@ -51,7 +51,38 @@ endif()
 
 target_link_libraries(${PROJECT_NAME} ${OpenCV_LIBS})
 
-install(TARGETS ${PROJECT_NAME}
+# The quintic Hermite trajectory and its space-time optimizer need neither the
+# ESDF map nor OpenCV, so they form a library of their own that tests can link
+# without the planning stack. Downstream packages get it through the exported
+# targets together with ${PROJECT_NAME}.
+add_library(asr_sdm_hermite_optimizer SHARED
+  src/quintic_hermite_traj.cpp
+  src/hermite_optimizer.cpp
+)
+
+target_include_directories(asr_sdm_hermite_optimizer PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include>
+)
+
+ament_target_dependencies(asr_sdm_hermite_optimizer
+  rclcpp
+  asr_sdm_lbfgs_solver
+)
+
+if(TARGET Eigen3::Eigen)
+  target_link_libraries(asr_sdm_hermite_optimizer Eigen3::Eigen)
+else()
+  target_include_directories(asr_sdm_hermite_optimizer PUBLIC ${EIGEN3_INCLUDE_DIR})
+endif()
+
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_hermite_optimizer test/test_hermite_optimizer.cpp)
+  target_link_libraries(test_hermite_optimizer asr_sdm_hermite_optimizer)
+endif()
+
+install(TARGETS ${PROJECT_NAME} asr_sdm_hermite_optimizer
   EXPORT export_${PROJECT_NAME}
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib

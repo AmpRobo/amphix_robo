@@ -123,6 +123,8 @@ bool TopoReplanFSM::installTarget(
   if (path.poses.empty() || path.poses[0].pose.position.z < -0.1) return false;
   SPDLOG_INFO("Triggered!");
 
+  const vector<Eigen::Vector3d> prev_wp = planning_manager_->plan_data_.global_waypoints_;
+  const Eigen::Vector3d prev_heading = end_heading_;
   end_heading_ = arrival_heading;
 
   vector<Eigen::Vector3d> global_wp;
@@ -173,8 +175,29 @@ bool TopoReplanFSM::installTarget(
     return true;
   }
 
-  if (exec_state_ == WAIT_TARGET) {
-    changeFSMExecState(GEN_NEW_TRAJ, "TRIG");
+  switch (exec_state_) {
+    case WAIT_TARGET:
+      changeFSMExecState(GEN_NEW_TRAJ, "TRIG");
+      break;
+    case EXEC_TRAJ:
+    case REPLAN_TRAJ: {
+      // The trajectory being followed still leads to the previous target, and
+      // REPLAN_TRAJ only repairs it locally. Left alone, EXEC_TRAJ would reach
+      // the old goal and drop the new one with have_target_. Replan the global
+      // trajectory from the commanded state instead, so the motion stays
+      // continuous. A repeat of the current target changes nothing.
+      bool same_target =
+        global_wp.size() == prev_wp.size() && (end_heading_ - prev_heading).norm() < 1.0e-6;
+      for (size_t i = 0; same_target && i < global_wp.size(); ++i) {
+        same_target = (global_wp[i] - prev_wp[i]).norm() < 1.0e-3;
+      }
+      if (!same_target) changeFSMExecState(REPLAN_NEW, "TRIG");
+      break;
+    }
+    default:
+      // INIT moves on through WAIT_TARGET once odometry arrives. GEN_NEW_TRAJ
+      // and REPLAN_NEW plan to the waypoints set above on their next tick.
+      break;
   }
   return true;
 }
