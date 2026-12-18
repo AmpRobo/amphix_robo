@@ -85,6 +85,10 @@
       # grows in 0.5 m steps, by at most max_window_extension, until it is not.
       window_end_margin: 1.0
       max_window_extension: 3.0
+      # The collision check of the current trajectory stops at the ESDF update
+      # box (robot +- esdf_map.local_update_range_x/y) shrunk by map_margin:
+      # beyond it the distances are left over from earlier updates, or missing.
+      map_margin: 0.5
       clearance_threshold: 0.2
       control_points_distance: 0.3
       use_guidance_planner: false

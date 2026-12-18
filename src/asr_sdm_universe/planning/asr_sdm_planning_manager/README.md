@@ -127,6 +127,15 @@ local segment reaches further (a topo detour over a grown window), the cut
 radius grows in 0.5 m steps, by at most `max_window_extension`, until it
 covers that segment, so the detour tail is not dropped.
 
+The collision check of the current trajectory, which triggers those replans,
+stops at the ESDF update box (`ESDFMap::getLocalUpdateBox`) shrunk by
+`manager.map_margin`: beyond it the distances are left over from earlier
+updates, or missing. The replanning window itself may still reach past the box.
+Stopping its growth there was tried and made things worse: a collision is
+first found near the window end, so the window must grow past the obstacle to
+go around it, and a window held inside the box ended in the obstacle and
+replanned without end.
+
 ### Costs outside L-BFGS
 
 These are used by the manager but are not `lambda*` terms:
@@ -253,6 +262,11 @@ ros2 launch asr_sdm_planning_manager asr_sdm_planning_manager.launch.py
 无碰撞的重规划仍按 `local_segment_length` 截取。如果当前局部段更长（扩大窗口后的
 拓扑绕行），截取半径按 0.5 m 一步加大，最多加 `max_window_extension`，直到覆盖当前
 局部段，避免丢掉绕行段的尾部。
+
+触发重规划的当前轨迹碰撞检查只到 ESDF 更新框（`ESDFMap::getLocalUpdateBox`）向内收缩
+`manager.map_margin` 后的范围为止：框外的距离是早先更新留下的值，或未赋值。重规划窗口
+本身仍可超出更新框。曾尝试让窗口扩展也止于更新框，结果更差：碰撞总是先在窗口末端附近
+被发现，窗口必须越过障碍才能绕行，被限制在框内的窗口末端落在障碍里，于是不停重规划。
 
 空旷主要靠 `lambda1`；密障应加大 `lambda2`/`lambda5`、减小 `lambda1`，
 航向限幅权重要低于间隙项，避免把弯抹平穿障。

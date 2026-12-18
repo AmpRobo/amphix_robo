@@ -96,6 +96,21 @@ private:
   // Arc length from the last point of traj closer than topo_prm.clearance to
   // an obstacle up to its end. Infinity if no point is that close.
   double safeTailLength(fast_planner::NonUniformBspline & traj);
+
+  // Horizontal ESDF update box shrunk by manager.map_margin. Without an ESDF
+  // update yet it is invalid and contains everything.
+  struct MapBox
+  {
+    bool valid = false;
+    Eigen::Vector2d min = Eigen::Vector2d::Zero();
+    Eigen::Vector2d max = Eigen::Vector2d::Zero();
+    bool contains(const Eigen::Vector3d & p) const
+    {
+      return !valid || ((p.head<2>().array() >= min.array()).all() &&
+                        (p.head<2>().array() <= max.array()).all());
+    }
+  };
+  MapBox mapBox() const;
   void extendWindowPastCollision(
     double start_t, fast_planner::NonUniformBspline & traj, double & dt, double & duration);
   // Grow the window radius, by at most max_window_extension, until the cut

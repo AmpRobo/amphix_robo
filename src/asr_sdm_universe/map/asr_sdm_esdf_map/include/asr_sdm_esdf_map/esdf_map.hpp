@@ -20,6 +20,7 @@
 #include <cmath>
 #include <cstddef>
 #include <memory>
+#include <mutex>
 #include <queue>
 #include <random>
 #include <string>
@@ -145,6 +146,9 @@ struct MappingData {
 
   Eigen::Vector3i local_bound_min_, local_bound_max_;
 
+  // Robot position of the input that set local_bound_min_ / max_.
+  Eigen::Vector3d update_center_;
+
   // computation time
 
   double fuse_time_, esdf_time_, max_fuse_time_, max_esdf_time_;
@@ -218,6 +222,13 @@ public:
   void getRegion(Eigen::Vector3d & ori, Eigen::Vector3d & size);
   double getResolution();
   Eigen::Vector3d getOrigin();
+  // Horizontal extent of the region the map keeps current: the robot position
+  // of the latest ESDF update +- local_update_range in x and y, clipped to the
+  // map, or the whole map after preloading. Its occupancy is rewritten by every
+  // update. Outside it, distances are left over from earlier updates, or 10000
+  // where none reached. Only x and y are given: the height of an update follows
+  // the obstacles. False until the first update.
+  bool getLocalUpdateBox(Eigen::Vector2d & min, Eigen::Vector2d & max);
   int getVoxelNum();
 
   // Centers and scores of the evaluated cells of region_valuation_buffer_;
@@ -306,6 +317,13 @@ private:
   default_random_engine eng_;
 
   bool preloaded_occupancy_grid_matches_target_{false};
+
+  // Set after each ESDF update and read by the planner; see getLocalUpdateBox.
+  void setLocalUpdateBox(const Eigen::Vector2d & min, const Eigen::Vector2d & max);
+  std::mutex update_box_mutex_;
+  Eigen::Vector2d update_box_min_{Eigen::Vector2d::Zero()};
+  Eigen::Vector2d update_box_max_{Eigen::Vector2d::Zero()};
+  bool has_update_box_{false};
   std::atomic<bool> saved_on_shutdown_{false};
 };
 
