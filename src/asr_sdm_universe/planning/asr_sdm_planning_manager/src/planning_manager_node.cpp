@@ -276,6 +276,7 @@ void PlanningManager::initPlanModules(const std::shared_ptr<rclcpp::Node> & nh)
   node_->declare_parameter("manager.local_segment_length", -1.0);
   node_->declare_parameter("manager.window_end_margin", 1.0);
   node_->declare_parameter("manager.max_window_extension", 3.0);
+  node_->declare_parameter("manager.map_margin", 0.5);
   node_->declare_parameter("manager.control_points_distance", -1.0);
   node_->declare_parameter("manager.nonholonomic", false);
   node_->declare_parameter("manager.max_yaw_rate", 0.35);
@@ -292,6 +293,7 @@ void PlanningManager::initPlanModules(const std::shared_ptr<rclcpp::Node> & nh)
     std::max(0.0, node_->get_parameter("manager.window_end_margin").as_double());
   pp_.max_window_extension_ =
     std::max(0.0, node_->get_parameter("manager.max_window_extension").as_double());
+  pp_.map_margin_ = std::max(0.0, node_->get_parameter("manager.map_margin").as_double());
   pp_.ctrl_pt_dist = node_->get_parameter("manager.control_points_distance").as_double();
   pp_.nonholonomic_ = node_->get_parameter("manager.nonholonomic").as_bool();
   pp_.max_yaw_rate_ = node_->get_parameter("manager.max_yaw_rate").as_double();
@@ -326,6 +328,16 @@ void PlanningManager::initPlanModules(const std::shared_ptr<rclcpp::Node> & nh)
       bspline_optimizers_[i].reset(new BsplineOptimizer);
       bspline_optimizers_[i]->setParam(node_);
       bspline_optimizers_[i]->setEnvironment(edt_environment_);
+    }
+
+    node_->declare_parameter("manager.use_hermite_optimizer", false);
+    use_hermite_optimizer_ = node_->get_parameter("manager.use_hermite_optimizer").as_bool();
+    if (use_hermite_optimizer_) {
+      hermite_params_ = HermiteOptimizer::Params::fromNode(node_);
+      SPDLOG_INFO(
+        "[Hermite]: topological candidates use the space-time Hermite optimizer, "
+        "{} m knots, {} samples per segment",
+        hermite_params_.seg_length, hermite_params_.samples_per_seg);
     }
   }
 
@@ -403,6 +415,9 @@ bool PlanningManager::checkTrajCollision(double & distance)
   const double t0 = tm + t_now;
   const double t1 = tm + local_data_.duration_;
   const Eigen::Vector3d cur_pt = positionAt(local_data_.position_traj_, t0);
+  // Beyond the ESDF update box the distances are stale or missing. What lies
+  // there is checked once the box has moved over it.
+  const MapBox box = mapBox();
 
   double arc = 0.0;
   Eigen::Vector3d prev = cur_pt;
@@ -430,7 +445,7 @@ bool PlanningManager::checkTrajCollision(double & distance)
       have_prev = true;
       const bool inside_horizon = (pt - cur_pt).norm() < pp_.local_traj_len_;
       prev = pt;
-      return inside_horizon;
+      return inside_horizon && box.contains(pt);
     });
 
   if (status == SampleStatus::Capped) {
@@ -762,7 +777,14 @@ bool PlanningManager::topoReplan(bool collide, const std::function<bool()> & abo
       return false;
     }
 
-    if (colli_start.size() == 1 && colli_end.size() == 0) {
+    if (colli_start.empty()) {
+      // The collision that triggered this replan is no longer in the window,
+      // e.g. the ESDF changed since the check. Nothing to go around.
+      SPDLOG_WARN("No collision inside the window, keeping the cut.");
+      local_data_.position_traj_ = init_traj;
+      global_data_.setLocalTraj(init_traj, t_now, local_traj_duration + t_now, 0.0);
+
+    } else if (colli_start.size() == 1 && colli_end.size() == 0) {
       SPDLOG_WARN("Init traj ends in obstacle, no replanning.");
       local_data_.position_traj_ = init_traj;
       global_data_.setLocalTraj(init_traj, t_now, local_traj_duration + t_now, 0.0);
@@ -974,6 +996,10 @@ void PlanningManager::reparamBspline(
 void PlanningManager::optimizeTopoBspline(
   double start_t, double duration, vector<Eigen::Vector3d> guide_path, int traj_id)
 {
+  if (use_hermite_optimizer_ && optimizeTopoHermite(start_t, duration, guide_path, traj_id)) {
+    return;
+  }
+
   rclcpp::Time t1;
   double tm1, tm2, tm3;
 
@@ -1036,6 +1062,100 @@ void PlanningManager::optimizeTopoBspline(
 
   tm3 = (node_->now() - t1).seconds();
   SPDLOG_INFO("optimization {} cost {}, {}, {} seconds.", traj_id, tm1, tm2, tm3);
+}
+
+/* Runs on one thread per topological candidate, like optimizeTopoBspline, so it
+ * only reads shared state and writes its own candidate slot. */
+bool PlanningManager::optimizeTopoHermite(
+  double start_t, double duration, const vector<Eigen::Vector3d> & guide_path, int traj_id)
+{
+  /* The window keeps the state the robot has at start_t and the state the
+   * global trajectory has where the window ends. Both are knot states of the
+   * Hermite spline, so they are imposed exactly rather than encoded in three
+   * control points each, and the durations in between are free. */
+  HermiteKnot start, end;
+  start.p = global_data_.getPosition(start_t);
+  start.v = global_data_.getVelocity(start_t);
+  start.a = global_data_.getAcceleration(start_t);
+  end.p = global_data_.getPosition(start_t + duration);
+  end.v = global_data_.getVelocity(start_t + duration);
+  end.a = global_data_.getAcceleration(start_t + duration);
+
+  vector<Eigen::Vector3d> guide;
+  const QuinticHermiteTraj init = HermiteOptimizer::initialGuess(
+    guide_path, start, end, hermite_params_.seg_length,
+    hermite_params_.init_speed_ratio * pp_.max_vel_, &guide);
+  if (!init.valid()) {
+    SPDLOG_WARN("[Hermite]: candidate {} has no valid initial guess, using B-spline", traj_id);
+    return false;
+  }
+
+  HermiteOptimizer optimizer(hermite_params_);
+  optimizer.setGuidePoints(guide);
+  const EDTEnvironment::Ptr env = edt_environment_;
+  /* Most samples are far from every obstacle, where the clearance hinge is
+   * zero. The voxel holding pos is one corner of its interpolation cell and the
+   * other corners are within res * sqrt(3) of it, so when that one voxel already
+   * clears dist0 by that much, so does the interpolated distance: skip the
+   * eight-voxel lookup and report no gradient. The bound needs neighbouring
+   * voxels to differ by no more than their spacing. That holds inside the ESDF
+   * update range; at its edge the field can jump by metres, and the full lookup
+   * is no better there. The distance queries are most of a cost evaluation. */
+  const double far_dist = hermite_params_.dist0 + std::sqrt(3.0) * env->esdf_map_->getResolution();
+  optimizer.setDistanceFunction(
+    [env, far_dist](const Eigen::Vector3d & pos, double & dist, Eigen::Vector3d & grad) {
+      const double coarse = env->esdf_map_->getDistance(pos);
+      if (coarse > far_dist) {
+        dist = coarse;
+        grad.setZero();
+        return true;
+      }
+      env->evaluateEDTWithGrad(pos, -1.0, dist, grad);
+      return std::isfinite(dist);
+    });
+
+  QuinticHermiteTraj result;
+  if (!optimizer.optimize(init, result)) {
+    SPDLOG_WARN("[Hermite]: candidate {} failed to optimize, using B-spline", traj_id);
+    return false;
+  }
+
+  plan_data_.topo_traj_pos1_[traj_id] = hermiteToBspline(init);
+  plan_data_.topo_traj_pos2_[traj_id] = hermiteToBspline(result);
+
+  const HermiteOptimizer::Report & r = optimizer.report();
+  SPDLOG_INFO(
+    "[Hermite]: candidate {}: {} segments, {} iterations ({} restarts, status {}), {:.1f} ms, "
+    "duration {:.2f} -> {:.2f} s "
+    "(window {:.2f} s), cost {:.3f} -> {:.3f} [time {:.3f} smooth {:.3f} dist {:.3f} vel {:.3f} "
+    "acc {:.3f} yaw {:.3f} pitch {:.3f} min_vel {:.3f}]",
+    traj_id, result.segmentNum(), r.iterations, r.restarts, r.solver_status, 1e3 * r.solve_time,
+    init.totalTime(),
+    result.totalTime(), duration, r.initial_cost, r.final_cost, r.terms.time, r.terms.smooth,
+    r.terms.dist, r.terms.vel, r.terms.acc, r.terms.yaw_rate, r.terms.pitch_rate, r.terms.min_vel);
+  return true;
+}
+
+fast_planner::NonUniformBspline PlanningManager::hermiteToBspline(
+  const QuinticHermiteTraj & traj) const
+{
+  /* parameterizeToBspline refuses more than 128 samples */
+  constexpr int kMaxSegments = 120;
+  const double spacing = std::max(pp_.ctrl_pt_dist, 1.0e-3);
+  const int seg_num =
+    std::clamp(static_cast<int>(std::ceil(traj.length() / spacing)), 3, kMaxSegments);
+  const double dt = traj.totalTime() / static_cast<double>(seg_num);
+
+  vector<Eigen::Vector3d> points;
+  points.reserve(static_cast<size_t>(seg_num) + 1);
+  for (int i = 0; i <= seg_num; ++i) points.push_back(traj.position(static_cast<double>(i) * dt));
+
+  const vector<Eigen::Vector3d> derivatives = {
+    traj.startState().v, traj.endState().v, traj.startState().a, traj.endState().a};
+
+  Eigen::MatrixXd ctrl_pts;
+  fast_planner::NonUniformBspline::parameterizeToBspline(dt, points, derivatives, ctrl_pts);
+  return fast_planner::NonUniformBspline(ctrl_pts, 3, dt);
 }
 
 Eigen::MatrixXd PlanningManager::reparamLocalTraj(
@@ -1192,6 +1312,17 @@ double PlanningManager::safeTailLength(fast_planner::NonUniformBspline & traj)
     length += (samples[static_cast<size_t>(i)] - samples[static_cast<size_t>(i + 1)]).norm();
   }
   return std::numeric_limits<double>::infinity();
+}
+
+PlanningManager::MapBox PlanningManager::mapBox() const
+{
+  MapBox box;
+  Eigen::Vector2d lo, hi;
+  if (!esdf_map_->getLocalUpdateBox(lo, hi)) return box;
+  box.valid = true;
+  box.min = lo + Eigen::Vector2d::Constant(pp_.map_margin_);
+  box.max = hi - Eigen::Vector2d::Constant(pp_.map_margin_);
+  return box;
 }
 
 /* The last order control points of the window are pinned to the global

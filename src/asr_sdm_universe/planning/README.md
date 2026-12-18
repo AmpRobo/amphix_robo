@@ -74,7 +74,7 @@ come from `asr_sdm_planning_manager/config/topo_replan.yaml`.
 | Topic | Type | Role |
 |---|---|---|
 | `/goal_pose` | `geometry_msgs/msg/PoseStamped` | RViz goal. Position is the target; orientation +x is the arrival heading |
-| `/waypoint_generator/waypoints` | `nav_msgs/msg/Path` | Waypoint list. Arrival heading is left unspecified |
+| `/waypoint_generator/waypoints` | `nav_msgs/msg/Path` | Waypoint list. Arrival heading is left unspecified. A new list during execution replans from the commanded state without stopping |
 | `/control/initial_pose` | `geometry_msgs/msg/PoseWithCovarianceStamped` | RViz 2D Pose Estimate. Drops the current plan and waits for the next goal |
 | `odom` | `nav_msgs/msg/Odometry` | Robot pose. Remapped to `/visual_slam/odom` in `asr_sdm_planning_manager.launch.py` |
 
@@ -281,7 +281,7 @@ twist 字段。
 | Topic | 类型 | 内容 |
 |---|---|---|
 | `/goal_pose` | `geometry_msgs/msg/PoseStamped` | RViz 目标。位置是终点；姿态 +x 是到达朝向 |
-| `/waypoint_generator/waypoints` | `nav_msgs/msg/Path` | 航点列表。不指定到达朝向 |
+| `/waypoint_generator/waypoints` | `nav_msgs/msg/Path` | 航点列表。不指定到达朝向。执行途中收到新航点时，从当前指令状态重规划，不停车 |
 | `/control/initial_pose` | `geometry_msgs/msg/PoseWithCovarianceStamped` | RViz 2D Pose Estimate。丢掉当前规划，等待下一个目标 |
 | `odom` | `nav_msgs/msg/Odometry` | 机器人位姿。launch 默认 remap 成 `/visual_slam/odom` |
 
