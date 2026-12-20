@@ -1,0 +1,19 @@
+# Pose of each STEP model's frame in the URDF link frame of its mesh, as a URDF <origin>:
+# xyz in metres, rpy in radians (fixed axes X, Y, Z). Read by tools/step2obj.py --frames.
+# A model not listed here (screw_rotor_*, screwdrive_segment_0) is already in its link frame.
+#
+# Fitted (2026-12-19) to the STL meshes these models replaced, which were in the link
+# frames: the fits leave 0.1-0.15 mm mean deviation. The Inventor export of
+# joint_unit_b is turned 7.891 deg about its own Y axis from the link frame.
+#
+# head_unit: its link frame is the cabin axis, with z = 0 on the mounting face (the
+# rear cover's 2 mm spigot below it goes into the segment). The STEP frame is on the
+# D405 / lens cover axis instead, which the design (2026-12-19) puts 1.101 mm, 0.171 mm
+# off the cabin axis and 0.156 mm ahead of the old mounting face; so the model is moved
+# by that much (amphix_sim moves the camera rig of tools/asr_sdm_urdf2scn.py with it).
+#
+# stem              x          y          z          roll       pitch      yaw
+joint_unit_a      -0.030024   0.003827   0.010003   0.0        0.0        0.0
+joint_unit_b       0.062394   0.038996  -0.014534   1.570796   0.0       -1.433069
+joint_unit_cross  -0.003750   0.029245  -0.011020   1.570796  -1.570796   0.0
+head_unit          0.001101   0.000171   0.000156   0.0        0.0        0.0

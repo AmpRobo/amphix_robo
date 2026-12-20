@@ -1,0 +1,14 @@
+# Parts tools/step2obj.py leaves out of a model's visual mesh, because they are hidden
+# inside it and would only add triangles. Read by tools/step2obj.py --hidden.
+# "<stem> <pattern>": an fnmatch pattern on the part path gmsh reads from the STEP file
+# (Shapes/<model>/<part>:1/...), or <unnamed> for solids the STEP file gives no name.
+#
+# None at the moment: head_unit.stp is now exported without the electronics inside its
+# cabin (2026-12-19). For the full export, they were left out with:
+#   head_unit  <unnamed>
+#   head_unit  */power_line_module:*
+#   head_unit  */radxa_zero_3w_3e:*
+#   head_unit  */head_cabin_support_frame_*
+#   head_unit  */imu_supporter:*
+#   head_unit  */d405_circuit:*
+#   head_unit  */m2_14_pvc:*
