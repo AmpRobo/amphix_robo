@@ -127,6 +127,15 @@ local segment reaches further (a topo detour over a grown window), the cut
 radius grows in 0.5 m steps, by at most `max_window_extension`, until it
 covers that segment, so the detour tail is not dropped.
 
+The collision check of the current trajectory, which triggers those replans,
+stops at the ESDF update box (`ESDFMap::getLocalUpdateBox`) shrunk by
+`manager.map_margin`: beyond it the distances are left over from earlier
+updates, or missing. The replanning window itself may still reach past the box.
+Stopping its growth there was tried and made things worse: a collision is
+first found near the window end, so the window must grow past the obstacle to
+go around it, and a window held inside the box ended in the obstacle and
+replanned without end.
+
 ### Costs outside L-BFGS
 
 These are used by the manager but are not `lambda*` terms:
@@ -158,6 +167,46 @@ or smoothness and a weak guide will cut the homotopy through a gap. Heading
 rate weights should stay below clearance in clutter; otherwise the solver
 flattens a tight turn back into the obstacle (time stretch in refine is what
 actually lowers \(\omega\)).
+
+## Hermite space-time optimizer (experimental)
+
+With `manager.use_hermite_optimizer: true`, each topological candidate is
+optimized by `HermiteOptimizer` (`asr_sdm_trajectory_optimizer`) instead of
+the two B-spline phases. Following MIGHTY (Kondo et al., 2025), the trajectory
+is a quintic Hermite spline. Each knot's position, velocity and acceleration,
+and each segment's duration, are decision variables, and a single L-BFGS solve
+optimizes them together:
+
+- The window's start state (robot at `start_t`) and end state (global
+  trajectory where the window ends) are knot states, imposed exactly.
+- `w_time · ΣT` and the velocity, acceleration and yaw/pitch-rate hinges trade
+  off in the same solve, so the solver slows down for tight turns by itself.
+  It uses no knot-span stretch and no refinement pass.
+- The yaw and pitch rates are computed in closed form from \(v\) and \(a\) on
+  samples inside each segment, not from finite differences of control points.
+- Each candidate is converted back to a uniform cubic B-spline
+  (`hermiteToBspline`), so candidate selection, `traj_server` and the rest of
+  the stack do not change. `time_inc` may now be negative when the solver
+  speeds up.
+
+Weights are under `hermite.*` in `topo_replan.yaml`. Every penalty is
+normalized by its own limit, so the weights are dimensionless. If a window
+gives no valid initial guess, the B-spline path runs instead.
+
+The solver uses a backtracking Armijo line search and restarts from its best
+iterate when the line search gives up (`hermite.line_search`,
+`hermite.max_restarts`). The ESDF is trilinear, so its gradient jumps at voxel
+faces, and the map thread can update it mid-solve. With the default
+More-Thuente search, the planner often stopped after a few iterations,
+leaving trajectories near obstacles that triggered replan after replan.
+
+It stops once the cost has fallen by less than `hermite.stop_delta` (relative)
+over `hermite.stop_past` iterations. Clearance queries that land in a voxel
+farther than `dist0 + res·√3` from any obstacle skip the trilinear lookup,
+since the hinge is zero there; distance queries were most of the time spent in
+each cost evaluation. The shortcut relies on the ESDF being a distance field,
+which holds inside its local update range but not at its edge, where stale and
+unset voxels sit next to fresh ones.
 
 ## Launch
 
@@ -214,8 +263,32 @@ ros2 launch asr_sdm_planning_manager asr_sdm_planning_manager.launch.py
 拓扑绕行），截取半径按 0.5 m 一步加大，最多加 `max_window_extension`，直到覆盖当前
 局部段，避免丢掉绕行段的尾部。
 
+触发重规划的当前轨迹碰撞检查只到 ESDF 更新框（`ESDFMap::getLocalUpdateBox`）向内收缩
+`manager.map_margin` 后的范围为止：框外的距离是早先更新留下的值，或未赋值。重规划窗口
+本身仍可超出更新框。曾尝试让窗口扩展也止于更新框，结果更差：碰撞总是先在窗口末端附近
+被发现，窗口必须越过障碍才能绕行，被限制在框内的窗口末端落在障碍里，于是不停重规划。
+
 空旷主要靠 `lambda1`；密障应加大 `lambda2`/`lambda5`、减小 `lambda1`，
 航向限幅权重要低于间隙项，避免把弯抹平穿障。
+
+### Hermite 时空优化（实验）
+
+`manager.use_hermite_optimizer: true` 时，拓扑候选改由 `HermiteOptimizer`
+一次 L-BFGS 求解，替代 B 样条的两阶段。参考 MIGHTY：轨迹是五次 Hermite 样条，
+每个 knot 的位置、速度、加速度和每段时长都是决策变量，几何与时间联合优化。
+窗口起点（`start_t` 处机器人状态）和终点（全局轨迹在窗口末端的状态）直接作为
+knot 状态精确固定。偏航/俯仰角速度在段内采样点上由 \(v, a\) 解析计算，并与
+`w_time · ΣT` 在同一个问题里权衡，因此不再需要拉长 knot span 或精修。结果转回均匀
+三次 B 样条（`hermiteToBspline`），候选选择、`traj_server` 等下游不变；
+`time_inc` 可能为负。权重在 `hermite.*`，各罚项都按自身限幅归一化。
+求解器默认用 Armijo 回溯 line search，line search 失败时从当前最优点重启
+（`hermite.line_search` / `hermite.max_restarts`）：ESDF 是三线性插值，梯度在体素面上
+跳变，而且地图线程可能在求解中途更新它；用默认的 More-Thuente 时求解常在几次迭代后
+就停下，留下贴近障碍的轨迹，导致反复重规划。
+代价在 `hermite.stop_past` 次迭代内的相对下降小于 `hermite.stop_delta` 时停止。
+采样点所在体素离障碍物超过 `dist0 + res·√3` 时，间距罚项必为 0，直接跳过三线性
+插值；距离查询原本占每次代价求值的大部分时间。这个判断依赖 ESDF 是合法的距离场：在
+局部更新范围内成立，在范围边缘不成立，那里过期或未赋值的体素与新体素相邻。
 
 ### L-BFGS 之外
 

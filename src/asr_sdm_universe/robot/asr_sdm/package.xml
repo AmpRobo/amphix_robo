@@ -3,13 +3,17 @@
 <package format="3">
   <name>asr_sdm</name>
   <version>0.0.0</version>
-  <description>ASR-SDM 蛇形螺旋驱动机器人的参数化模型、网格和可视化启动文件。</description>
+  <description>ASR-SDM 蛇形螺旋驱动机器人的参数化模型、CAD 模型（编译时生成带贴图的网格）和可视化启动文件。</description>
   <maintainer email="micheal.wang@hotmail.com">Xiaoyu0601-Wang</maintainer>
   <license>Apache-2.0</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
   <depend>xacro</depend>
+
+  <!-- tools/step2obj.py, run at build time. It also needs python3-gmsh (apt), which has
+       no rosdep key: install it with sudo apt install python3-gmsh. -->
+  <build_depend>python3-numpy</build_depend>
 
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>joint_state_publisher</exec_depend>

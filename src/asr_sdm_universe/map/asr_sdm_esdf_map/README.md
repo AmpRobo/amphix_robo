@@ -35,6 +35,18 @@ edt_environment->setMap(esdf_map);
 
 The library does not publish visualization topics. The standalone visualization node is located in `test/`.
 
+### Update range
+
+Each update rewrites the occupancy within `esdf_map.local_update_range_*` of
+the robot and recomputes the distances over the box around its new obstacles
+(and the robot); everything else keeps the distances of earlier updates, or
+10000 where no update reached. Distances near the box edge ignore obstacles
+beyond it.
+
+`getLocalUpdateBox()` gives the x / y extent of the update range at the latest
+update, or the whole map after preloading. The planner's collision check of the
+current trajectory stops at it.
+
 At initialization, the library can also load `maps/occupancy.bin` and
 `maps/esdf.bin`. Set `esdf_map.preload_map_directory` to an empty string to
 disable this data path. Absolute directories are accepted; relative directories

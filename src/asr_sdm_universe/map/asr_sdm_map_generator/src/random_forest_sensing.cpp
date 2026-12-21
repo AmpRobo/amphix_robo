@@ -201,7 +201,7 @@ void RandomForestSensing::addPillarObstacle(
     for (int s = -wid_num / 2; s < wid_num / 2; ++s) {
       const double h = rand_h_(eng_);
       const int hei_num = static_cast<int>(std::ceil(h / resolution_));
-      for (int t = -30; t < hei_num; ++t) {
+      for (int t = -static_cast<int>(std::ceil(5.0 / resolution_)); t < hei_num; ++t) {
         pt.x = static_cast<float>(x + (r + 0.5) * resolution_ + 1e-2);
         pt.y = static_cast<float>(y + (s + 0.5) * resolution_ + 1e-2);
         pt.z = static_cast<float>((t + 0.5) * resolution_ + 1e-2);
@@ -427,13 +427,15 @@ void RandomForestSensing::clickCallback(const geometry_msgs::msg::PoseStamped::C
   y = std::floor(y / resolution_) * resolution_ + resolution_ / 2.0;
 
   const int wid_num = static_cast<int>(std::ceil(width / resolution_));
+  // Clicked pillars extend 5 m below z = 0.
+  const int below_num = static_cast<int>(std::ceil(5.0 / resolution_));
   pcl::PointXYZ pt;
 
   for (int r = -wid_num / 2; r < wid_num / 2; ++r) {
     for (int s = -wid_num / 2; s < wid_num / 2; ++s) {
       const double h = rand_h_(eng_);
       const int hei_num = static_cast<int>(std::ceil(h / resolution_));
-      for (int t = -1; t < hei_num; ++t) {
+      for (int t = -below_num; t < hei_num; ++t) {
         pt.x = static_cast<float>(x + (r + 0.5) * resolution_ + 1e-2);
         pt.y = static_cast<float>(y + (s + 0.5) * resolution_ + 1e-2);
         pt.z = static_cast<float>((t + 0.5) * resolution_ + 1e-2);

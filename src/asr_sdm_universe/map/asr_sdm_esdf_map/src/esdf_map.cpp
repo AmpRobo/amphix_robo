@@ -332,6 +332,7 @@ void ESDFMap::initMap(const std::shared_ptr<rclcpp::Node> & nh)
   md_.occ_need_update_ = false;
   md_.local_updated_ = false;
   md_.esdf_need_update_ = false;
+  md_.update_center_.setZero();
   md_.has_first_depth_ = false;
   md_.has_odom_ = false;
   md_.has_simulation_odom_ = false;
@@ -623,6 +624,7 @@ bool ESDFMap::loadPreloadedMaps()
 
   boundIndex(md_.local_bound_min_);
   boundIndex(md_.local_bound_max_);
+  setLocalUpdateBox(mp_.map_min_boundary_.head<2>(), mp_.map_max_boundary_.head<2>());
   return true;
 }
 
@@ -1298,6 +1300,7 @@ void ESDFMap::raycastProcess()
   boundIndex(md_.local_bound_max_);
 
   md_.local_updated_ = true;
+  md_.update_center_ = md_.camera_pos_;
 
   // update occupancy cached in queue
   Eigen::Vector3d local_range_min = md_.camera_pos_ - mp_.local_update_range_;
@@ -1513,6 +1516,11 @@ void ESDFMap::updateESDFCallback()
 
   updateESDF3d();
   updateRegionValuation();
+  setLocalUpdateBox(
+    (md_.update_center_ - mp_.local_update_range_).head<2>().cwiseMax(
+      mp_.map_min_boundary_.head<2>()),
+    (md_.update_center_ + mp_.local_update_range_).head<2>().cwiseMin(
+      mp_.map_max_boundary_.head<2>()));
 
   auto t2 = node_->now();
 
@@ -1686,6 +1694,7 @@ void ESDFMap::insertPointCloud(
   posToIndex(Eigen::Vector3d(min_x, min_y, min_z), md_.local_bound_min_);
   boundIndex(md_.local_bound_min_);
   boundIndex(md_.local_bound_max_);
+  md_.update_center_ = camera_pos;
 
   md_.esdf_need_update_ = true;
 }
@@ -1738,6 +1747,22 @@ double ESDFMap::getResolution()
 Eigen::Vector3d ESDFMap::getOrigin()
 {
   return mp_.map_origin_;
+}
+
+bool ESDFMap::getLocalUpdateBox(Eigen::Vector2d & min, Eigen::Vector2d & max)
+{
+  std::lock_guard<std::mutex> lock(update_box_mutex_);
+  min = update_box_min_;
+  max = update_box_max_;
+  return has_update_box_;
+}
+
+void ESDFMap::setLocalUpdateBox(const Eigen::Vector2d & min, const Eigen::Vector2d & max)
+{
+  std::lock_guard<std::mutex> lock(update_box_mutex_);
+  update_box_min_ = min;
+  update_box_max_ = max;
+  has_update_box_ = true;
 }
 
 bool ESDFMap::useRegionEvaluation()

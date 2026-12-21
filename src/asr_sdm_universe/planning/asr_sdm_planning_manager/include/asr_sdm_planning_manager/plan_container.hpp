@@ -199,6 +199,10 @@ struct PlanParameters
   // local window is pushed back inside it by growing the window radius, by at
   // most max_window_extension_ beyond local_traj_len_.
   double window_end_margin_, max_window_extension_;
+  // The collision check of the current trajectory stops at the ESDF update box
+  // (ESDFMap::getLocalUpdateBox) shrunk by map_margin_. Beyond the box the
+  // distances are left over from earlier updates, or missing.
+  double map_margin_;
   double ctrl_pt_dist;                   // distance between adjacient B-spline
                                          // control points
   double clearance_;
