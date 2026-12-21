@@ -53,7 +53,13 @@ except ImportError:
 # Curves are split by point count, not by gmsh's curvature sizing (Mesh.MeshSizeFromCurvature),
 # which took ~3 min on screwdrive_segment_0 for the same mean accuracy (~0.2 mm); this
 # takes seconds, at the cost of up to ~2 mm chord error on large B-spline faces.
-CIRCLE_POINTS = 12      # points per full circle (arcs pro rata): 30 deg per segment
+# Circles and arcs are split by chord error instead (see circle_segments): small holes and
+# bolts, which hold most of the triangles, get few segments, larger circles as many as
+# the old fixed 12 points per circle gave them or more. Against a 0.02 mm reference, 0.15 mm
+# keeps about the accuracy of the old 12 points per circle (p95 0.12-0.18 mm) with ~30%
+# fewer triangles; 0.1 mm is at least as accurate everywhere.
+CHORD_TOL = 0.15        # largest chord error (sagitta) on circles and arcs, mm
+CIRCLE_POINTS = 6       # minimum points per full circle (arcs pro rata): 60 deg per segment
 CURVE_POINTS = 6        # minimum points on any other curve
 SIZE_MAX = 8.0          # largest element, mm
 SIZE_MIN = 0.5          # smallest element, mm
@@ -116,6 +122,20 @@ def part_matches(name, pattern):
     return name == '' if pattern == '<unnamed>' else fnmatch.fnmatchcase(name, pattern)
 
 
+def circle_segments(radius, angle, tol, min_points, size_max):
+    """
+    Count the segments of a circular arc.
+
+    Chord error <= tol, at least min_points per full circle (pro rata), and no segment
+    longer than size_max (all in mm).
+    """
+    n = math.ceil(min_points * angle / (2 * math.pi) - 1e-9)
+    n = max(n, math.ceil(radius * angle / size_max - 1e-9))
+    if tol < radius:
+        n = max(n, math.ceil(angle / (2 * math.acos(1 - tol / radius)) - 1e-9))
+    return max(n, 1)
+
+
 def face_colour(surf, vol_colours):
     r, g, b, a = gmsh.model.getColor(2, surf)
     if a > 0:
@@ -130,8 +150,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('step')
     ap.add_argument('out_dir')
+    ap.add_argument('--chord-tol', type=float, default=CHORD_TOL,
+                    help='largest chord error on circles and arcs, mm (default %(default)s)')
     ap.add_argument('--circle-points', type=int, default=CIRCLE_POINTS,
-                    help='points per full circle (default %(default)s)')
+                    help='minimum points per full circle (default %(default)s)')
     ap.add_argument('--curve-points', type=int, default=CURVE_POINTS,
                     help='minimum points on other curves (default %(default)s)')
     ap.add_argument('--size-max', type=float, default=SIZE_MAX,
@@ -168,6 +190,16 @@ def main():
     gmsh.option.setNumber('Mesh.MinimumCurvePoints', args.curve_points)
     gmsh.option.setNumber('Mesh.MeshSizeMax', args.size_max)
     gmsh.option.setNumber('Mesh.MeshSizeMin', args.size_min)
+    for _, c in gmsh.model.getEntities(1):
+        if gmsh.model.getType(1, c) != 'Circle':
+            continue
+        lo, hi = gmsh.model.getParametrizationBounds(1, c)  # the angle, rad
+        angle = abs(hi[0] - lo[0])
+        k = gmsh.model.getCurvature(1, c, [(lo[0] + hi[0]) / 2])[0]
+        if angle > 0 and k > 0:
+            n = circle_segments(1 / k, angle, args.chord_tol, args.circle_points,
+                                args.size_max)
+            gmsh.model.mesh.setTransfiniteCurve(c, n + 1)
     gmsh.model.mesh.generate(2)
 
     vol_colours = {}
