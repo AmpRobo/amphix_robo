@@ -298,6 +298,8 @@ install_common() {
         python3-pip
         python3-venv
         python3-dev
+        python3-numpy
+        python3-gmsh
         # Qt 6 and the QML modules needed at runtime by Qt Quick UIs
         qt6-base-dev
         qt6-declarative-dev
@@ -322,8 +324,7 @@ install_common() {
         libpcap-dev
         # Logging
         libgoogle-glog-dev
-        # Pinocchio / eigenpy / Coal build dependencies
-        python3-numpy
+        # Pinocchio / eigenpy / Coal build dependencies (python3-numpy is listed under Python)
         python3-pybind11
         libeigen3-dev
         libboost-all-dev
