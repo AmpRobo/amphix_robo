@@ -1,0 +1,102 @@
+#pragma once
+
+/// One planning cycle of the velocity planner, without ROS: belief update, HyP-DESPOT search on
+/// the CPU, and the speed command (Context-POMDP Controller::RunStep + WorldSimulator::UpdateCmds).
+///
+/// HyP-DESPOT keeps its configuration and search queues in globals, so a process can hold only
+/// one VelocityPlanner at a time.
+
+#include <cstdint>
+#include <limits>
+#include <memory>
+#include <vector>
+
+#include "amphix_behavior_planner/intention_belief.hpp"
+#include "amphix_behavior_planner/types.hpp"
+#include "amphix_behavior_planner/velocity_pomdp.hpp"
+
+namespace amphix::velocity_planner
+{
+
+struct PlannerParams
+{
+  ModelParams model;
+  BeliefParams belief;
+  SolverParams solver;
+  /// [m] farther than this from the reference path the planner stops the robot.
+  double max_path_deviation = 2.0;
+};
+
+/// Matches the MODE_* constants of amphix_behavior_planner/msg/VelocityCommand.
+enum class DecisionMode : std::uint8_t
+{
+  kPomdp = 0,          ///< action chosen by the POMDP search
+  kEmergencyStop = 1,  ///< an agent is already inside the collision zone
+  kGoalReached = 2,    ///< at the end of the path: brake to a stop
+  kNoPath = 3,         ///< no reference path yet
+  kOffPath = 4,        ///< robot farther than max_path_deviation from the path
+};
+
+const char * modeName(DecisionMode mode);
+
+struct Decision
+{
+  DecisionMode mode = DecisionMode::kNoPath;
+  int action = VelocityPomdp::kDecelerate;
+  double acceleration = 0.0;    ///< [m/s^2] signed acceleration of the action
+  double target_speed = 0.0;    ///< [m/s] speed to reach by the end of this control period
+  double current_speed = 0.0;   ///< [m/s] measured speed the decision was made from
+  double progress = 0.0;        ///< [m] robot arc length on the path
+  double path_length = 0.0;     ///< [m]
+  double lateral_error = 0.0;   ///< [m] distance from the robot to the path
+  double value = std::numeric_limits<double>::quiet_NaN();  ///< search value estimate
+  double search_time = 0.0;     ///< [s] wall time spent in the search
+  int num_agents = 0;           ///< agents in the POMDP state
+};
+
+class PlannerSolver;
+
+class VelocityPlanner
+{
+public:
+  /// Throws std::invalid_argument on bad parameters and std::logic_error if another
+  /// VelocityPlanner exists in this process.
+  explicit VelocityPlanner(const PlannerParams & params);
+  ~VelocityPlanner();
+
+  VelocityPlanner(const VelocityPlanner &) = delete;
+  VelocityPlanner & operator=(const VelocityPlanner &) = delete;
+
+  /// New reference path; the robot is re-projected onto it at the next plan().
+  void setPath(const std::vector<Vec3> & points);
+  const ReferencePath & path() const { return path_; }
+
+  /// One cycle: update the intention beliefs with `agents` observed at `stamp` [s], search,
+  /// and return the speed command. Blocks for about SolverParams::planning_time.
+  Decision plan(
+    const RobotObservation & robot, const std::vector<AgentObservation> & agents, double stamp);
+
+  /// Context the last plan() searched with (robot, agents, intention probabilities).
+  PlanningContextConstPtr lastContext() const { return last_context_; }
+  const IntentionTracker & tracker() const { return tracker_; }
+  const PlannerParams & params() const { return params_; }
+
+private:
+  ReferencePath::Projection projectRobot(const Vec3 & position);
+  void finish(Decision & decision) const;
+
+  PlannerParams params_;
+  std::unique_ptr<VelocityPomdp> model_;
+  std::unique_ptr<despot::ParticleLowerBound> leaf_bound_;
+  std::unique_ptr<despot::ScenarioLowerBound> lower_bound_;
+  std::unique_ptr<despot::ScenarioUpperBound> upper_bound_;
+  std::unique_ptr<PlannerSolver> solver_;
+  IntentionTracker tracker_;
+  ReferencePath path_;
+  bool has_progress_hint_ = false;
+  double progress_hint_ = 0.0;
+  PlanningContextConstPtr last_context_;
+  unsigned int cycle_ = 0;
+};
+
+}  // namespace amphix::velocity_planner

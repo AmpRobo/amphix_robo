@@ -1,0 +1,32 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>hyp_despot</name>
+  <version>0.1.0</version>
+  <description>
+    HyP-DESPOT - a hybrid CPU/GPU parallel online POMDP planner built on DESPOT,
+    packaged as a ROS 2 C++/CUDA library. Builds the GPU solver when the CUDA
+    toolkit is found, and a CPU-only DESPOT library otherwise.
+  </description>
+
+  <maintainer email="xiaoyu@todo.todo">xiaoyu</maintainer>
+  <!-- Upstream ships no license file; check with AdaCompNUS before redistributing. -->
+  <license>TODO</license>
+  <url type="website">https://github.com/AdaCompNUS/HyP-DESPOT</url>
+
+  <author>Panpan Cai</author>
+  <author>Yuanfu Luo</author>
+  <author>David Hsu</author>
+  <author>Wee Sun Lee</author>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <!-- Optional: CUDA toolkit (nvcc, cudart, curand), installed outside rosdep;
+       see the nvidia option of setup-dev-env.sh. -->
+
+  <test_depend>ament_cmake_test</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

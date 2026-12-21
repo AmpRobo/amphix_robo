@@ -1,0 +1,236 @@
+// End-to-end planning cycles with the HyP-DESPOT search on the CPU.
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <memory>
+#include <stdexcept>
+#include <vector>
+
+#include "amphix_behavior_planner/velocity_planner.hpp"
+
+namespace avp = amphix::velocity_planner;
+using avp::AgentObservation;
+using avp::Decision;
+using avp::DecisionMode;
+using avp::PlannerParams;
+using avp::RobotObservation;
+using avp::Vec3;
+using avp::VelocityPlanner;
+using avp::VelocityPomdp;
+
+namespace
+{
+
+PlannerParams testParams()
+{
+  PlannerParams p;
+  p.solver.planning_time = 0.15;
+  p.solver.num_threads = 2;
+  p.solver.num_scenarios = 30;
+  return p;
+}
+
+std::vector<Vec3> straightPath(double length)
+{
+  return {Vec3(0, 0, 0), Vec3(length, 0, 0)};
+}
+
+RobotObservation robotAt(double x, double speed)
+{
+  RobotObservation r;
+  r.position = Vec3(x, 0, 0);
+  r.speed = speed;
+  return r;
+}
+
+AgentObservation standingAgent(std::uint64_t id, const Vec3 & position)
+{
+  AgentObservation a;
+  a.id = id;
+  a.position = position;
+  a.radius = 0.3;
+  return a;
+}
+
+}  // namespace
+
+TEST(VelocityPlanner, OnlyOneInstancePerProcess)
+{
+  VelocityPlanner first(testParams());
+  EXPECT_THROW(VelocityPlanner second(testParams()), std::logic_error);
+}
+
+TEST(VelocityPlanner, RejectsBadParameters)
+{
+  PlannerParams p = testParams();
+  p.solver.num_scenarios = 0;
+  EXPECT_THROW(VelocityPlanner planner(p), std::invalid_argument);
+  // The failed construction does not block the next planner.
+  VelocityPlanner ok(testParams());
+}
+
+TEST(VelocityPlanner, StopsWithoutUsablePath)
+{
+  VelocityPlanner planner(testParams());
+  Decision d = planner.plan(robotAt(0.0, 0.3), {}, 0.0);
+  EXPECT_EQ(d.mode, DecisionMode::kNoPath);
+  EXPECT_DOUBLE_EQ(d.target_speed, 0.0);
+
+  planner.setPath(straightPath(10.0));
+  RobotObservation far_away = robotAt(5.0, 0.3);
+  far_away.position.y() = 3.0;
+  d = planner.plan(far_away, {}, 0.3);
+  EXPECT_EQ(d.mode, DecisionMode::kOffPath);
+  EXPECT_DOUBLE_EQ(d.target_speed, 0.0);
+  EXPECT_NEAR(d.lateral_error, 3.0, 1e-9);
+}
+
+TEST(VelocityPlanner, AcceleratesOnFreeRoad)
+{
+  VelocityPlanner planner(testParams());
+  planner.setPath(straightPath(20.0));
+  const Decision d = planner.plan(robotAt(0.0, 0.0), {}, 0.0);
+  EXPECT_EQ(d.mode, DecisionMode::kPomdp);
+  EXPECT_EQ(d.action, VelocityPomdp::kAccelerate);
+  EXPECT_GT(d.target_speed, 0.0);
+  EXPECT_GT(d.search_time, 0.05);
+}
+
+TEST(VelocityPlanner, BrakesForObstacleAhead)
+{
+  VelocityPlanner planner(testParams());
+  planner.setPath(straightPath(20.0));
+  // Clearance 0.25 m at 0.4 m/s: braking now needs 0.2 m, one more step at speed would not stop.
+  const Decision d = planner.plan(robotAt(0.0, 0.4), {standingAgent(1, Vec3(1.5, 0, 0))}, 0.0);
+  EXPECT_EQ(d.mode, DecisionMode::kPomdp);
+  EXPECT_EQ(d.num_agents, 1);
+  EXPECT_EQ(d.action, VelocityPomdp::kDecelerate);
+  EXPECT_LT(d.target_speed, 0.4);
+}
+
+TEST(VelocityPlanner, IgnoresAgentBesideThePath)
+{
+  VelocityPlanner planner(testParams());
+  planner.setPath(straightPath(20.0));
+  const Decision d = planner.plan(robotAt(0.0, 0.0), {standingAgent(1, Vec3(1.5, 2.0, 0))}, 0.0);
+  EXPECT_EQ(d.mode, DecisionMode::kPomdp);
+  EXPECT_EQ(d.action, VelocityPomdp::kAccelerate);
+}
+
+TEST(VelocityPlanner, YieldsToCrossingAgent)
+{
+  // Agent 2 m left of the path, 2.5 m ahead, walking across at 0.5 m/s.
+  auto crossing = [](double t, bool will_cross) {
+      AgentObservation a;
+      a.id = 5;
+      a.radius = 0.3;
+      if (will_cross) {
+        a.position = Vec3(2.5, 2.0 - 0.5 * t, 0);
+        a.velocity = Vec3(0, -0.5, 0);
+        a.predicted_paths.emplace_back(std::vector<Vec3>{Vec3(2.5, 3, 0), Vec3(2.5, -5, 0)});
+      } else {
+        a.position = Vec3(2.5, 2.0 + 0.5 * t, 0);
+        a.velocity = Vec3(0, 0.5, 0);
+        a.predicted_paths.emplace_back(std::vector<Vec3>{Vec3(2.5, 1, 0), Vec3(2.5, 9, 0)});
+      }
+      a.path_confidences = {1.0};
+      return a;
+    };
+
+  Decision away;
+  Decision across;
+  {
+    VelocityPlanner planner(testParams());
+    planner.setPath(straightPath(20.0));
+    away = planner.plan(robotAt(0.0, 0.2), {crossing(0.0, false)}, 0.0);
+  }
+  {
+    VelocityPlanner planner(testParams());
+    planner.setPath(straightPath(20.0));
+    across = planner.plan(robotAt(0.0, 0.2), {crossing(0.0, true)}, 0.0);
+  }
+  EXPECT_EQ(away.action, VelocityPomdp::kAccelerate);
+  EXPECT_LT(across.value, away.value);
+}
+
+TEST(VelocityPlanner, ClosedLoopLetsCrossingAgentPass)
+{
+  // The robot drives at its target speed; an agent crosses 2.5 m ahead at 0.5 m/s.
+  VelocityPlanner planner(testParams());
+  planner.setPath(straightPath(20.0));
+  const auto & robot_params = planner.params().model.robot;
+  const double dt = planner.params().model.step_duration;
+
+  double x = 0.0;
+  double v = 0.3;
+  AgentObservation agent;
+  agent.id = 3;
+  agent.radius = 0.3;
+  agent.position = Vec3(2.5, 2.5, 0);
+  agent.velocity = Vec3(0, -0.5, 0);
+  agent.predicted_paths.emplace_back(std::vector<Vec3>{Vec3(2.5, 3, 0), Vec3(2.5, -6, 0)});
+  agent.path_confidences = {1.0};
+
+  double min_gap = 1e9;
+  bool stopped = false;
+  for (int k = 0; k < 30; ++k) {
+    const Decision d = planner.plan(robotAt(x, v), {agent}, k * dt);
+    ASSERT_NE(d.mode, DecisionMode::kEmergencyStop) << "cycle " << k;
+    const double v_next = d.target_speed;
+    x += 0.5 * (v + v_next) * dt;
+    v = v_next;
+    agent.position.y() -= 0.5 * dt;
+
+    // Gap between the robot body (a segment on the x axis) and the agent, radii removed.
+    const double dx = std::max(
+      {agent.position.x() - (x + robot_params.front_length),
+        (x - robot_params.rear_length) - agent.position.x(), 0.0});
+    const double gap = std::hypot(dx, agent.position.y()) - robot_params.radius - agent.radius;
+    min_gap = std::min(min_gap, gap);
+    stopped = stopped || v <= planner.params().model.stop_speed;
+  }
+  // Waits in front of the crossing (about collision_margin away), then drives through it.
+  EXPECT_GT(min_gap, 0.0);
+  EXPECT_TRUE(stopped);
+  EXPECT_GT(x, 2.5);
+}
+
+TEST(VelocityPlanner, EmergencyStopAndGoal)
+{
+  VelocityPlanner planner(testParams());
+  planner.setPath(straightPath(10.0));
+
+  // Agent already overlapping the robot body.
+  Decision d = planner.plan(robotAt(2.0, 0.3), {standingAgent(1, Vec3(2.8, 0, 0))}, 0.0);
+  EXPECT_EQ(d.mode, DecisionMode::kEmergencyStop);
+  EXPECT_DOUBLE_EQ(d.target_speed, 0.0);
+
+  // At the end of the path: brake.
+  d = planner.plan(robotAt(9.9, 0.2), {}, 0.4);
+  EXPECT_EQ(d.mode, DecisionMode::kGoalReached);
+  EXPECT_EQ(d.action, VelocityPomdp::kDecelerate);
+  EXPECT_LT(d.target_speed, 0.2);
+}
+
+TEST(VelocityPlanner, ConsecutiveCyclesUpdateBelief)
+{
+  VelocityPlanner planner(testParams());
+  planner.setPath(straightPath(20.0));
+  const double dt = planner.params().model.step_duration;
+  AgentObservation a = standingAgent(9, Vec3(6, 3, 0));
+  a.velocity = Vec3(0.4, 0, 0);
+  a.predicted_paths.emplace_back(std::vector<Vec3>{Vec3(6, 3, 0), Vec3(16, 3, 0)});
+  a.predicted_paths.emplace_back(std::vector<Vec3>{Vec3(6, 3, 0), Vec3(6, 13, 0)});
+  a.path_confidences = {0.5, 0.5};
+  for (int k = 0; k < 4; ++k) {
+    a.position = Vec3(6 + 0.4 * dt * k, 3, 0);
+    planner.plan(robotAt(0.4 * dt * k, 0.0), {a}, k * dt);
+  }
+  const auto probs = planner.tracker().probabilities(9);
+  ASSERT_EQ(probs.size(), 4u);
+  EXPECT_GT(probs[0], probs[1]);
+  ASSERT_TRUE(planner.lastContext());
+  EXPECT_EQ(planner.lastContext()->agents.size(), 1u);
+}

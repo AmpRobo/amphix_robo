@@ -1,0 +1,288 @@
+#include "amphix_behavior_planner/velocity_planner.hpp"
+
+#include <despot/core/globals.h>
+#include <despot/solver/despot.h>
+#include <despot/util/random.h>
+#include <despot/util/seeds.h>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <iostream>
+#include <stdexcept>
+#include <streambuf>
+#include <string>
+
+namespace amphix::velocity_planner
+{
+
+/// DESPOT keeps per-search bound statistics forever; a planner that runs for hours drops them.
+class PlannerSolver : public despot::DESPOT
+{
+public:
+  using despot::DESPOT::DESPOT;
+
+  void clearStatistics()
+  {
+    Initial_upper.clear();
+    Initial_lower.clear();
+    Final_upper.clear();
+    Final_lower.clear();
+  }
+};
+
+namespace
+{
+
+std::atomic<bool> g_planner_alive{false};
+
+/// Sends std::cout to nowhere while alive. HyP-DESPOT prints search statistics on every search.
+class CoutSilencer
+{
+public:
+  explicit CoutSilencer(bool enabled) : enabled_(enabled)
+  {
+    if (enabled_) {
+      previous_ = std::cout.rdbuf(&null_);
+    }
+  }
+  ~CoutSilencer()
+  {
+    if (enabled_) {
+      std::cout.rdbuf(previous_);
+    }
+  }
+  CoutSilencer(const CoutSilencer &) = delete;
+  CoutSilencer & operator=(const CoutSilencer &) = delete;
+
+private:
+  struct NullBuffer : std::streambuf
+  {
+    int overflow(int c) override { return traits_type::not_eof(c); }
+  };
+
+  bool enabled_;
+  NullBuffer null_;
+  std::streambuf * previous_ = nullptr;
+};
+
+void require(bool condition, const std::string & message)
+{
+  if (!condition) {
+    throw std::invalid_argument(message);
+  }
+}
+
+void validate(const PlannerParams & p)
+{
+  require(p.model.step_duration > 0.0, "model.step_duration must be > 0");
+  require(p.model.robot.max_speed > 0.0, "robot.max_speed must be > 0");
+  require(p.model.robot.acceleration > 0.0, "robot.acceleration must be > 0");
+  require(p.model.robot.deceleration > 0.0, "robot.deceleration must be > 0");
+  require(p.model.goal_deceleration > 0.0, "model.goal_deceleration must be > 0");
+  require(p.model.agent_speed_noise > 0.0, "model.agent_speed_noise must be > 0");
+  require(p.model.agent_heading_noise > 0.0, "model.agent_heading_noise must be > 0");
+  require(
+    p.model.obs_position_resolution > 0.0 && p.model.obs_speed_resolution > 0.0,
+    "observation resolutions must be > 0");
+  require(p.belief.max_agents >= 0, "belief.max_agents must be >= 0");
+  require(p.solver.planning_time > 0.0, "solver.planning_time must be > 0");
+  require(p.solver.num_scenarios > 0, "solver.num_scenarios must be > 0");
+  require(p.solver.search_depth > 0, "solver.search_depth must be > 0");
+  require(p.solver.max_policy_sim_len > 0, "solver.max_policy_sim_len must be > 0");
+  require(
+    p.solver.discount > 0.0 && p.solver.discount <= 1.0, "solver.discount must be in (0, 1]");
+  require(p.max_path_deviation > 0.0, "max_path_deviation must be > 0");
+}
+
+void configureSolverGlobals(const SolverParams & p)
+{
+  namespace Globals = despot::Globals;
+  // Context-POMDP Controller::InitializeDefaultParameters, CPU only.
+  Globals::config.useGPU = false;
+  Globals::config.use_multi_thread_ = p.num_threads > 1;
+  Globals::config.NUM_THREADS = std::max(p.num_threads, 1);
+  Globals::config.time_per_move = p.planning_time;
+  Globals::config.num_scenarios = p.num_scenarios;
+  Globals::config.search_depth = p.search_depth;
+  Globals::config.discount = p.discount;
+  Globals::config.max_policy_sim_len = p.max_policy_sim_len;
+  Globals::config.pruning_constant = p.pruning_constant;
+  Globals::config.exploration_mode = despot::UCT;
+  Globals::config.exploration_constant = p.exploration_constant;
+  Globals::config.exploration_constant_o = 1.0;
+  Globals::config.xi = p.xi;
+  Globals::config.root_seed = p.seed;
+  Globals::config.silence = true;
+  Globals::config.experiment_mode = true;
+
+  despot::Seeds::root_seed(p.seed);
+  despot::Random::RANDOM = despot::Random(despot::Seeds::Next());
+}
+
+}  // namespace
+
+const char * modeName(DecisionMode mode)
+{
+  switch (mode) {
+    case DecisionMode::kPomdp:
+      return "POMDP";
+    case DecisionMode::kEmergencyStop:
+      return "EMERGENCY_STOP";
+    case DecisionMode::kGoalReached:
+      return "GOAL_REACHED";
+    case DecisionMode::kNoPath:
+      return "NO_PATH";
+    case DecisionMode::kOffPath:
+      return "OFF_PATH";
+  }
+  return "UNKNOWN";
+}
+
+VelocityPlanner::VelocityPlanner(const PlannerParams & params)
+: params_(params), tracker_(params.model, params.belief)
+{
+  validate(params_);
+  if (g_planner_alive.exchange(true)) {
+    throw std::logic_error(
+      "only one VelocityPlanner can exist per process (HyP-DESPOT keeps global state)");
+  }
+  try {
+    configureSolverGlobals(params_.solver);
+    model_ = std::make_unique<VelocityPomdp>(params_.model);
+    leaf_bound_.reset(model_->CreateParticleLowerBound("DEFAULT"));
+    lower_bound_.reset(model_->CreateRolloutPolicy(leaf_bound_.get()));
+    upper_bound_.reset(model_->CreateScenarioUpperBound("DEFAULT", "DEFAULT"));
+    CoutSilencer silence(params_.solver.quiet);
+    solver_ =
+      std::make_unique<PlannerSolver>(model_.get(), lower_bound_.get(), upper_bound_.get());
+  } catch (...) {
+    g_planner_alive = false;
+    throw;
+  }
+}
+
+VelocityPlanner::~VelocityPlanner()
+{
+  {
+    CoutSilencer silence(params_.solver.quiet);
+    solver_.reset();
+  }
+  g_planner_alive = false;
+}
+
+void VelocityPlanner::setPath(const std::vector<Vec3> & points)
+{
+  path_ = ReferencePath(points);
+  has_progress_hint_ = false;
+}
+
+ReferencePath::Projection VelocityPlanner::projectRobot(const Vec3 & position)
+{
+  ReferencePath::Projection best = path_.project(position);
+  if (has_progress_hint_) {
+    // Prefer the stretch around the last progress, so that a path that passes the same place
+    // twice does not make the progress jump.
+    const double ahead = 1.0 + 3.0 * params_.model.robot.max_speed * params_.model.step_duration;
+    const ReferencePath::Projection local =
+      path_.project(position, progress_hint_ - 1.0, progress_hint_ + ahead);
+    if (local.distance <= best.distance + 0.3) {
+      best = local;
+    }
+  }
+  progress_hint_ = best.s;
+  has_progress_hint_ = true;
+  return best;
+}
+
+void VelocityPlanner::finish(Decision & decision) const
+{
+  const RobotParams & robot = params_.model.robot;
+  decision.acceleration = model_->acceleration(decision.action);
+  decision.target_speed = std::clamp(
+    decision.current_speed + decision.acceleration * params_.model.step_duration, 0.0,
+    robot.max_speed);
+  if (decision.mode == DecisionMode::kEmergencyStop || decision.mode == DecisionMode::kNoPath ||
+    decision.mode == DecisionMode::kOffPath)
+  {
+    decision.target_speed = 0.0;
+  }
+}
+
+Decision VelocityPlanner::plan(
+  const RobotObservation & robot, const std::vector<AgentObservation> & agents, double stamp)
+{
+  Decision decision;
+  decision.current_speed = std::max(robot.speed, 0.0);
+  decision.path_length = path_.length();
+  ++cycle_;
+
+  // Keep the beliefs current even when the robot cannot move.
+  tracker_.update(agents, stamp);
+
+  if (path_.size() < 2) {
+    decision.mode = DecisionMode::kNoPath;
+    decision.action = VelocityPomdp::kDecelerate;
+    finish(decision);
+    return decision;
+  }
+
+  const ReferencePath::Projection projection = projectRobot(robot.position);
+  decision.progress = projection.s;
+  decision.lateral_error = projection.distance;
+  if (projection.distance > params_.max_path_deviation) {
+    decision.mode = DecisionMode::kOffPath;
+    decision.action = VelocityPomdp::kDecelerate;
+    finish(decision);
+    return decision;
+  }
+
+  auto context = std::make_shared<PlanningContext>();
+  context->path = path_;
+  context->robot_progress = projection.s;
+  context->robot_speed = decision.current_speed;
+  context->agents = tracker_.nearestAgents(robot.position);
+  decision.num_agents = static_cast<int>(context->agents.size());
+  model_->setContext(context);
+  last_context_ = context;
+
+  // Safety checks on the observed state (Context-POMDP WorldSimulator::ExecuteAction).
+  VelocityState now;
+  model_->initState(now, {});
+  const ModelParams & mp = params_.model;
+  if (model_->inCollision(now)) {
+    decision.mode = DecisionMode::kEmergencyStop;
+    decision.action = VelocityPomdp::kDecelerate;
+    finish(decision);
+    return decision;
+  }
+  if (mp.stop_at_path_end && projection.s >= path_.length() - mp.goal_tolerance) {
+    decision.mode = DecisionMode::kGoalReached;
+    decision.action =
+      decision.current_speed > mp.stop_speed ? VelocityPomdp::kDecelerate : VelocityPomdp::kKeep;
+    finish(decision);
+    return decision;
+  }
+
+  IntentionBelief belief(model_.get(), params_.solver.seed + cycle_);
+  solver_->belief(&belief);
+  const auto start = std::chrono::steady_clock::now();
+  despot::ValuedAction best;
+  {
+    CoutSilencer silence(params_.solver.quiet);
+    best = solver_->Search();
+  }
+  decision.search_time =
+    std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+  solver_->belief(nullptr);
+  solver_->clearStatistics();
+
+  decision.mode = DecisionMode::kPomdp;
+  decision.action = best.action >= 0 && best.action < VelocityPomdp::kNumActions ?
+    best.action : VelocityPomdp::kDecelerate;
+  decision.value = best.value;
+  finish(decision);
+  return decision;
+}
+
+}  // namespace amphix::velocity_planner
