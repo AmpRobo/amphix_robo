@@ -1,5 +1,7 @@
 #include "amphix_behavior_planner/reference_path.hpp"
 
+#include <Eigen/Geometry>
+
 #include <algorithm>
 #include <limits>
 
@@ -60,6 +62,32 @@ Vec3 ReferencePath::tangentAt(double s) const
   }
   const std::size_t i = segmentIndex(s);
   return (points_[i + 1] - points_[i]).normalized();
+}
+
+ReferencePath::Frame ReferencePath::frameAt(double s) const
+{
+  Frame frame;
+  const Vec3 tangent = tangentAt(s);
+  if (tangent.squaredNorm() < 0.5) {
+    return frame;  // fewer than two points: world axes
+  }
+  frame.tangent = tangent;
+  Vec3 left = Vec3::UnitZ().cross(tangent);
+  if (left.norm() < 1e-6) {
+    left = Vec3::UnitY();  // vertical segment
+  }
+  frame.left = left.normalized();
+  frame.up = frame.tangent.cross(frame.left);
+  return frame;
+}
+
+Vec3 ReferencePath::offsetPoint(double s, double lateral, double vertical) const
+{
+  if (lateral == 0.0 && vertical == 0.0) {
+    return positionAt(s);
+  }
+  const Frame frame = frameAt(s);
+  return positionAt(s) + lateral * frame.left + vertical * frame.up;
 }
 
 ReferencePath::Projection ReferencePath::project(const Vec3 & p) const

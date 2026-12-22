@@ -1,9 +1,10 @@
 # amphix_behavior_planner
 
-Chooses the robot's **longitudinal speed** along a given reference path. The path, and keeping
-to it, belong to other nodes; this one only decides how fast to go. The decision comes from a
-POMDP over the hidden intentions of nearby agents (which of its predicted paths each one will
-take). The model follows [Context-POMDP](https://github.com/AdaCompNUS/context-pomdp) and is
+Chooses the robot's **speed** along a given reference path and a **steering** direction away from
+or back to it: one of nine heading changes (up-left, up, up-right, left, center, right, down-left,
+down, down-right) relative to the path. The path itself belongs to other nodes. The decision
+comes from a POMDP over the hidden intentions of nearby agents (which of its predicted paths each
+one will take). The model follows [Context-POMDP](https://github.com/AdaCompNUS/context-pomdp) and is
 solved on the CPU with [`hyp_despot`](../../common/hyp_despot).
 
 ```text
@@ -18,24 +19,62 @@ Each control period (default 3 Hz, as in Context-POMDP) the node:
 
 1. updates the intention belief of every agent from how it moved since the last cycle,
 2. samples scenarios from that belief and searches for `planning_time` (default 0.25 s),
-3. publishes the best action and the speed to reach by the end of the period:
+3. publishes the best action, the speed to reach by the end of the period
    `target_speed = clamp(current_speed + a * period, 0, max_speed)`
-   (Context-POMDP `WorldSimulator::UpdateCmds`).
+   (Context-POMDP `WorldSimulator::UpdateCmds`), and the heading rate of the steering with the
+   offsets and heading it leads to by the end of the period.
 
 ## Model
 
 | | Context-POMDP | here |
 | --- | --- | --- |
-| Robot state | car pose, speed | arc length `s` and speed `v` on the reference path |
-| Actions | 3 accelerations x 15 steering angles | `KEEP`, `ACCELERATE`, `DECELERATE` (steering left to the path follower) |
+| Robot state | car pose, speed | arc length `s`, speed `v`, lateral / vertical offset and yaw / pitch heading offset in the path frame |
+| Actions | 3 accelerations x 15 steering angles | `KEEP`, `ACCELERATE`, `DECELERATE` x 9 steerings = 27 (3 with `steering.enabled: false`) |
 | Agents | up to 20 nearest; intentions = lane / sidewalk paths from the map | up to `belief.max_agents` (<= 20) nearest; intentions = the object's **predicted paths**, plus "keep current velocity" and "stop" |
 | Agent motion | GAMMA (reactive) or path following, with noise | path following at the observed speed / constant velocity / stop, with speed and heading noise; agents do not react to the robot |
-| Collision | car bounding box vs. agent boxes, only while the car moves | capsule along the path (`rear_length`, `front_length`, `radius`) vs. agent bounding spheres, only while the robot moves; 3D distance |
-| Reward | crash `-1000 (v^2 + 0.5)`, terminal; `-0.1` for decelerating; `0.5 (v - v_max) / v_max` | same crash and deceleration terms; speed term `-0.5 abs(v - v_ref(s)) / v_max` |
+| Collision | car bounding box vs. agent boxes, only while the car moves | capsule along the heading at the robot's offset (`rear_length`, `front_length`, `radius`) vs. agent bounding spheres, only while the robot moves; 3D distance |
+| Reward | crash `-1000 (v^2 + 0.5)`, terminal; `-0.1` for decelerating; `0.5 (v - v_max) / v_max` | same crash and deceleration terms; speed term `-0.5 abs(v - v_ref(s)) / v_max`; offset `-0.3 abs(d) / d_max` per axis; `-0.05` per turning axis |
 | Goal | travel a fixed distance | `stop_at_path_end`: `v_ref` brakes into the path end (`goal_deceleration`); driving past it counts as a crash. Set it to `false` when the path is a moving horizon |
-| Observation | discretized positions and speed | same: `s`, `v` and agent positions, binned by `obs_*_resolution` |
-| Bounds | brake-until-stop lower bound, rule-based rollouts, time-to-goal upper bound | brake-until-stop lower bound, rule-based rollouts (`policy_*` params), free-road upper bound |
+| Observation | discretized positions and speed | same: `s`, `v`, offsets, heading offsets and agent positions, binned by `obs_*_resolution` |
+| Bounds | brake-until-stop lower bound, rule-based rollouts, time-to-goal upper bound | cruise-then-brake lower bound, rule-based rollouts (`policy_*` params), free-road upper bound |
 | Belief update | per agent and intention: heading / distance likelihood of the observed move | same (`TransitionLikelihood`), mixed with the predictor's confidences (`belief.smoothing`) |
+
+### Steering
+
+The nine steering options are yaw rate left / 0 / right times pitch rate up / 0 / down, relative
+to the reference path (`VelocityCommand.STEERING_*`). Actions are searched jointly with the speed:
+`action = steering * 3 + speed`, so actions 0-2 are the speed actions going straight.
+
+```text
+   UP_LEFT    UP     UP_RIGHT          heading offsets in the path frame at the robot:
+   LEFT     CENTER   RIGHT               tangent, left = world up x tangent, up = tangent x left
+   DOWN_LEFT  DOWN   DOWN_RIGHT
+```
+
+- The robot is nonholonomic: it moves along its heading and turns at most
+  `min(max_yaw_rate, max_curvature * v)` (same for pitch), so a stopped robot cannot steer.
+  `CENTER` keeps the current heading offset; on a zero offset it follows the path, which turns
+  the robot with it.
+- Its lateral and vertical offsets stay in a corridor (`max_lateral_offset`,
+  `max_vertical_offset`) that stands in for the free space the trajectory planner can use. At the
+  edge the heading is turned back along the path. A corridor of 0 disables that axis.
+- The heading offset is limited to `max_yaw_offset` / `max_pitch_offset`.
+- The rollout policy keeps a swerve the search has started (heading already turned to a side the
+  corridor leaves room to pass on), holds the course once beside the agent, and otherwise heads
+  back to the path. It does not start a swerve itself, so that turning now is worth more than
+  waiting a step. A swerve that will clear the agent does not brake for it, since turning needs
+  speed.
+- The leaf lower bound keeps the current speed and heading until it has to brake for the
+  nearest threat (an agent in its line, one that could walk into it, or the path end). Context-POMDP's
+  "brake now and stay" bound would value every leaf as stopped for good, and a swerve would never
+  look better than waiting.
+
+The command carries the measured offsets and heading offsets (`lateral_offset`, ...), the heading
+rate of the action (`yaw_rate`, `pitch_rate`) and where it leads by the end of the period
+(`target_*_offset`). Pitch here is + up; `planning_manager` pitch is + down.
+
+With `steering.enabled: false` the planner is the speed-only planner: 3 actions, offsets ignored,
+steering fields zero / `CENTER`.
 
 Agent intentions are indexed in the order the predictor publishes the paths. When the number of
 paths of an object changes, its belief starts again from the prior: confidence-weighted paths,
@@ -53,10 +92,10 @@ Checks outside the POMDP (Context-POMDP `WorldSimulator::ExecuteAction`):
 | Topic | Type | |
 | --- | --- | --- |
 | `~/input/path` | `nav_msgs/msg/Path` | Reference path. Its frame is the planning frame. Set `path_transient_local: true` for a latched publisher |
-| `~/input/odometry` | `nav_msgs/msg/Odometry` | Robot position; speed = norm of the twist |
+| `~/input/odometry` | `nav_msgs/msg/Odometry` | Robot position; speed = norm of the twist; heading = body +x of the orientation |
 | `~/input/objects` | `autoware_perception_msgs/msg/PredictedObjects` | Agents: pose, twist (object frame), shape, `predicted_paths` with confidences. Optional: without it the road is treated as free |
-| `~/output/velocity_command` | `amphix_behavior_planner/msg/VelocityCommand` | `target_speed`, `acceleration`, `action`, `mode`, progress on the path, search statistics |
-| `~/debug/markers` | `visualization_msgs/msg/MarkerArray` | Robot body (green accelerate, yellow keep, red decelerate), agents, intention paths with opacity = probability |
+| `~/output/velocity_command` | `amphix_behavior_planner/msg/VelocityCommand` | `target_speed`, `acceleration`, `action`, `steering`, `yaw_rate` / `pitch_rate`, measured and target offsets, `mode`, progress on the path, search statistics |
+| `~/debug/markers` | `visualization_msgs/msg/MarkerArray` | Robot body at its offset (green accelerate, yellow keep, red decelerate), steering arrow (cyan when turning), agents, intention paths with opacity = probability |
 
 Odometry and objects in another frame are transformed into the path frame with tf2.
 
@@ -93,11 +132,14 @@ HyP-DESPOT keeps its configuration in globals, so one process holds one `Velocit
 colcon test --packages-select amphix_behavior_planner && colcon test-result --verbose
 ```
 
-- `test_reference_path`: arc-length path, projection, extension past the ends
-- `test_velocity_pomdp`: robot and agent transitions, collisions, rewards, rollout policy, bounds
+- `test_reference_path`: arc-length path, projection, extension past the ends, path frame
+- `test_velocity_pomdp`: robot and agent transitions, action encoding, steering kinematics and
+  limits, collisions at an offset, rewards, rollout policy (speed and steering), bounds
 - `test_intention_belief`: priors, Bayes update toward the followed path, reset, timeout, sampling
 - `test_velocity_planner`: full search cycles: accelerate on a free road, brake for an obstacle,
-  yield to a crossing agent but not to one walking away, emergency stop, goal
+  yield to a crossing agent but not to one walking away, emergency stop, goal; measured pose in
+  the path frame; closed loop around an agent standing on the path (waits without steering, goes
+  around and back with it)
 
 ## Layout
 
@@ -116,6 +158,11 @@ msg/VelocityCommand.msg
 
 - Nothing applies the command: `traj_server` still times the B-spline itself. Feeding
   `target_speed` back (time scaling of the trajectory, or a speed limit for the controller) is
-  the integration step.
+  the integration step. The steering needs a consumer too (for instance the trajectory planner
+  shifting its local path by `target_*_offset`), or `steering.enabled: false`: a planner that
+  steers expects the robot to move aside, and if it does not, it brakes later than the
+  speed-only planner would.
+- The corridor does not know the map. Static obstacles inside it are the trajectory planner's to
+  check before it follows a swerve.
 - No GPU (`Dvc_*`) model, so `Globals::config.useGPU` stays off.
 - Agents are not reactive (Context-POMDP's GAMMA / attentive mode is not ported).

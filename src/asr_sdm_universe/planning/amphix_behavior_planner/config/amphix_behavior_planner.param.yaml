@@ -29,6 +29,25 @@
       policy_lateral_buffer: 0.3    # [m] rollout policy: extra corridor half width
       policy_gap_buffer: 0.5        # [m] rollout policy: gap kept to a blocking agent
 
+    # Nine steering options (CENTER, UP_LEFT, UP, UP_RIGHT, LEFT, RIGHT, DOWN_LEFT, DOWN,
+    # DOWN_RIGHT): yaw rate +/-0 times pitch rate +/-0 relative to the path, searched jointly
+    # with the speed actions (27 actions). Replaces Context-POMDP's 15 steering angles.
+    steering:
+      enabled: true                 # false: speed only (3 actions), the robot stays on the path
+      max_yaw_rate: 0.2             # [rad/s] planning_manager manager.max_yaw_rate
+      max_pitch_rate: 0.2           # [rad/s] planning_manager manager.max_pitch_rate
+      max_curvature: 1.0            # [1/m] turn rate <= max_curvature * speed (Dubins radius 1 m)
+      max_yaw_offset: 0.5           # [rad] heading offset from the path tangent, horizontal
+      max_pitch_offset: 0.35        # [rad] heading offset from the path tangent, vertical
+      max_lateral_offset: 1.0       # [m] corridor half width; 0 disables left / right
+      max_vertical_offset: 0.5      # [m] corridor half height; 0 disables up / down
+      lateral_offset_penalty: 0.3   # reward -penalty * |lateral| / max_lateral_offset
+      vertical_offset_penalty: 0.3  # reward -penalty * |vertical| / max_vertical_offset
+      steering_penalty: 0.05        # per turning axis of an action; damps dithering between near-equal choices
+      obs_heading_resolution: 0.1   # [rad] observation bins of the heading offsets
+      policy_return_distance: 2.0   # [m] rollout policy: heads back to the path over this
+      policy_avoid_distance: 3.0    # [m] rollout policy: swerves from blocking agents this close
+
     belief:
       constant_velocity_prior: 0.1  # prior of "keeps its current velocity"
       stop_prior: 0.05              # prior of "stops"

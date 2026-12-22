@@ -37,6 +37,19 @@ public:
   /// Unit tangent at arc length s. Zero for a path with fewer than two points.
   Vec3 tangentAt(double s) const;
 
+  /// Right-handed frame of the path at arc length s: tangent, left (horizontal, world up x tangent)
+  /// and up (tangent x left). A vertical segment takes world +y as its left.
+  /// The lateral (left) and vertical (up) offsets of the steering model are measured in it.
+  struct Frame
+  {
+    Vec3 tangent = Vec3::UnitX();
+    Vec3 left = Vec3::UnitY();
+    Vec3 up = Vec3::UnitZ();
+  };
+  Frame frameAt(double s) const;
+  /// positionAt(s) + lateral * left + vertical * up.
+  Vec3 offsetPoint(double s, double lateral, double vertical) const;
+
   /// Closest point on the polyline (no extension past the ends).
   Projection project(const Vec3 & p) const;
   /// Same, but only segments that overlap [s_min, s_max] are searched.

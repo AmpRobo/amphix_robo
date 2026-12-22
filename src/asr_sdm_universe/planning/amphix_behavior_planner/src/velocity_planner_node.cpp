@@ -1,9 +1,10 @@
-/// ROS 2 node: plans the robot's speed along its reference path with a POMDP over the intentions
-/// of nearby agents (after Context-POMDP), solved on the CPU with HyP-DESPOT.
+/// ROS 2 node: plans the robot's speed along its reference path, and a steering direction away
+/// from or back to it (nine heading-rate options), with a POMDP over the intentions of nearby
+/// agents (after Context-POMDP), solved on the CPU with HyP-DESPOT.
 ///
 /// Subscribes
 ///   ~/input/path       nav_msgs/Path                              reference path; planning frame
-///   ~/input/odometry   nav_msgs/Odometry                          robot pose and speed
+///   ~/input/odometry   nav_msgs/Odometry                          pose, speed, heading = body +x
 ///   ~/input/objects    autoware_perception_msgs/PredictedObjects  agents and their predicted paths
 /// Publishes
 ///   ~/output/velocity_command  amphix_behavior_planner/VelocityCommand  once per control period
@@ -165,9 +166,14 @@ public:
       timer_group_);
 
     RCLCPP_INFO(
-      get_logger(), "velocity planner ready: %.2f Hz, %.2f s search, %d scenarios, %d threads",
+      get_logger(),
+      "velocity planner ready: %.2f Hz, %.2f s search, %d scenarios, %d threads, steering %s "
+      "(%d actions)",
       1.0 / params.model.step_duration, params.solver.planning_time, params.solver.num_scenarios,
-      params.solver.num_threads);
+      params.solver.num_threads, params.model.steering.enabled ? "on" : "off",
+      params.model.steering.enabled ?
+      VelocityPomdp::kNumSpeedActions * VelocityPomdp::kNumSteerings :
+      VelocityPomdp::kNumSpeedActions);
   }
 
 private:
@@ -213,6 +219,31 @@ private:
     m.policy_lateral_buffer =
       declare_parameter<double>("model.policy_lateral_buffer", m.policy_lateral_buffer);
     m.policy_gap_buffer = declare_parameter<double>("model.policy_gap_buffer", m.policy_gap_buffer);
+
+    SteeringParams & st = m.steering;
+    st.enabled = declare_parameter<bool>("steering.enabled", st.enabled);
+    st.max_yaw_rate = declare_parameter<double>("steering.max_yaw_rate", st.max_yaw_rate);
+    st.max_pitch_rate = declare_parameter<double>("steering.max_pitch_rate", st.max_pitch_rate);
+    st.max_curvature = declare_parameter<double>("steering.max_curvature", st.max_curvature);
+    st.max_yaw_offset = declare_parameter<double>("steering.max_yaw_offset", st.max_yaw_offset);
+    st.max_pitch_offset =
+      declare_parameter<double>("steering.max_pitch_offset", st.max_pitch_offset);
+    st.max_lateral_offset =
+      declare_parameter<double>("steering.max_lateral_offset", st.max_lateral_offset);
+    st.max_vertical_offset =
+      declare_parameter<double>("steering.max_vertical_offset", st.max_vertical_offset);
+    st.lateral_offset_penalty =
+      declare_parameter<double>("steering.lateral_offset_penalty", st.lateral_offset_penalty);
+    st.vertical_offset_penalty =
+      declare_parameter<double>("steering.vertical_offset_penalty", st.vertical_offset_penalty);
+    st.steering_penalty =
+      declare_parameter<double>("steering.steering_penalty", st.steering_penalty);
+    st.obs_heading_resolution =
+      declare_parameter<double>("steering.obs_heading_resolution", st.obs_heading_resolution);
+    st.policy_return_distance =
+      declare_parameter<double>("steering.policy_return_distance", st.policy_return_distance);
+    st.policy_avoid_distance =
+      declare_parameter<double>("steering.policy_avoid_distance", st.policy_avoid_distance);
 
     BeliefParams & b = p.belief;
     b.constant_velocity_prior =
@@ -378,6 +409,9 @@ private:
     robot.position = *odom_tf * toVec3(odom_msg->pose.pose.position);
     const auto & lin = odom_msg->twist.twist.linear;
     robot.speed = Vec3(lin.x, lin.y, lin.z).norm();
+    // Body +x is the heading of the nonholonomic head.
+    robot.heading =
+      odom_tf->linear() * (toQuaternion(odom_msg->pose.pose.orientation) * Vec3::UnitX());
 
     std::vector<AgentObservation> agents;
     double agents_stamp = stamp.seconds();
@@ -412,12 +446,27 @@ private:
     cmd.num_agents = static_cast<std::uint32_t>(d.num_agents);
     cmd.search_time = d.search_time;
     cmd.value = d.value;
+    cmd.steering = static_cast<std::uint8_t>(d.steering);
+    cmd.yaw_rate = d.yaw_rate;
+    cmd.pitch_rate = d.pitch_rate;
+    cmd.lateral_offset = d.lateral_offset;
+    cmd.vertical_offset = d.vertical_offset;
+    cmd.yaw_offset = d.yaw_offset;
+    cmd.pitch_offset = d.pitch_offset;
+    cmd.target_lateral_offset = d.target_lateral_offset;
+    cmd.target_vertical_offset = d.target_vertical_offset;
+    cmd.target_yaw_offset = d.target_yaw_offset;
+    cmd.target_pitch_offset = d.target_pitch_offset;
     publish(cmd);
 
     RCLCPP_DEBUG(
-      get_logger(), "%s %s: v=%.2f -> %.2f m/s, s=%.2f/%.2f m, %d agents, %.3f s",
-      modeName(d.mode), VelocityPomdp::actionName(d.action), d.current_speed, d.target_speed,
-      d.progress, d.path_length, d.num_agents, d.search_time);
+      get_logger(),
+      "%s %s %s: v=%.2f -> %.2f m/s, offset (%.2f, %.2f) -> (%.2f, %.2f) m, s=%.2f/%.2f m, "
+      "%d agents, %.3f s",
+      modeName(d.mode), VelocityPomdp::actionName(d.action),
+      VelocityPomdp::steeringName(d.steering), d.current_speed, d.target_speed, d.lateral_offset,
+      d.vertical_offset, d.target_lateral_offset, d.target_vertical_offset, d.progress,
+      d.path_length, d.num_agents, d.search_time);
     if (publish_markers_ && d.mode != DecisionMode::kNoPath) {
       publishMarkers(d, robot, stamp);
     }
@@ -462,19 +511,44 @@ private:
     const PlannerParams & p = planner_->params();
     const ReferencePath & path = planner_->path();
 
-    // Robot body along the path, colored by the action.
+    // Robot body as the model sees it (offset and heading in the path frame), colored by the
+    // speed action.
     Marker body = make("robot", 0, Marker::LINE_STRIP);
     body.scale.x = 2.0 * p.model.robot.radius;
     body.color = d.action == VelocityPomdp::kAccelerate ? color(0.1f, 0.8f, 0.1f, 0.6f) :
       d.action == VelocityPomdp::kDecelerate ? color(0.9f, 0.2f, 0.1f, 0.6f) :
       color(0.9f, 0.8f, 0.1f, 0.6f);
+    const double along = std::cos(d.yaw_offset) * std::cos(d.pitch_offset);
+    const double left = std::sin(d.yaw_offset) * std::cos(d.pitch_offset);
+    const double up = std::sin(d.pitch_offset);
     const int samples = 6;
     for (int i = 0; i <= samples; ++i) {
-      const double s = d.progress - p.model.robot.rear_length +
+      const double l = -p.model.robot.rear_length +
         (p.model.robot.rear_length + p.model.robot.front_length) * i / samples;
-      body.points.push_back(toPoint(path.positionAt(s)));
+      body.points.push_back(
+        toPoint(
+          path.offsetPoint(
+            d.progress + l * along, d.lateral_offset + l * left, d.vertical_offset + l * up)));
     }
     array.markers.push_back(body);
+
+    if (p.model.steering.enabled) {
+      // Heading the steering action turns to by the end of the period.
+      const ReferencePath::Frame frame = path.frameAt(d.progress);
+      const double cp = std::cos(d.target_pitch_offset);
+      const Vec3 heading = cp * (std::cos(d.target_yaw_offset) * frame.tangent +
+        std::sin(d.target_yaw_offset) * frame.left) + std::sin(d.target_pitch_offset) * frame.up;
+      const Vec3 from = path.offsetPoint(d.progress, d.lateral_offset, d.vertical_offset);
+      Marker arrow = make("steering", 0, Marker::ARROW);
+      arrow.scale.x = 0.05;
+      arrow.scale.y = 0.12;
+      arrow.scale.z = 0.15;
+      arrow.color = d.steering == VelocityPomdp::kCenter ? color(0.8f, 0.8f, 0.8f, 0.8f) :
+        color(0.0f, 0.9f, 0.9f, 0.9f);
+      arrow.points.push_back(toPoint(from));
+      arrow.points.push_back(toPoint(from + heading * (p.model.robot.front_length + 0.7)));
+      array.markers.push_back(arrow);
+    }
 
     Marker label = make("robot", 1, Marker::TEXT_VIEW_FACING);
     label.pose.position = toPoint(robot.position + Vec3(0.0, 0.0, 0.6));
@@ -482,8 +556,15 @@ private:
     label.color = color(1.0f, 1.0f, 1.0f, 1.0f);
     std::ostringstream text;
     text.precision(2);
-    text << std::fixed << modeName(d.mode) << " " << VelocityPomdp::actionName(d.action) << "\n"
-         << d.current_speed << " -> " << d.target_speed << " m/s";
+    text << std::fixed << modeName(d.mode) << " " << VelocityPomdp::actionName(d.action);
+    if (p.model.steering.enabled) {
+      text << " " << VelocityPomdp::steeringName(d.steering);
+    }
+    text << "\n" << d.current_speed << " -> " << d.target_speed << " m/s";
+    if (p.model.steering.enabled) {
+      text << "\noffset (" << d.lateral_offset << ", " << d.vertical_offset << ") -> ("
+           << d.target_lateral_offset << ", " << d.target_vertical_offset << ") m";
+    }
     label.text = text.str();
     array.markers.push_back(label);
 

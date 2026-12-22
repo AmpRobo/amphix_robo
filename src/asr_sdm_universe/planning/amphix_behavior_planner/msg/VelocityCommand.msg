@@ -1,13 +1,41 @@
-# Longitudinal speed command from amphix_behavior_planner, one per planning cycle.
-# The robot keeps following its reference path; only the speed along it is commanded.
+# Speed and steering command from amphix_behavior_planner, one per planning cycle.
+# Both are relative to the reference path: the speed along it, and a heading change away from
+# or back toward it. Offsets and headings are in the path frame at the robot: tangent, left
+# (horizontal, world up x tangent) and up (tangent x left). With steering disabled the steering
+# fields stay zero / CENTER and the robot keeps to the path.
 
 std_msgs/Header header
 
-# Action chosen for this cycle (Context-POMDP ACT_CUR / ACT_ACC / ACT_DEC).
+# Speed part of the action chosen for this cycle (Context-POMDP ACT_CUR / ACT_ACC / ACT_DEC).
 uint8 ACTION_KEEP = 0
 uint8 ACTION_ACCELERATE = 1
 uint8 ACTION_DECELERATE = 2
 uint8 action
+
+# Steering part: yaw rate left / 0 / right times pitch rate up / 0 / down, relative to the path.
+# CENTER keeps the current heading offset (and so follows the path when the offset is zero).
+uint8 STEERING_CENTER = 0
+uint8 STEERING_UP_LEFT = 1
+uint8 STEERING_UP = 2
+uint8 STEERING_UP_RIGHT = 3
+uint8 STEERING_LEFT = 4
+uint8 STEERING_RIGHT = 5
+uint8 STEERING_DOWN_LEFT = 6
+uint8 STEERING_DOWN = 7
+uint8 STEERING_DOWN_RIGHT = 8
+uint8 steering
+
+float64 yaw_rate        # [rad/s] heading rate of the action relative to the path, + left
+float64 pitch_rate      # [rad/s] + up (nose up; the planning_manager pitch is + down)
+
+float64 lateral_offset          # [m] measured robot offset from the path, + left
+float64 vertical_offset         # [m] + up
+float64 yaw_offset              # [rad] measured heading offset from the path tangent, + left
+float64 pitch_offset            # [rad] + up
+float64 target_lateral_offset   # [m] predicted at the end of this control period
+float64 target_vertical_offset  # [m]
+float64 target_yaw_offset       # [rad]
+float64 target_pitch_offset     # [rad]
 
 # What decided the command.
 uint8 MODE_POMDP = 0           # POMDP search

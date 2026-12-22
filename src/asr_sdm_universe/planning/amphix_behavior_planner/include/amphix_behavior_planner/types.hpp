@@ -28,9 +28,34 @@ struct RobotParams
   double radius = 0.25;       ///< [m] half width of the robot body
 };
 
+/// Steering: nine heading-rate actions relative to the reference path (left / center / right yaw
+/// rate times up / center / down pitch rate), searched jointly with the three speed actions.
+/// The robot is nonholonomic: it moves along its heading and turns only while moving, at most
+/// max_curvature * speed. Its lateral and vertical offsets from the path follow from the heading.
+/// Context-POMDP steers the car with 15 steering angles; here the heading is kept relative to the
+/// path, so "center" keeps the current heading offset and the path itself turns the robot.
+struct SteeringParams
+{
+  bool enabled = true;               ///< false: speed only, the robot stays on the path
+  double max_yaw_rate = 0.2;         ///< [rad/s] LEFT / RIGHT (planning_manager max_yaw_rate)
+  double max_pitch_rate = 0.2;       ///< [rad/s] UP / DOWN (planning_manager max_pitch_rate)
+  double max_curvature = 1.0;        ///< [1/m] turn rate <= max_curvature * speed
+  double max_yaw_offset = 0.5;       ///< [rad] heading offset from the path tangent, horizontal
+  double max_pitch_offset = 0.35;    ///< [rad] heading offset from the path tangent, vertical
+  double max_lateral_offset = 1.0;   ///< [m] corridor half width around the path
+  double max_vertical_offset = 0.5;  ///< [m] corridor half height around the path
+  double lateral_offset_penalty = 0.3;   ///< reward -penalty * |lateral| / max_lateral_offset
+  double vertical_offset_penalty = 0.3;  ///< reward -penalty * |vertical| / max_vertical_offset
+  double steering_penalty = 0.05;    ///< cost per turning axis (yaw, pitch) of an action
+  double obs_heading_resolution = 0.1;   ///< [rad] observation bins of the heading offsets
+  double policy_return_distance = 2.0;   ///< [m] rollout: heading back to the path over this
+  double policy_avoid_distance = 3.0;    ///< [m] rollout: swerve from blocking agents this close
+};
+
 struct ModelParams
 {
   RobotParams robot;
+  SteeringParams steering;
 
   /// [s] duration of one POMDP step and of one planning cycle (1 / CONTROL_FREQ).
   double step_duration = 1.0 / 3.0;
@@ -94,6 +119,8 @@ struct RobotObservation
 {
   Vec3 position = Vec3::Zero();
   double speed = 0.0;  ///< [m/s] speed along the path (>= 0)
+  /// Body +x axis in the planning frame; zero when unknown (then taken along the path).
+  Vec3 heading = Vec3::Zero();
 };
 
 struct AgentObservation
@@ -131,6 +158,11 @@ struct PlanningContext
   ReferencePath path;            ///< robot reference path
   double robot_progress = 0.0;   ///< robot arc length on the path
   double robot_speed = 0.0;
+  // Robot pose relative to the path frame (ReferencePath::frameAt), zero without steering.
+  double robot_lateral_offset = 0.0;   ///< [m] along frame.left
+  double robot_vertical_offset = 0.0;  ///< [m] along frame.up
+  double robot_yaw_offset = 0.0;       ///< [rad] heading toward frame.left
+  double robot_pitch_offset = 0.0;     ///< [rad] heading toward frame.up
   std::vector<AgentContext> agents;  ///< closest first, at most BeliefParams::max_agents
 };
 

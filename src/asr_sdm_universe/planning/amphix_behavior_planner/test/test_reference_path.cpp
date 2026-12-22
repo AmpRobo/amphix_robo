@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+#include <cmath>
+
 #include "amphix_behavior_planner/reference_path.hpp"
 
 namespace avp = amphix::velocity_planner;
@@ -82,4 +84,38 @@ TEST(ReferencePath, MergesDuplicatesAndHandlesDegenerate)
   const ReferencePath empty;
   EXPECT_TRUE(empty.empty());
   EXPECT_DOUBLE_EQ(empty.length(), 0.0);
+}
+
+TEST(ReferencePath, FrameAndOffsetPoint)
+{
+  // Along +x: left is +y, up is +z.
+  const ReferencePath path = lShape();
+  ReferencePath::Frame f = path.frameAt(0.5);
+  expectNear(f.tangent, Vec3(1, 0, 0));
+  expectNear(f.left, Vec3(0, 1, 0));
+  expectNear(f.up, Vec3(0, 0, 1));
+  expectNear(path.offsetPoint(0.5, 0.2, -0.1), Vec3(0.5, 0.2, -0.1));
+
+  // Along +y: left is -x.
+  f = path.frameAt(2.0);
+  expectNear(f.left, Vec3(-1, 0, 0));
+  expectNear(f.up, Vec3(0, 0, 1));
+  expectNear(path.offsetPoint(2.0, 0.3, 0.0), Vec3(0.7, 1, 0));
+
+  // Climbing at 45 degrees: up tilts back against the tangent and stays orthogonal.
+  const ReferencePath ramp({Vec3(0, 0, 0), Vec3(1, 0, 1)});
+  f = ramp.frameAt(0.5);
+  expectNear(f.left, Vec3(0, 1, 0));
+  expectNear(f.up, Vec3(-1, 0, 1) / std::sqrt(2.0));
+
+  // Vertical: world +y is the left.
+  const ReferencePath shaft({Vec3(0, 0, 0), Vec3(0, 0, 2)});
+  f = shaft.frameAt(1.0);
+  expectNear(f.left, Vec3(0, 1, 0));
+  expectNear(f.up, Vec3(-1, 0, 0));
+
+  // No segment: world axes.
+  f = ReferencePath({Vec3(1, 2, 3)}).frameAt(0.0);
+  expectNear(f.tangent, Vec3(1, 0, 0));
+  expectNear(f.left, Vec3(0, 1, 0));
 }

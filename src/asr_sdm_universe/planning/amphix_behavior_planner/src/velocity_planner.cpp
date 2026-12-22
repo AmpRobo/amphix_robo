@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <iostream>
 #include <stdexcept>
 #include <streambuf>
@@ -93,6 +94,12 @@ void validate(const PlannerParams & p)
   require(
     p.solver.discount > 0.0 && p.solver.discount <= 1.0, "solver.discount must be in (0, 1]");
   require(p.max_path_deviation > 0.0, "max_path_deviation must be > 0");
+  require(
+    !p.model.steering.enabled ||
+    std::hypot(p.model.steering.max_lateral_offset, p.model.steering.max_vertical_offset) <
+    p.max_path_deviation,
+    "the steering corridor (max_lateral_offset, max_vertical_offset) must lie within "
+    "max_path_deviation, or steering drives the robot into OFF_PATH");
 }
 
 void configureSolverGlobals(const SolverParams & p)
@@ -195,18 +202,42 @@ ReferencePath::Projection VelocityPlanner::projectRobot(const Vec3 & position)
   return best;
 }
 
-void VelocityPlanner::finish(Decision & decision) const
+void VelocityPlanner::finish(Decision & decision, const VelocityState * robot) const
 {
-  const RobotParams & robot = params_.model.robot;
+  const RobotParams & rp = params_.model.robot;
+  const double dt = params_.model.step_duration;
   decision.acceleration = model_->acceleration(decision.action);
   decision.target_speed = std::clamp(
-    decision.current_speed + decision.acceleration * params_.model.step_duration, 0.0,
-    robot.max_speed);
+    decision.current_speed + decision.acceleration * dt, 0.0, rp.max_speed);
   if (decision.mode == DecisionMode::kEmergencyStop || decision.mode == DecisionMode::kNoPath ||
     decision.mode == DecisionMode::kOffPath)
   {
     decision.target_speed = 0.0;
   }
+  // Only the search steers; the safety checks go straight.
+  if (decision.mode != DecisionMode::kPomdp || !model_->steeringEnabled()) {
+    decision.steering = VelocityPomdp::kCenter;
+  }
+
+  decision.target_lateral_offset = decision.lateral_offset;
+  decision.target_vertical_offset = decision.vertical_offset;
+  decision.target_yaw_offset = decision.yaw_offset;
+  decision.target_pitch_offset = decision.pitch_offset;
+  decision.yaw_rate = 0.0;
+  decision.pitch_rate = 0.0;
+  if (robot == nullptr || !model_->steeringEnabled()) {
+    return;
+  }
+  // Where the action takes the robot by the end of the period, as the model predicts it.
+  VelocityState next = *robot;
+  next.num_agents = 0;
+  model_->stepRobot(next, VelocityPomdp::encodeAction(decision.action, decision.steering));
+  decision.target_lateral_offset = next.lateral_offset;
+  decision.target_vertical_offset = next.vertical_offset;
+  decision.target_yaw_offset = next.yaw_offset;
+  decision.target_pitch_offset = next.pitch_offset;
+  decision.yaw_rate = (next.yaw_offset - robot->yaw_offset) / dt;
+  decision.pitch_rate = (next.pitch_offset - robot->pitch_offset) / dt;
 }
 
 Decision VelocityPlanner::plan(
@@ -223,7 +254,7 @@ Decision VelocityPlanner::plan(
   if (path_.size() < 2) {
     decision.mode = DecisionMode::kNoPath;
     decision.action = VelocityPomdp::kDecelerate;
-    finish(decision);
+    finish(decision, nullptr);
     return decision;
   }
 
@@ -233,7 +264,7 @@ Decision VelocityPlanner::plan(
   if (projection.distance > params_.max_path_deviation) {
     decision.mode = DecisionMode::kOffPath;
     decision.action = VelocityPomdp::kDecelerate;
-    finish(decision);
+    finish(decision, nullptr);
     return decision;
   }
 
@@ -241,6 +272,22 @@ Decision VelocityPlanner::plan(
   context->path = path_;
   context->robot_progress = projection.s;
   context->robot_speed = decision.current_speed;
+  if (model_->steeringEnabled()) {
+    const ReferencePath::Frame frame = path_.frameAt(projection.s);
+    const Vec3 rel = robot.position - projection.point;
+    context->robot_lateral_offset = rel.dot(frame.left);
+    context->robot_vertical_offset = rel.dot(frame.up);
+    if (robot.heading.norm() > 1e-6) {
+      const Vec3 heading = robot.heading.normalized();
+      context->robot_yaw_offset =
+        std::atan2(heading.dot(frame.left), heading.dot(frame.tangent));
+      context->robot_pitch_offset = std::asin(std::clamp(heading.dot(frame.up), -1.0, 1.0));
+    }
+  }
+  decision.lateral_offset = context->robot_lateral_offset;
+  decision.vertical_offset = context->robot_vertical_offset;
+  decision.yaw_offset = context->robot_yaw_offset;
+  decision.pitch_offset = context->robot_pitch_offset;
   context->agents = tracker_.nearestAgents(robot.position);
   decision.num_agents = static_cast<int>(context->agents.size());
   model_->setContext(context);
@@ -253,14 +300,14 @@ Decision VelocityPlanner::plan(
   if (model_->inCollision(now)) {
     decision.mode = DecisionMode::kEmergencyStop;
     decision.action = VelocityPomdp::kDecelerate;
-    finish(decision);
+    finish(decision, &now);
     return decision;
   }
   if (mp.stop_at_path_end && projection.s >= path_.length() - mp.goal_tolerance) {
     decision.mode = DecisionMode::kGoalReached;
     decision.action =
       decision.current_speed > mp.stop_speed ? VelocityPomdp::kDecelerate : VelocityPomdp::kKeep;
-    finish(decision);
+    finish(decision, &now);
     return decision;
   }
 
@@ -278,10 +325,12 @@ Decision VelocityPlanner::plan(
   solver_->clearStatistics();
 
   decision.mode = DecisionMode::kPomdp;
-  decision.action = best.action >= 0 && best.action < VelocityPomdp::kNumActions ?
+  const despot::ACT_TYPE action = best.action >= 0 && best.action < model_->NumActions() ?
     best.action : VelocityPomdp::kDecelerate;
+  decision.action = VelocityPomdp::speedOf(action);
+  decision.steering = VelocityPomdp::steeringOf(action);
   decision.value = best.value;
-  finish(decision);
+  finish(decision, &now);
   return decision;
 }
 

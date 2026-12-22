@@ -42,13 +42,27 @@ const char * modeName(DecisionMode mode);
 struct Decision
 {
   DecisionMode mode = DecisionMode::kNoPath;
-  int action = VelocityPomdp::kDecelerate;
+  int action = VelocityPomdp::kDecelerate;   ///< speed part: VelocityPomdp::Action
+  int steering = VelocityPomdp::kCenter;     ///< steering part: VelocityPomdp::Steering
   double acceleration = 0.0;    ///< [m/s^2] signed acceleration of the action
   double target_speed = 0.0;    ///< [m/s] speed to reach by the end of this control period
   double current_speed = 0.0;   ///< [m/s] measured speed the decision was made from
   double progress = 0.0;        ///< [m] robot arc length on the path
   double path_length = 0.0;     ///< [m]
   double lateral_error = 0.0;   ///< [m] distance from the robot to the path
+
+  // Steering, in the path frame at the robot (ReferencePath::frameAt(progress)).
+  // Zero when steering is disabled, and the targets equal the measured values without a turn.
+  double yaw_rate = 0.0;        ///< [rad/s] heading rate of the action, + left
+  double pitch_rate = 0.0;      ///< [rad/s] + up
+  double lateral_offset = 0.0;  ///< [m] measured, + left
+  double vertical_offset = 0.0; ///< [m] measured, + up
+  double yaw_offset = 0.0;      ///< [rad] measured heading offset from the path, + left
+  double pitch_offset = 0.0;    ///< [rad] + up
+  double target_lateral_offset = 0.0;   ///< [m] after this control period under the action
+  double target_vertical_offset = 0.0;  ///< [m]
+  double target_yaw_offset = 0.0;       ///< [rad]
+  double target_pitch_offset = 0.0;     ///< [rad]
   double value = std::numeric_limits<double>::quiet_NaN();  ///< search value estimate
   double search_time = 0.0;     ///< [s] wall time spent in the search
   int num_agents = 0;           ///< agents in the POMDP state
@@ -83,7 +97,9 @@ public:
 
 private:
   ReferencePath::Projection projectRobot(const Vec3 & position);
-  void finish(Decision & decision) const;
+  /// Target speed, and the steering targets one step ahead of `robot` (the observed robot state;
+  /// null when there is no path to plan on).
+  void finish(Decision & decision, const VelocityState * robot) const;
 
   PlannerParams params_;
   std::unique_ptr<VelocityPomdp> model_;
