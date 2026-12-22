@@ -162,6 +162,24 @@ TEST(TrajectoryClock, HardStopHoldsUntilAskedToMove)
   EXPECT_GT(clock.nanoseconds(), at_stop);
 }
 
+TEST(TrajectoryClock, KeepsTheSpeedAcrossTrajectories)
+{
+  TrajectoryClock clock;
+  run(clock, {Type::Limit, 0.2}, 0.4, 3.0);
+  ASSERT_NEAR(clock.rate(), 0.5, 1e-9);
+  const auto t = clock.nanoseconds();
+  clock.changeTrajectory(0.4, 0.2);  // half as fast itself
+  EXPECT_NEAR(clock.rate(), 1.0, 1e-9);
+  clock.changeTrajectory(0.2, 0.4);
+  EXPECT_NEAR(clock.rate(), 0.5, 1e-9);
+  // Never faster than the trajectory, and nothing to scale one at rest by.
+  clock.changeTrajectory(0.4, 0.1);
+  EXPECT_DOUBLE_EQ(clock.rate(), 1.0);
+  clock.changeTrajectory(0.4, 0.0);
+  EXPECT_DOUBLE_EQ(clock.rate(), 1.0);
+  EXPECT_EQ(clock.nanoseconds(), t);
+}
+
 TEST(TrajectoryClock, IgnoresTimeGoingBackwards)
 {
   TrajectoryClock clock;

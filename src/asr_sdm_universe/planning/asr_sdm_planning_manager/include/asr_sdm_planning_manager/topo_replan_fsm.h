@@ -9,6 +9,7 @@
 #include <asr_sdm_esdf_map/esdf_map.hpp>
 #include <asr_sdm_esdf_map/obj_predictor.hpp>
 #include <asr_sdm_planning_manager/msg/bspline.hpp>
+#include <asr_sdm_planning_msgs/msg/detour_request.hpp>
 #include <rclcpp/rclcpp.hpp>
 
 #include <geometry_msgs/msg/pose_stamped.hpp>
@@ -28,6 +29,7 @@
 #include <iostream>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -79,6 +81,11 @@ private:
   bool pending_goal_{false};
   std::atomic<uint64_t> goal_epoch_{0};
 
+  // Last request of the behavior planner, taken up in EXEC_TRAJ.
+  std::optional<asr_sdm_planning_msgs::msg::DetourRequest> pending_detour_;
+  rclcpp::Subscription<asr_sdm_planning_msgs::msg::DetourRequest>::SharedPtr detour_sub_;
+  rclcpp::TimerBase::SharedPtr corridor_timer_;
+
   rclcpp::TimerBase::SharedPtr exec_timer_, safety_timer_, vis_timer_, frontier_timer_;
   rclcpp::CallbackGroup::SharedPtr goal_callback_group_;
   rclcpp::Subscription<nav_msgs::msg::Path>::SharedPtr waypoint_sub_;
@@ -93,7 +100,11 @@ private:
   /* helper functions */
   bool callSearchAndOptimization();    // front-end and back-end method
   bool callTopologicalTraj(int step);  // topo path guided gradient-based
-                                       // optimization; 1: new, 2: replan
+                                       // optimization; 1: new, 2: replan,
+                                       // 3: pending_detour_
+  // Take up a pending detour request, leaving the current trajectory if it is
+  // turned down. Caller must hold mutex_.
+  void tryDetour();
   void changeFSMExecState(FSM_EXEC_STATE new_state, string pos_call);
   void printFSMExecState();
   void setHeadingStateFromOdom();

@@ -98,6 +98,9 @@ public:
 
   /// Context the last plan() searched with (robot, agents, intention probabilities).
   PlanningContextConstPtr lastContext() const { return last_context_; }
+  /// The same, moved ahead to when the command takes effect: where the search started. Null when
+  /// the last plan() decided without a search.
+  PlanningContextConstPtr startContext() const { return start_context_; }
   const IntentionTracker & tracker() const { return tracker_; }
   const PlannerParams & params() const { return params_; }
 
@@ -121,6 +124,7 @@ private:
   bool has_progress_hint_ = false;
   double progress_hint_ = 0.0;
   PlanningContextConstPtr last_context_;
+  PlanningContextConstPtr start_context_;
   /// Command the robot carries out while the next one is searched for. Empty when it follows no
   /// speed of ours: before the first command, and at the goal, where the trajectory ends by itself.
   struct Command

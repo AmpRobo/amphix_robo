@@ -53,6 +53,23 @@
       policy_return_distance: 2.0   # [m] rollout policy: heads back to the path over this
       policy_avoid_distance: 3.0    # [m] rollout policy: swerves from blocking agents this close
 
+    # Going around agents that stand on the path: every cycle, staying on the path is compared with
+    # passing on each of the eight steering sides, and a detour that is worth it is requested from
+    # the trajectory planner (DetourRequest). Needs the free space beside the path from it
+    # (ReferenceCorridor), and steering.enabled: false, since the speed is then planned along the
+    # path that is really driven. Uses the offsets, penalties and turn rates of `steering`.
+    detour:
+      enabled: false
+      lookahead: 5.0                # [m] go around agents up to this far ahead
+      max_agent_speed: 0.15         # [m/s] faster agents are left to the speed
+      clearance: 0.1                # [m] kept beyond the collision distance
+      min_turn_radius: 0.5          # [m] tightest turn, at low speed
+      value_margin: 0.3             # a detour has to be worth this much more than staying
+      commit_cycles: 3              # cycles in a row a side has to be the best one
+      horizon: 20.0                 # [s] simulated per manoeuvre
+      num_scenarios: 20             # simulations per manoeuvre
+      corridor_timeout: 1.0         # [s] older corridor: no detours
+
     belief:
       constant_velocity_prior: 0.1  # prior of "keeps its current velocity"
       stop_prior: 0.05              # prior of "stops"

@@ -77,6 +77,7 @@ come from `asr_sdm_planning_manager/config/topo_replan.yaml`.
 | `/waypoint_generator/waypoints` | `nav_msgs/msg/Path` | Waypoint list. Arrival heading is left unspecified. A new list during execution replans from the commanded state without stopping |
 | `/control/initial_pose` | `geometry_msgs/msg/PoseWithCovarianceStamped` | RViz 2D Pose Estimate. Drops the current plan and waits for the next goal |
 | `odom` | `nav_msgs/msg/Odometry` | Robot pose. Remapped to `/visual_slam/odom` in `asr_sdm_planning_manager.launch.py` |
+| `/planning/detour_request` | `asr_sdm_planning_msgs/msg/DetourRequest` | Detour around standing agents from `amphix_behavior_planner`; only with `use_behavior_planner:=true` |
 
 Launch also remaps the in-process ESDF map inputs (`/esdf_map/odom`,
 `/esdf_map/cloud`, `/esdf_map/pose`, `/esdf_map/depth`).
@@ -90,6 +91,7 @@ Launch also remaps the in-process ESDF map inputs (`/esdf_map/odom`,
 | `/planning/new` | `std_msgs/msg/Empty` | New trajectory is ready |
 | `/planning/stop` | `std_msgs/msg/Empty` | After a pose reset: halt execution and allow the next B-spline |
 | `/planning/reference_path` | `nav_msgs/msg/Path` | Path to the goal, for `amphix_behavior_planner`. Latched; only with `use_behavior_planner:=true` |
+| `/planning/reference_corridor` | `asr_sdm_planning_msgs/msg/ReferenceCorridor` | Free space beside that path and refused detour sides, 5 Hz; only with `use_behavior_planner:=true` |
 
 Visualization is published through `asr_sdm_trajectory_visualizer`:
 
@@ -287,6 +289,7 @@ twist 字段。
 | `/waypoint_generator/waypoints` | `nav_msgs/msg/Path` | 航点列表。不指定到达朝向。执行途中收到新航点时，从当前指令状态重规划，不停车 |
 | `/control/initial_pose` | `geometry_msgs/msg/PoseWithCovarianceStamped` | RViz 2D Pose Estimate。丢掉当前规划，等待下一个目标 |
 | `odom` | `nav_msgs/msg/Odometry` | 机器人位姿。launch 默认 remap 成 `/visual_slam/odom` |
+| `/planning/detour_request` | `asr_sdm_planning_msgs/msg/DetourRequest` | `amphix_behavior_planner` 请求的静止物体绕行；仅在 `use_behavior_planner:=true` 时订阅 |
 
 launch 同时 remap 进程内 ESDF 地图输入（`/esdf_map/odom`、`/esdf_map/cloud`、
 `/esdf_map/pose`、`/esdf_map/depth`）。
@@ -300,6 +303,7 @@ launch 同时 remap 进程内 ESDF 地图输入（`/esdf_map/odom`、`/esdf_map/
 | `/planning/new` | `std_msgs/msg/Empty` | 新轨迹生成完成 |
 | `/planning/stop` | `std_msgs/msg/Empty` | 位姿复位后：停止执行，并允许下一条 B-spline |
 | `/planning/reference_path` | `nav_msgs/msg/Path` | 到终点的路径，供 `amphix_behavior_planner` 使用。latched；仅在 `use_behavior_planner:=true` 时发布 |
+| `/planning/reference_corridor` | `asr_sdm_planning_msgs/msg/ReferenceCorridor` | 该路径两侧的可行空间，以及被否决的绕行侧，5 Hz；仅在 `use_behavior_planner:=true` 时发布 |
 
 可视化通过库 `asr_sdm_trajectory_visualizer` 发出：
 

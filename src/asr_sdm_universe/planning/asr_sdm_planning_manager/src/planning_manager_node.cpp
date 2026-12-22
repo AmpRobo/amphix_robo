@@ -363,11 +363,27 @@ void PlanningManager::initBehaviorInterface()
     [this](const asr_sdm_planning_msgs::msg::TrajectoryClock::SharedPtr msg) {
       std::lock_guard<std::mutex> lock(traj_clock_mutex_);
       traj_clock_ = rclcpp::Time(msg->trajectory_time, node_->get_clock()->get_clock_type());
+      traj_rate_ = msg->rate;
     },
     options);
   // Latched: a behavior planner started later still gets the current path.
   reference_path_pub_ = node_->create_publisher<nav_msgs::msg::Path>(
     "/planning/reference_path", rclcpp::QoS(1).transient_local());
+
+  corridor_limits_.half_width =
+    node_->declare_parameter("behavior.detour.corridor_half_width", corridor_limits_.half_width);
+  corridor_limits_.half_height =
+    node_->declare_parameter("behavior.detour.corridor_half_height", corridor_limits_.half_height);
+  corridor_limits_.clearance =
+    node_->declare_parameter("behavior.detour.corridor_clearance", corridor_limits_.clearance);
+  corridor_limits_.step = voxelResolution(esdf_map_);
+  max_heading_rate_ratio_ =
+    node_->declare_parameter("behavior.detour.max_heading_rate_ratio", max_heading_rate_ratio_);
+  detour_closed_time_ =
+    node_->declare_parameter("behavior.detour.closed_time", detour_closed_time_);
+  side_closed_until_.fill(rclcpp::Time(0, 0, node_->get_clock()->get_clock_type()));
+  corridor_pub_ = node_->create_publisher<asr_sdm_planning_msgs::msg::ReferenceCorridor>(
+    "/planning/reference_corridor", rclcpp::QoS(1));
   SPDLOG_INFO("speed set by the behavior planner, trajectories run on traj_server's clock");
 }
 
@@ -387,7 +403,18 @@ bool PlanningManager::trajClockReady()
   return traj_clock_.has_value();
 }
 
-void PlanningManager::publishReferencePath(double start_t)
+double PlanningManager::executionRate(double speed)
+{
+  if (!use_behavior_planner_ || speed < 1.0e-6) return 1.0;
+  double rate = 1.0;
+  {
+    std::lock_guard<std::mutex> lock(traj_clock_mutex_);
+    rate = traj_rate_;
+  }
+  return std::clamp(rate, std::min(1.0, pp_.min_vel_ / speed), 1.0);
+}
+
+void PlanningManager::publishReferencePath(double start_t, bool detour)
 {
   if (!reference_path_pub_) return;
 
@@ -421,8 +448,51 @@ void PlanningManager::publishReferencePath(double start_t)
   }
   append(global_data_.getPosition(end_t));
 
+  vector<Eigen::Vector3d> points;
+  points.reserve(path.poses.size());
+  for (const auto & pose : path.poses) {
+    points.emplace_back(pose.pose.position.x, pose.pose.position.y, pose.pose.position.z);
+  }
+  reference_line_ = ReferenceLine(points);
+  if (!detour) nominal_line_ = reference_line_;
+
   reference_stamp_ = path.header.stamp;
   reference_path_pub_->publish(path);
+  publishCorridor(points.front());
+}
+
+void PlanningManager::publishCorridor(const Eigen::Vector3d & position)
+{
+  if (!corridor_pub_ || !reference_line_.valid()) return;
+
+  constexpr double kSpacing = 0.25;  // [m]
+  constexpr double kLength = 10.0;   // [m]
+  asr_sdm_planning_msgs::msg::ReferenceCorridor msg;
+  msg.header.stamp = node_->now();
+  msg.header.frame_id = "world";
+  msg.path_stamp = reference_stamp_;
+  msg.start = reference_line_.project(position).s;
+  msg.spacing = kSpacing;
+
+  // Without an update of the map nothing is known to be free.
+  const MapBox box = mapBox();
+  const auto known = [&box](const Eigen::Vector3d & p) { return box.contains(p); };
+  const auto distance = [this](const Eigen::Vector3d & p) { return esdf_map_->getDistance(p); };
+  for (double s = msg.start; box.valid && s <= msg.start + kLength; s += kSpacing) {
+    if (s > reference_line_.length() || !known(reference_line_.positionAt(s))) break;
+    const CorridorSample sample =
+      corridorAt(reference_line_, nominal_line_, s, corridor_limits_, distance, known);
+    msg.left.push_back(static_cast<float>(sample.left));
+    msg.right.push_back(static_cast<float>(sample.right));
+    msg.up.push_back(static_cast<float>(sample.up));
+    msg.down.push_back(static_cast<float>(sample.down));
+  }
+
+  const rclcpp::Time now = node_->now();
+  for (size_t side = 0; side < side_closed_until_.size(); ++side) {
+    if (side_closed_until_[side] > now) msg.closed_sides |= static_cast<uint16_t>(1U << side);
+  }
+  corridor_pub_->publish(msg);
 }
 
 void PlanningManager::setGlobalWaypoints(vector<Eigen::Vector3d> & waypoints)
@@ -446,6 +516,9 @@ void PlanningManager::resetPlan()
   start_acc_plan_.setZero();
   start_yaw_.setZero();
   start_pitch_.setZero();
+  keep_outs_.clear();
+  reference_line_ = ReferenceLine();
+  nominal_line_ = ReferenceLine();
 }
 
 void PlanningManager::setGoalHeading(const Eigen::Vector3d & heading)
@@ -571,6 +644,7 @@ bool PlanningManager::planGlobalTraj(
 
   initLocalTrajFromGlobal(time_now);
   updateTrajInfo();
+  keep_outs_.clear();
   publishReferencePath(0.0);
   return true;
 }
@@ -889,6 +963,7 @@ bool PlanningManager::topoReplan(bool collide, const std::function<bool()> & abo
         return false;
       }
       plan_data_.addTopoPaths(graph, raw_paths, filtered_paths, select_paths);
+      dropPassedKeepOuts(t_now);
 
       /* optimize trajectory using different topo paths */
       SPDLOG_INFO("[Optimize]: ---------");
@@ -900,7 +975,7 @@ bool PlanningManager::topoReplan(bool collide, const std::function<bool()> & abo
       for (size_t i = 0; i < select_paths.size(); ++i) {
         optimize_threads.emplace_back(
           &PlanningManager::optimizeTopoBspline, this, t_now, local_traj_duration, select_paths[i],
-          int(i));
+          int(i), 1.0);
         // optimizeTopoBspline(t_now, local_traj_duration,
         // select_paths[i], origin_len, i);
       }
@@ -935,9 +1010,173 @@ bool PlanningManager::topoReplan(bool collide, const std::function<bool()> & abo
   return true;
 }
 
+bool PlanningManager::planDetour(
+  const asr_sdm_planning_msgs::msg::DetourRequest & request, double start_rate,
+  const std::function<bool()> & aborted)
+{
+  if (
+    request.side == 0 || request.side >= side_closed_until_.size() || request.guide.size() < 2 ||
+    request.keep_out.size() != request.keep_out_radius.size() ||
+    global_data_.local_traj_.empty()) {
+    SPDLOG_WARN("[Detour]: ignoring a malformed request");
+    return false;
+  }
+  const auto toEigen = [](const geometry_msgs::msg::Point & p) {
+    return Eigen::Vector3d(p.x, p.y, p.z);
+  };
+  const auto refuse = [&](const std::string & reason) {
+    side_closed_until_[request.side] =
+      node_->now() + rclcpp::Duration::from_seconds(detour_closed_time_);
+    SPDLOG_WARN(
+      "[Detour]: side {} refused: {}; keeping the trajectory", static_cast<int>(request.side),
+      reason);
+    return false;
+  };
+
+  const rclcpp::Time time_now = trajNow();
+  const double t_now = (time_now - global_data_.global_start_time_).seconds();
+  const double global_end = global_data_.global_duration_;
+
+  /* where the detour is back on the current trajectory */
+  constexpr double kTimeStep = 0.1;
+  const Eigen::Vector3d rejoin = toEigen(request.guide.back());
+  double t_join = t_now;
+  double join_distance = std::numeric_limits<double>::infinity();
+  for (double t = t_now + kTimeStep; t < global_end; t += kTimeStep) {
+    const double d = (global_data_.getPosition(t) - rejoin).norm();
+    if (d < join_distance) {
+      join_distance = d;
+      t_join = t;
+    } else if (join_distance < 0.2 && d > join_distance + 0.5) {
+      break;  // past it; the path may come by here again
+    }
+  }
+  if (join_distance > 0.5) return refuse("it does not rejoin the trajectory");
+
+  /* Past the end of the local segment the trajectory falls back to the global
+   * one. Ending earlier would drop the rest of a detour around an obstacle. */
+  const double t_end = std::min(std::max(t_join, global_data_.local_end_time_), global_end);
+  const double duration = t_end - t_now;
+
+  vector<Eigen::Vector3d> guide;
+  const Eigen::Vector3d start = global_data_.getPosition(t_now + 1.0e-6);
+  guide.push_back(start);
+  size_t first = 0;
+  for (size_t i = 1; i < request.guide.size(); ++i) {
+    if (
+      (toEigen(request.guide[i]) - start).norm() < (toEigen(request.guide[first]) - start).norm())
+      first = i;
+  }
+  for (size_t i = first + 1; i < request.guide.size(); ++i) {
+    guide.push_back(toEigen(request.guide[i]));
+  }
+  for (double t = t_join + 0.5; t < t_end; t += 0.5) guide.push_back(global_data_.getPosition(t));
+  guide.push_back(global_data_.getPosition(t_end));
+
+  const vector<KeepOut> previous = keep_outs_;
+  keep_outs_.clear();
+  for (size_t i = 0; i < request.keep_out.size(); ++i) {
+    keep_outs_.push_back(
+      KeepOut{toEigen(request.keep_out[i]), request.keep_out_radius[i], request.keep_out_margin});
+  }
+
+  plan_data_.clearTopoPaths();
+  plan_data_.topo_traj_pos1_.resize(1);
+  plan_data_.topo_traj_pos2_.resize(1);
+  optimizeTopoBspline(t_now, duration, guide, 0, start_rate);
+  fast_planner::NonUniformBspline traj = plan_data_.topo_traj_pos2_[0];
+
+  /* The optimizer only trades these off against each other. */
+  const double keep_out = keepOutClearance(traj);
+  const double rate_ratio = headingRateRatio(traj);
+  std::string problem;
+  if (keep_out < 0.0) {
+    problem = "comes " + std::to_string(-keep_out) + " m too close to an agent";
+  } else if (!clearOfObstacles(traj, pp_.clearance_)) {
+    problem = "collides with the map";
+  } else if (rate_ratio > max_heading_rate_ratio_) {
+    problem = "turns " + std::to_string(rate_ratio) + " times too fast";
+  }
+  if (planningAborted(aborted) || !problem.empty()) {
+    keep_outs_ = previous;
+    return problem.empty() ? false : refuse(problem);
+  }
+
+  const double time_inc = traj.getTimeSum() - duration;
+  local_data_.start_time_ = time_now;
+  local_data_.position_traj_ = traj;
+  global_data_.setLocalTraj(traj, t_now, t_end + time_inc, time_inc);
+  updateTrajInfo();
+  publishReferencePath(t_now, true);
+  SPDLOG_INFO(
+    "[Detour]: side {}, {:.2f} m aside, {:.2f} m beyond the keep-out distance, heading rate ratio "
+    "{:.2f}, start rate {:.2f}, {:.2f} s instead of {:.2f} s",
+    static_cast<int>(request.side), request.offset, keep_out, rate_ratio, start_rate,
+    traj.getTimeSum(), duration);
+  return true;
+}
+
+void PlanningManager::dropPassedKeepOuts(double t_now)
+{
+  const Eigen::Vector3d position = global_data_.getPosition(t_now + 1.0e-6);
+  const Eigen::Vector3d velocity = global_data_.getVelocity(t_now + 1.0e-6);
+  if (velocity.norm() < 1.0e-6) return;
+  const Eigen::Vector3d heading = velocity.normalized();
+  keep_outs_.erase(
+    std::remove_if(
+      keep_outs_.begin(), keep_outs_.end(),
+      [&](const KeepOut & k) { return (k.center - position).dot(heading) < -k.radius; }),
+    keep_outs_.end());
+}
+
+bool PlanningManager::clearOfObstacles(
+  fast_planner::NonUniformBspline & traj, double clearance) const
+{
+  constexpr int kMaxSamples = 4096;
+  double t0 = 0.0, t1 = 0.0;
+  traj.getTimeSpan(t0, t1);
+  const MapBox box = mapBox();
+  Eigen::Vector3d prev = Eigen::Vector3d::Zero();
+  bool have_prev = false;
+  bool clear = true;
+  const SampleStatus status = sampleTrajectoryForCollision(
+    traj, t0, t1, voxelResolution(esdf_map_), kMaxSamples,
+    [&](double /*t*/, const Eigen::Vector3d & pt) {
+      if (!box.contains(pt)) {
+        have_prev = false;
+        return true;
+      }
+      double travel = 0.0;
+      Eigen::Vector3d hit;
+      clear = !segmentFirstViolation(esdf_map_, have_prev ? prev : pt, pt, clearance, travel, hit);
+      prev = pt;
+      have_prev = true;
+      return clear;
+    });
+  return clear && status != SampleStatus::Capped;
+}
+
+double PlanningManager::keepOutClearance(fast_planner::NonUniformBspline & traj) const
+{
+  double clearance = std::numeric_limits<double>::infinity();
+  if (keep_outs_.empty()) return clearance;
+  double t0 = 0.0, t1 = 0.0;
+  traj.getTimeSpan(t0, t1);
+  const int steps = std::max(1, static_cast<int>(std::ceil((t1 - t0) / 0.05)));
+  for (int i = 0; i <= steps; ++i) {
+    const Eigen::Vector3d p = positionAt(traj, t0 + (t1 - t0) * i / steps);
+    for (const KeepOut & k : keep_outs_) {
+      clearance = std::min(clearance, (p - k.center).norm() - k.radius);
+    }
+  }
+  return clearance;
+}
+
 /* Pick the candidate of least jerk, scaled by how far its tangent exceeds the
  * yaw / pitch rate limits. A taut detour can have a smaller jerk and still be
  * untrackable; the ratio keeps those knife-edge corners from winning. The
+ * optimizer weighs clearance against the rest, so a candidate may still collide:
+ * those come last, after the ones that only come too close to an agent. The
  * candidates share their index with plan_data_.topo_select_paths_ and are
  * searched in place rather than sorted. */
 int PlanningManager::selectBestTraj(fast_planner::NonUniformBspline & traj)
@@ -945,14 +1184,18 @@ int PlanningManager::selectBestTraj(fast_planner::NonUniformBspline & traj)
   vector<fast_planner::NonUniformBspline> & trajs = plan_data_.topo_traj_pos2_;
 
   int best = 0;
-  double best_score = trajs[0].getJerk() * headingRateRatio(trajs[0]);
-  for (size_t i = 1; i < trajs.size(); ++i) {
-    const double score = trajs[i].getJerk() * headingRateRatio(trajs[i]);
+  std::pair<int, double> best_score{std::numeric_limits<int>::max(), 0.0};
+  for (size_t i = 0; i < trajs.size(); ++i) {
+    const int problem = !clearOfObstacles(trajs[i], pp_.clearance_) ? 2
+                        : keepOutClearance(trajs[i]) < 0.0          ? 1
+                                                                    : 0;
+    const std::pair<int, double> score{problem, trajs[i].getJerk() * headingRateRatio(trajs[i])};
     if (score < best_score) {
       best_score = score;
       best = static_cast<int>(i);
     }
   }
+  if (best_score.first == 2) SPDLOG_WARN("[Topo]: every candidate collides with the map");
 
   traj = trajs[best];
   plan_data_.best_topo_idx_ = best;
@@ -1074,9 +1317,12 @@ void PlanningManager::reparamBspline(
 }
 
 void PlanningManager::optimizeTopoBspline(
-  double start_t, double duration, vector<Eigen::Vector3d> guide_path, int traj_id)
+  double start_t, double duration, vector<Eigen::Vector3d> guide_path, int traj_id,
+  double start_rate)
 {
-  if (use_hermite_optimizer_ && optimizeTopoHermite(start_t, duration, guide_path, traj_id)) {
+  if (
+    use_hermite_optimizer_ &&
+    optimizeTopoHermite(start_t, duration, guide_path, traj_id, start_rate)) {
     return;
   }
 
@@ -1147,7 +1393,8 @@ void PlanningManager::optimizeTopoBspline(
 /* Runs on one thread per topological candidate, like optimizeTopoBspline, so it
  * only reads shared state and writes its own candidate slot. */
 bool PlanningManager::optimizeTopoHermite(
-  double start_t, double duration, const vector<Eigen::Vector3d> & guide_path, int traj_id)
+  double start_t, double duration, const vector<Eigen::Vector3d> & guide_path, int traj_id,
+  double start_rate)
 {
   /* The window keeps the state the robot has at start_t and the state the
    * global trajectory has where the window ends. Both are knot states of the
@@ -1155,8 +1402,8 @@ bool PlanningManager::optimizeTopoHermite(
    * control points each, and the durations in between are free. */
   HermiteKnot start, end;
   start.p = global_data_.getPosition(start_t);
-  start.v = global_data_.getVelocity(start_t);
-  start.a = global_data_.getAcceleration(start_t);
+  start.v = start_rate * global_data_.getVelocity(start_t);
+  start.a = start_rate * start_rate * global_data_.getAcceleration(start_t);
   end.p = global_data_.getPosition(start_t + duration);
   end.v = global_data_.getVelocity(start_t + duration);
   end.a = global_data_.getAcceleration(start_t + duration);
@@ -1182,15 +1429,28 @@ bool PlanningManager::optimizeTopoHermite(
    * update range; at its edge the field can jump by metres, and the full lookup
    * is no better there. The distance queries are most of a cost evaluation. */
   const double far_dist = hermite_params_.dist0 + std::sqrt(3.0) * env->esdf_map_->getResolution();
+  /* Agents of a detour count as obstacles whose clearance hinge starts at their
+   * keep-out radius plus margin. */
+  const double dist0 = hermite_params_.dist0;
+  const vector<KeepOut> keep_outs = keep_outs_;
   optimizer.setDistanceFunction(
-    [env, far_dist](const Eigen::Vector3d & pos, double & dist, Eigen::Vector3d & grad) {
+    [env, far_dist, dist0, keep_outs](
+      const Eigen::Vector3d & pos, double & dist, Eigen::Vector3d & grad) {
       const double coarse = env->esdf_map_->getDistance(pos);
       if (coarse > far_dist) {
         dist = coarse;
         grad.setZero();
-        return true;
+      } else {
+        env->evaluateEDTWithGrad(pos, -1.0, dist, grad);
       }
-      env->evaluateEDTWithGrad(pos, -1.0, dist, grad);
+      for (const KeepOut & k : keep_outs) {
+        const Eigen::Vector3d away = pos - k.center;
+        const double d = away.norm() - k.radius - k.margin + dist0;
+        if (!std::isfinite(dist) || d < dist) {
+          dist = d;
+          grad = away;  // the optimizer normalizes it
+        }
+      }
       return std::isfinite(dist);
     });
 

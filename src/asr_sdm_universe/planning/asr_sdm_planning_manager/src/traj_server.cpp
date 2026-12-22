@@ -205,6 +205,11 @@ void bsplineCallback(const asr_sdm_planning_manager::msg::Bspline::SharedPtr msg
 
   fast_planner::NonUniformBspline yaw_traj(yaw_pts, msg->order, msg->yaw_dt);
 
+  // Speed of the trajectory being replaced, unless it has ended.
+  const double t_old = receive_traj_ ? (trajNow() - start_time_).seconds() : 0.0;
+  const bool replaces = receive_traj_ && t_old < traj_duration_;
+  const double old_speed = replaces ? traj_[1].evaluateDeBoorT(max(0.0, t_old)).norm() : 0.0;
+
   start_time_ = rclcpp::Time(msg->start_time);
   traj_id_ = msg->traj_id;
   if (!(reference_stamp_ == msg->reference_stamp)) {
@@ -231,6 +236,11 @@ void bsplineCallback(const asr_sdm_planning_manager::msg::Bspline::SharedPtr msg
   traj_.push_back(pitch_traj.getDerivative());
 
   traj_duration_ = traj_[0].getTimeSum();
+
+  if (use_behavior_planner_ && replaces) {
+    const double t_new = min(max(0.0, (trajNow() - start_time_).seconds()), traj_duration_);
+    traj_clock_.changeTrajectory(old_speed, traj_[1].evaluateDeBoorT(t_new).norm());
+  }
 
   receive_traj_ = true;
 }

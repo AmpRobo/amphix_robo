@@ -121,6 +121,18 @@
       # robot.deceleration of the behavior planner.
       max_acceleration: 0.3
       max_deceleration: 0.4
+      # Detours around agents that the behavior planner asks for.
+      detour:
+        # Room offered beside the path: at most this far from the path without
+        # detours [m], and this far from obstacles [m].
+        corridor_half_width: 1.0
+        corridor_half_height: 0.5
+        corridor_clearance: 0.3
+        # Refused when the heading turns more than this many times faster than
+        # manager.max_yaw_rate / max_pitch_rate.
+        max_heading_rate_ratio: 1.5
+        # A refused side is not asked for again for this long [s].
+        closed_time: 3.0
 
     # 3D Dubins front end used when manager.use_guidance_planner is true.
     # Turning radii match max_vel / max_yaw_rate and max_vel / max_pitch_rate.

@@ -136,6 +136,8 @@ install(DIRECTORY launch config
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   ament_add_gtest(test_trajectory_clock test/test_trajectory_clock.cpp)
+  ament_add_gtest(test_reference_corridor test/test_reference_corridor.cpp)
+  target_link_libraries(test_reference_corridor Eigen3::Eigen)
 endif()
 
 ament_package()

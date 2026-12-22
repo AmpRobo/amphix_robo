@@ -285,6 +285,7 @@ Decision BehaviorPlanner::plan(
   decision.current_speed = std::max(robot.speed, 0.0);
   decision.path_length = path_.length();
   ++cycle_;
+  start_context_.reset();
 
   // Keep the beliefs current even when the robot cannot move.
   tracker_.update(agents, stamp);
@@ -353,6 +354,7 @@ Decision BehaviorPlanner::plan(
   // Decide from where they will be when the command takes effect: a command for the observed
   // state would come late by that much.
   VelocityState start = now;
+  start_context_ = context;
   if (params_.command_latency > 0.0) {
     const Command command =
       last_command_.value_or(Command{now.speed, VelocityPomdp::kCenter});
@@ -367,6 +369,7 @@ Decision BehaviorPlanner::plan(
     ahead->robot_pitch_offset = start.pitch_offset;
     ahead->agent_lead_time = params_.command_latency;
     model_->setContext(ahead);
+    start_context_ = ahead;
 
     if (startsInCollision(start)) {
       // Too late to stay out of the collision zone. Every action of the search would crash in

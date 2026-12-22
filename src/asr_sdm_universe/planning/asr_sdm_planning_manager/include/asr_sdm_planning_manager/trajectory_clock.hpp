@@ -128,6 +128,14 @@ public:
     time_ns_ += static_cast<std::int64_t>(std::llround(0.5 * (previous + rate_) * dt * 1.0e9));
   }
 
+  /* A new trajectory that moves at new_speed where the old one moved at
+   * old_speed [m/s], both before scaling: keep the speed really driven. */
+  void changeTrajectory(double old_speed, double new_speed)
+  {
+    if (!(new_speed > 1.0e-6) || !std::isfinite(old_speed)) return;
+    rate_ = std::clamp(rate_ * std::max(0.0, old_speed) / new_speed, 0.0, 1.0);
+  }
+
   std::int64_t nanoseconds() const { return time_ns_; }
   double rate() const { return rate_; }
   double rateDot() const { return rate_dot_; }

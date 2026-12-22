@@ -143,7 +143,7 @@ These are used by the manager but are not `lambda*` terms:
 | Stage | What is minimized |
 |---|---|
 | Global reference | Closed-form **minimum snap** (`minSnapTraj`) through densified waypoints |
-| Candidate pick | `getJerk() * headingRateRatio()`; lowest wins. The ratio is the peak tangent yaw / pitch rate over the matching limit (1.0 if already feasible). |
+| Candidate pick | `getJerk() * headingRateRatio()`; lowest wins. The ratio is the peak tangent yaw / pitch rate over the matching limit (1.0 if already feasible). Candidates that still collide with the map come last, those too close to an agent of a detour before them. |
 | Refine timing | `max(checkRatio(), headingRateRatio())`, then duration stretch capped by `max_time_lengthen_ratio` |
 
 ### Default weights (`topo_replan.yaml`)
@@ -234,6 +234,28 @@ A command carries the stamp of the path it was decided on. A speed decided on a 
 `command_timeout` behind the current one brakes to a stop; `GOAL_REACHED` counts only for the
 current path.
 
+### Detours around agents
+
+With `use_detours:=true` (default) the behavior planner also asks for detours around agents standing
+on the path (`/planning/detour_request`). `PlanningManager::planDetour`:
+
+1. optimizes the requested shape from the current state to where it rejoins the trajectory. The
+   agents are spheres that count as obstacles; the map counts as usual. It starts at the speed
+   really driven: a robot that is held back can turn more tightly.
+2. refuses it when the result comes closer to an agent than its keep-out radius, collides with the
+   map, or turns more than `behavior.detour.max_heading_rate_ratio` times too fast. The trajectory
+   then stays as it is, the robot stops behind the agent, and that side is closed for
+   `behavior.detour.closed_time`.
+3. otherwise makes it the local trajectory and publishes the new reference path. `traj_server` keeps
+   the speed across the change.
+
+`/planning/reference_corridor` (5 Hz) tells the behavior planner how far the path can be moved to
+each side: up to an obstacle or the edge of the known map, and at most `corridor_half_width` /
+`corridor_half_height` from the path without detours, so that detours do not add up. It is empty
+until the map has been updated once. A point cloud without any point does not update it.
+
+A replan around an obstacle keeps clear of the agents of the last detour, too.
+
 The planner's own emergency stop, for a trajectory about to hit a mapped obstacle, still drops the
 goal. Agents that also show up in the point cloud are obstacles to it as well.
 
@@ -322,7 +344,8 @@ knot 状态精确固定。偏航/俯仰角速度在段内采样点上由 \(v, a\
 ### L-BFGS 之外
 
 - 全局参考：闭式 **minimum snap**
-- 多条拓扑候选：选 `getJerk() * headingRateRatio()` 最小的一条
+- 多条拓扑候选：选 `getJerk() * headingRateRatio()` 最小的一条；优化后仍与地图碰撞的排最后，
+  离绕行物体过近的排在它们之前
 - 精修：按速度/加速度/航向角速度超限比拉长时间，再优化间隙
 
 ## 中文：由行为规划器决定速度
@@ -347,6 +370,24 @@ knot 状态精确固定。偏航/俯仰角速度在段内采样点上由 \(v, a\
 
 指令带有其所依据路径的时间戳。所依据的路径比当前路径落后超过 `command_timeout` 时减速停车；
 `GOAL_REACHED` 只对当前路径有效。
+
+### 绕行静止物体
+
+`use_detours:=true`（默认）时，行为规划器还会请求绕开停在路径上的物体
+（`/planning/detour_request`）。`PlanningManager::planDetour`：
+
+1. 从当前状态到重新汇入轨迹处，对请求的形状做优化。物体作为球形障碍，地图障碍照常计算。起点用
+   实际速度：被减速的机器人可以转得更急。
+2. 结果若进入物体的禁入半径、与地图碰撞，或角速度超过限值的
+   `behavior.detour.max_heading_rate_ratio` 倍，则否决：轨迹不变，机器人停在物体后面，该侧关闭
+   `behavior.detour.closed_time` 秒。
+3. 否则成为新的局部轨迹，并发布新的参考路径；`traj_server` 切换时保持实际速度。
+
+`/planning/reference_corridor`（5 Hz）告诉行为规划器路径可向各侧移动多远：到障碍或已知地图边缘为止，
+且离"不含绕行的路径"不超过 `corridor_half_width` / `corridor_half_height`，避免多次绕行累积偏离。
+地图首次更新前为空；没有任何点的点云不会更新地图。
+
+绕开地图障碍的重规划也会避开上一次绕行的物体。
 
 规划器自身的急停（轨迹即将撞上地图障碍）仍会丢弃目标；如果点云里包含动态物体，它们对规划器
 同样是障碍。

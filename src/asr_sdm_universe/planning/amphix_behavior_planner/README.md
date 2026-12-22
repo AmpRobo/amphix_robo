@@ -11,7 +11,9 @@ solved on the CPU with [`hyp_despot`](../../common/hyp_despot).
  nav_msgs/Path ───────────────► ~/input/path      ┌──────────────────────────┐
  nav_msgs/Odometry ───────────► ~/input/odometry  │  behavior_planner_node   │ ~/output/velocity_command
  autoware_perception_msgs/                        │  belief update           ├──► VelocityCommand
-   PredictedObjects ──────────► ~/input/objects   │  HyP-DESPOT search (CPU) │ ~/debug/markers
+   PredictedObjects ──────────► ~/input/objects   │  HyP-DESPOT search (CPU) │ ~/output/detour_request
+ ReferenceCorridor ───────────► ~/input/corridor  │  detour comparison       ├──► DetourRequest
+                                                  │                          │ ~/debug/markers
                                                   └──────────────────────────┘──► MarkerArray
 ```
 
@@ -24,8 +26,10 @@ Each control period (default 3 Hz, as in Context-POMDP) the node:
 3. publishes the best action, the speed to reach by the end of the period
    `target_speed = clamp(start_speed + a * period, 0, max_speed)`
    (Context-POMDP `WorldSimulator::UpdateCmds`; `start_speed` is the speed at the start of that
-   period, and a target the model counts as stopped, up to `stop_speed`, is sent as 0), and the heading rate of the steering with the
-   offsets and heading it leads to by the end of the period.
+   period, and a target the model counts as stopped, up to `stop_speed`, is sent as 0), and the
+   heading rate of the steering with the offsets and heading it leads to by the end of the period,
+4. with `detour.enabled`, compares going around agents that stand on the path with staying on it, and
+   requests the detour that is worth it (see [Detours](#detours)).
 
 ## Model
 
@@ -79,6 +83,36 @@ rate of the action (`yaw_rate`, `pitch_rate`) and where it leads by the end of t
 With `steering.enabled: false` the planner is the speed-only planner: 3 actions, offsets ignored,
 steering fields zero / `CENTER`.
 
+### Detours
+
+The steering of the search is a heading rate for the next step. To drive it, something has to turn
+heading rates into a trajectory, and that does not work well with a planner that needs time to
+replan: with a cost on leaving the path, the search turns at the last moment that still works. With
+nothing executing its steering, it first chose to turn 2.0 to 2.9 m in front of a standing agent,
+for one or two cycles at a time, and kept its speed because it could still have turned.
+
+So with `detour.enabled` (and `steering.enabled: false`, which it requires) the decision is split:
+
+- the search plans the **speed** along the path that is really driven, and never counts on a turn;
+- `DetourPlanner` chooses the **side**, ahead of time and over whole manoeuvres.
+
+Every cycle in which an agent slower than `detour.max_agent_speed` stands on the path within
+`detour.lookahead`, it builds a path around it on each of the eight steering sides and rates them
+and the path itself: it simulates the POMDP model (its rewards, agent motion and noise) over
+scenarios from the intention belief for `detour.horizon` seconds, about 1 ms altogether. An agent
+expected to walk off to the left is passed on the right. A side that is worth `value_margin` more
+than staying for `commit_cycles` cycles in a row is requested from the trajectory planner.
+
+- A detour stays `detour.clearance` further out than the collision distance and has to fit the
+  corridor. Its ramps get shorter where the gentle ones do not fit.
+- Other standing agents up to twice the lookahead ahead are part of it: agents close behind each
+  other are passed in one go.
+- Walking agents are left to the speed.
+- The trajectory planner checks the detour and may refuse it, which closes that side for a while
+  (`ReferenceCorridor.closed_sides`). Otherwise the detour becomes the new reference path, on which
+  the agent is no longer in the way.
+- Without a corridor for the current path there are no detours. An unknown map is not free space.
+
 Agent intentions are indexed in the order the predictor publishes the paths. When the number of
 paths of an object changes, its belief starts again from the prior: confidence-weighted paths,
 `constant_velocity_prior`, `stop_prior`.
@@ -94,8 +128,8 @@ A command takes effect about one search after the observation it is based on, an
 - each agent moves on under the intention the particle has drawn for it.
 
 In simulation, without this the robot stopped up to 0.04 m inside the collision zone of a standing
-agent, mostly by `MODE_EMERGENCY_STOP`; with it, 0.02 to 0.03 m outside. Set `command_latency` higher when
-the objects arrive late, by their age. 0 turns it off.
+agent, mostly by `MODE_EMERGENCY_STOP`; with it, 0.02 to 0.03 m outside. Set `command_latency`
+higher when the objects arrive late, by their age. 0 turns it off.
 
 When the robot will be in a collision zone by then, still moving, there is nothing left to search:
 every action crashes in its first step at the same cost. The planner brakes, with `MODE_POMDP` and
@@ -115,15 +149,18 @@ Checks outside the POMDP, on the observed state (Context-POMDP `WorldSimulator::
 | `~/input/path` | `nav_msgs/msg/Path` | Reference path. Its frame is the planning frame. Set `path_transient_local: true` for a latched publisher |
 | `~/input/odometry` | `nav_msgs/msg/Odometry` | Robot position; speed = norm of the twist; heading = body +x of the orientation |
 | `~/input/objects` | `autoware_perception_msgs/msg/PredictedObjects` | Agents: pose, twist (object frame), shape, `predicted_paths` with confidences. Optional: without it the road is treated as free |
+| `~/input/corridor` | `asr_sdm_planning_msgs/msg/ReferenceCorridor` | Free space beside the reference path, and sides that are closed. Only with `detour.enabled` |
+| `~/output/detour_request` | `asr_sdm_planning_msgs/msg/DetourRequest` | Side, rough shape and keep-out spheres of a detour, every cycle while it is wanted. Only with `detour.enabled` |
 | `~/output/velocity_command` | `asr_sdm_planning_msgs/msg/VelocityCommand` | `target_speed`, `acceleration`, `action`, `steering`, `yaw_rate` / `pitch_rate`, measured and target offsets, `mode`, progress on the path, search statistics |
-| `~/debug/markers` | `visualization_msgs/msg/MarkerArray` | Robot body at its offset (green accelerate, yellow keep, red decelerate), steering arrow (cyan when turning), agents, intention paths with opacity = probability |
+| `~/debug/markers` | `visualization_msgs/msg/MarkerArray` | Robot body at its offset (green accelerate, yellow keep, red decelerate), steering arrow (cyan when turning), requested detour (cyan line), agents, intention paths with opacity = probability |
 
 Odometry and objects in another frame are transformed into the path frame with tf2.
 
 `launch/amphix_behavior_planner.launch.py` remaps them to `/planning/reference_path`,
 `/visual_slam/odom`, `/perception/object_recognition/objects` and
 `/planning/velocity_command` (launch arguments `path_topic`, `odom_topic`, `objects_topic`,
-`command_topic`, plus `steering` and `path_transient_local`).
+`command_topic`, `corridor_topic`, `detour_topic`, plus `steering`, `detour` and
+`path_transient_local`).
 
 ## Integration
 
@@ -135,7 +172,8 @@ ros2 launch asr_sdm_planning_manager asr_sdm_planning_manager.launch.py use_beha
 ros2 launch planning_simulator planning_simulator.launch.py planning:=enable behavior:=enable
 ```
 
-Both start this node with `steering:=false`, since nothing executes the steering yet.
+Both start this node with `steering:=false` and `detour:=true`; `use_detours:=false` leaves only the
+speed.
 
 Nothing in the stack publishes `PredictedObjects` yet. Without them the road counts as free, so
 the robot does not react to agents. `fake_objects_publisher.py` stands in for perception, here
@@ -181,6 +219,8 @@ colcon test --packages-select amphix_behavior_planner && colcon test-result --ve
   steering kinematics and limits, collisions at an offset, rewards, rollout policy (speed and
   steering), bounds
 - `test_intention_belief`: priors, Bayes update toward the followed path, reset, timeout, sampling
+- `test_detour_planner`: which side, corridor and closed sides, commitment, shape and clearance,
+  agents beside and behind each other
 - `test_behavior_planner`: full search cycles: accelerate on a free road, brake for an obstacle,
   yield to a crossing agent but not to one walking away, emergency stop, goal; measured pose in
   the path frame; closed loop around an agent standing on the path (waits without steering, goes
@@ -195,18 +235,21 @@ include/amphix_behavior_planner/
   velocity_pomdp.hpp     DSPOMDP: state, Step, reward, bounds, rollout policy
   intention_belief.hpp   per-agent intention belief and particle sampling
   behavior_planner.hpp   one planning cycle (ROS-free)
+  detour_planner.hpp     sides to pass standing agents on (ROS-free)
 src/behavior_planner_node.cpp   ROS 2 node
 scripts/fake_objects_publisher.py   PredictedObjects without perception
 ```
 
 ## Not done yet
 
-- Nothing executes the steering. Run with `steering.enabled: false` until something does: a planner
-  that steers expects the robot to move aside, and if it does not, it brakes later than the
-  speed-only planner would.
+- Nothing executes the steering of the search itself (`steering.enabled: true`). Do not feed its speed
+  to a robot that does not turn: it expects to move aside, and brakes later than the speed-only
+  planner would. Detours take its place.
+- No detour starts from inside the collision zone: when an agent appears that close, the robot stops
+  and waits until it has left. It cannot reverse to make room.
 - An agent may walk into the collision margin of a robot that has stopped for it: only a moving
   robot is charged for a collision, so where it stops leaves no extra room.
-- The corridor does not know the map. Static obstacles inside it are the trajectory planner's to
-  check before it follows a swerve.
+- The corridor of the search's own steering (`max_lateral_offset`, ...) does not know the map. Detours
+  use the one from the trajectory planner.
 - No GPU (`Dvc_*`) model, so `Globals::config.useGPU` stays off.
 - Agents are not reactive (Context-POMDP's GAMMA / attentive mode is not ported).

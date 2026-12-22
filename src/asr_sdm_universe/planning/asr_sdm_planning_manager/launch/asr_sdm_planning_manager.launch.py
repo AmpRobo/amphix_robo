@@ -40,6 +40,9 @@ def generate_launch_description():
     objects_topic_arg = DeclareLaunchArgument(
         "objects_topic", default_value="/perception/object_recognition/objects",
         description="autoware_perception_msgs/PredictedObjects for the behavior planner")
+    use_detours_arg = DeclareLaunchArgument(
+        "use_detours", default_value="true",
+        description="With use_behavior_planner: go around agents standing on the path")
     use_behavior_planner = LaunchConfiguration("use_behavior_planner")
     behavior_enable = {
         "behavior.enable": ParameterValue(use_behavior_planner, value_type=bool)}
@@ -86,8 +89,9 @@ def generate_launch_description():
             "command_topic": "/planning/velocity_command",
             "odom_topic": odom_topic,
             "objects_topic": LaunchConfiguration("objects_topic"),
-            # Nothing executes the steering yet.
+            # The speed is planned along the path that is really driven, detours included.
             "steering": "false",
+            "detour": LaunchConfiguration("use_detours"),
         }.items(),
         condition=IfCondition(use_behavior_planner),
     )
@@ -97,6 +101,7 @@ def generate_launch_description():
         cmd_topic_arg,
         use_behavior_planner_arg,
         objects_topic_arg,
+        use_detours_arg,
         planning_manager_node,
         traj_server,
         behavior_planner,

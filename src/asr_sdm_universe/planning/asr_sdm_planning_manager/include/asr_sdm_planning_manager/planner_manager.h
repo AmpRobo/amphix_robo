@@ -14,9 +14,13 @@
 #include <asr_sdm_trajectory_optimizer/hermite_optimizer.h>
 #include <bspline/non_uniform_bspline.h>
 
+#include <asr_sdm_planning_manager/reference_corridor.hpp>
+#include <asr_sdm_planning_msgs/msg/detour_request.hpp>
+#include <asr_sdm_planning_msgs/msg/reference_corridor.hpp>
 #include <asr_sdm_planning_msgs/msg/trajectory_clock.hpp>
 #include <nav_msgs/msg/path.hpp>
 
+#include <array>
 #include <functional>
 #include <mutex>
 #include <optional>
@@ -65,6 +69,21 @@ public:
   // header.stamp of the current reference path, zero without a behavior planner.
   const builtin_interfaces::msg::Time & referenceStamp() const { return reference_stamp_; }
 
+  bool useBehaviorPlanner() const { return use_behavior_planner_; }
+  // How fast the trajectory is being executed, as a fraction of its own speed,
+  // for a trajectory that goes on at `speed` [m/s] from here. Not below what
+  // keeps min_vel: a trajectory needs a direction to start in.
+  double executionRate(double speed);
+  // Go around the agents of a detour request. start_rate is the fraction of the
+  // current trajectory's speed to start at (executionRate). True when the
+  // detour is now the local trajectory. False leaves the trajectory as it is;
+  // the side is then closed for behavior.detour.closed_time, unless aborted.
+  bool planDetour(
+    const asr_sdm_planning_msgs::msg::DetourRequest & request, double start_rate,
+    const std::function<bool()> & aborted = {});
+  // Publish the free space beside the reference path, for the robot at position.
+  void publishCorridor(const Eigen::Vector3d & position);
+
   PlanParameters pp_;
   LocalTrajData local_data_;
   GlobalTrajData global_data_;
@@ -98,6 +117,7 @@ private:
   bool use_behavior_planner_ = false;
   std::mutex traj_clock_mutex_;
   std::optional<rclcpp::Time> traj_clock_;  // last tick of traj_server
+  double traj_rate_ = 1.0;
   // Own group: ticks must arrive while the FSM timer is inside a plan.
   rclcpp::CallbackGroup::SharedPtr traj_clock_group_;
   rclcpp::Subscription<asr_sdm_planning_msgs::msg::TrajectoryClock>::SharedPtr traj_clock_sub_;
@@ -106,7 +126,32 @@ private:
   void initBehaviorInterface();
   // Publish what the robot is going to follow from trajectory time start_t [s]
   // since global_start_time_ to the goal, detours around obstacles included.
-  void publishReferencePath(double start_t);
+  // A detour around agents does not move the nominal path.
+  void publishReferencePath(double start_t, bool detour = false);
+
+  /* detours around agents */
+  struct KeepOut
+  {
+    Eigen::Vector3d center;
+    double radius;  // [m] never closer
+    double margin;  // [m] rather further away than radius by this much
+  };
+  // Agents of the last detour. They are not in the map, so a replan around an
+  // obstacle has to be told about them too.
+  vector<KeepOut> keep_outs_;
+  ReferenceLine reference_line_;
+  ReferenceLine nominal_line_;
+  CorridorLimits corridor_limits_;
+  double max_heading_rate_ratio_ = 1.5;
+  double detour_closed_time_ = 3.0;
+  // Per steering side (VelocityCommand.STEERING_*), until when it is closed.
+  std::array<rclcpp::Time, 9> side_closed_until_;
+  rclcpp::Publisher<asr_sdm_planning_msgs::msg::ReferenceCorridor>::SharedPtr corridor_pub_;
+  void dropPassedKeepOuts(double t_now);
+  // No obstacle closer than clearance, as far as the map is known.
+  bool clearOfObstacles(fast_planner::NonUniformBspline & traj, double clearance) const;
+  // Smallest distance to a keep-out sphere; infinite without any.
+  double keepOutClearance(fast_planner::NonUniformBspline & traj) const;
 
   /* global trajectory helpers */
   vector<Eigen::Vector3d> buildGlobalWaypoints(const Eigen::Vector3d & start_pos);
@@ -147,12 +192,15 @@ private:
   void extendWindowToLocalEnd(
     double start_t, fast_planner::NonUniformBspline & traj, double & dt, double & duration);
 
+  // start_rate scales the speed the segment starts at (Hermite optimizer only).
   void optimizeTopoBspline(
-    double start_t, double duration, vector<Eigen::Vector3d> guide_path, int traj_id);
+    double start_t, double duration, vector<Eigen::Vector3d> guide_path, int traj_id,
+    double start_rate);
   // Hermite counterpart of optimizeTopoBspline, writing the same candidate
   // slots. Returns false when the window gives no valid initial guess.
   bool optimizeTopoHermite(
-    double start_t, double duration, const vector<Eigen::Vector3d> & guide_path, int traj_id);
+    double start_t, double duration, const vector<Eigen::Vector3d> & guide_path, int traj_id,
+    double start_rate);
   // Uniform cubic B-spline through samples of traj at the control-point
   // spacing, with its exact boundary velocity and acceleration. Lets the
   // B-spline based modules downstream consume a Hermite result unchanged.

@@ -71,7 +71,8 @@ def generate_launch_description():
         "behavior",
         default_value="disable",
         choices=["enable", "disable"],
-        description="With planning: let amphix_behavior_planner set the speed")
+        description="With planning: let amphix_behavior_planner set the speed and go around "
+                    "standing agents")
     log_collector_arg = DeclareLaunchArgument(
         "log_collector",
         default_value="enable",

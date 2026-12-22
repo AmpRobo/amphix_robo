@@ -36,6 +36,15 @@ def generate_launch_description():
             'steering', default_value='true',
             description='false: speed only, for a stack that does not execute the steering'),
         DeclareLaunchArgument(
+            'corridor_topic', default_value='/planning/reference_corridor',
+            description='asr_sdm_planning_msgs/ReferenceCorridor beside the path'),
+        DeclareLaunchArgument(
+            'detour_topic', default_value='/planning/detour_request',
+            description='Output asr_sdm_planning_msgs/DetourRequest'),
+        DeclareLaunchArgument(
+            'detour', default_value='false',
+            description='true: request detours around standing agents; needs steering:=false'),
+        DeclareLaunchArgument(
             'path_transient_local', default_value='false',
             description='true when the path publisher is transient-local (latched)'),
     ]
@@ -50,6 +59,8 @@ def generate_launch_description():
             {
                 'steering.enabled': ParameterValue(
                     LaunchConfiguration('steering'), value_type=bool),
+                'detour.enabled': ParameterValue(
+                    LaunchConfiguration('detour'), value_type=bool),
                 'path_transient_local': ParameterValue(
                     LaunchConfiguration('path_transient_local'), value_type=bool),
             },
@@ -58,7 +69,9 @@ def generate_launch_description():
             ('~/input/path', LaunchConfiguration('path_topic')),
             ('~/input/odometry', LaunchConfiguration('odom_topic')),
             ('~/input/objects', LaunchConfiguration('objects_topic')),
+            ('~/input/corridor', LaunchConfiguration('corridor_topic')),
             ('~/output/velocity_command', LaunchConfiguration('command_topic')),
+            ('~/output/detour_request', LaunchConfiguration('detour_topic')),
         ],
     )
 

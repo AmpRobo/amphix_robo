@@ -6,8 +6,10 @@
 ///   ~/input/path       nav_msgs/Path                              reference path; planning frame
 ///   ~/input/odometry   nav_msgs/Odometry                          pose, speed, heading = body +x
 ///   ~/input/objects    autoware_perception_msgs/PredictedObjects  agents and their predicted paths
+///   ~/input/corridor   asr_sdm_planning_msgs/ReferenceCorridor   free space beside the path
 /// Publishes
 ///   ~/output/velocity_command  asr_sdm_planning_msgs/VelocityCommand  once per control period
+///   ~/output/detour_request    asr_sdm_planning_msgs/DetourRequest      while a detour is wanted
 ///   ~/debug/markers            visualization_msgs/MarkerArray           robot, agents, intentions
 ///
 /// Odometry and objects in another frame than the path are transformed with tf2.
@@ -32,6 +34,8 @@
 #include <tf2_ros/buffer.h>
 #include <tf2_ros/transform_listener.h>
 
+#include <asr_sdm_planning_msgs/msg/detour_request.hpp>
+#include <asr_sdm_planning_msgs/msg/reference_corridor.hpp>
 #include <asr_sdm_planning_msgs/msg/velocity_command.hpp>
 #include <autoware_perception_msgs/msg/predicted_objects.hpp>
 #include <autoware_perception_msgs/msg/shape.hpp>
@@ -40,6 +44,7 @@
 #include <visualization_msgs/msg/marker_array.hpp>
 
 #include "amphix_behavior_planner/behavior_planner.hpp"
+#include "amphix_behavior_planner/detour_planner.hpp"
 
 namespace amphix::behavior_planner
 {
@@ -47,6 +52,8 @@ namespace amphix::behavior_planner
 namespace
 {
 
+using asr_sdm_planning_msgs::msg::DetourRequest;
+using asr_sdm_planning_msgs::msg::ReferenceCorridor;
 using asr_sdm_planning_msgs::msg::VelocityCommand;
 using autoware_perception_msgs::msg::PredictedObjects;
 using autoware_perception_msgs::msg::Shape;
@@ -125,6 +132,7 @@ public:
   {
     PlannerParams params = declareParameters();
     planner_ = std::make_unique<BehaviorPlanner>(params);
+    declareDetour(params);
 
     tf_buffer_ = std::make_unique<tf2_ros::Buffer>(get_clock());
     tf_listener_ = std::make_shared<tf2_ros::TransformListener>(*tf_buffer_);
@@ -158,6 +166,16 @@ public:
 
     command_pub_ = create_publisher<VelocityCommand>("~/output/velocity_command", rclcpp::QoS(10));
     marker_pub_ = create_publisher<MarkerArray>("~/debug/markers", rclcpp::QoS(1));
+    if (detour_planner_) {
+      corridor_sub_ = create_subscription<ReferenceCorridor>(
+        "~/input/corridor", rclcpp::QoS(1),
+        [this](ReferenceCorridor::ConstSharedPtr msg) {
+          std::lock_guard<std::mutex> lock(mutex_);
+          corridor_msg_ = msg;
+          corridor_received_ = now();
+        });
+      detour_pub_ = create_publisher<DetourRequest>("~/output/detour_request", rclcpp::QoS(1));
+    }
 
     // The search blocks for planning_time; run it apart from the subscriptions.
     timer_group_ = create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
@@ -168,12 +186,12 @@ public:
     RCLCPP_INFO(
       get_logger(),
       "behavior planner ready: %.2f Hz, %.2f s search, %.2f s command latency, %d scenarios, "
-      "%d threads, steering %s (%d actions)",
+      "%d threads, steering %s (%d actions), detours %s",
       1.0 / params.model.step_duration, params.solver.planning_time, params.command_latency,
       params.solver.num_scenarios, params.solver.num_threads, params.model.steering.enabled ? "on" : "off",
       params.model.steering.enabled ?
       VelocityPomdp::kNumSpeedActions * VelocityPomdp::kNumSteerings :
-      VelocityPomdp::kNumSpeedActions);
+      VelocityPomdp::kNumSpeedActions, detour_planner_ ? "on" : "off");
   }
 
 private:
@@ -295,6 +313,33 @@ private:
     objects_timeout_ = declare_parameter<double>("objects_timeout", 1.0);
     publish_markers_ = declare_parameter<bool>("publish_markers", true);
     return p;
+  }
+
+  void declareDetour(const PlannerParams & params)
+  {
+    DetourParams d;
+    const bool enabled = declare_parameter<bool>("detour.enabled", false);
+    d.lookahead = declare_parameter<double>("detour.lookahead", d.lookahead);
+    d.max_agent_speed = declare_parameter<double>("detour.max_agent_speed", d.max_agent_speed);
+    d.clearance = declare_parameter<double>("detour.clearance", d.clearance);
+    d.min_turn_radius = declare_parameter<double>("detour.min_turn_radius", d.min_turn_radius);
+    d.value_margin = declare_parameter<double>("detour.value_margin", d.value_margin);
+    d.commit_cycles =
+      static_cast<int>(declare_parameter<int64_t>("detour.commit_cycles", d.commit_cycles));
+    d.horizon = declare_parameter<double>("detour.horizon", d.horizon);
+    d.num_scenarios =
+      static_cast<int>(declare_parameter<int64_t>("detour.num_scenarios", d.num_scenarios));
+    corridor_timeout_ = declare_parameter<double>("detour.corridor_timeout", 1.0);
+    detour_clearance_ = d.clearance;
+    if (!enabled) {
+      return;
+    }
+    if (params.model.steering.enabled) {
+      // The search would count on heading rates that nobody carries out, and brake late.
+      throw std::invalid_argument("detour.enabled needs steering.enabled: false");
+    }
+    detour_planner_ =
+      std::make_unique<DetourPlanner>(params.model, d, params.solver.discount, params.solver.seed);
   }
 
   /// Transform from `source` to `target`; identity when either is empty or they are equal.
@@ -465,6 +510,7 @@ private:
     cmd.target_yaw_offset = d.target_yaw_offset;
     cmd.target_pitch_offset = d.target_pitch_offset;
     publish(cmd);
+    planDetour(cmd.path_stamp, stamp);
 
     RCLCPP_DEBUG(
       get_logger(),
@@ -477,6 +523,72 @@ private:
     if (publish_markers_ && d.mode != DecisionMode::kNoPath) {
       publishMarkers(d, robot, stamp);
     }
+  }
+
+  /// After the speed command is out, so that it does not wait for this.
+  void planDetour(const builtin_interfaces::msg::Time & path_stamp, const rclcpp::Time & stamp)
+  {
+    detour_.reset();
+    if (!detour_planner_) {
+      return;
+    }
+    ReferenceCorridor::ConstSharedPtr msg;
+    rclcpp::Time received;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      msg = corridor_msg_;
+      received = corridor_received_;
+    }
+    const PlanningContextConstPtr start = planner_->startContext();
+    // Arc lengths only mean something on the same path. No reset: just after a new path its
+    // corridor may still be on the way.
+    if (!start || !msg || msg->path_stamp != path_stamp ||
+      (stamp - received).seconds() > corridor_timeout_)
+    {
+      return;
+    }
+    const SteeringParams & sp = planner_->params().model.steering;
+    Corridor corridor;
+    corridor.start = msg->start;
+    corridor.spacing = msg->spacing;
+    const std::size_t n = std::min(
+      {msg->left.size(), msg->right.size(), msg->up.size(), msg->down.size()});
+    for (std::size_t i = 0; i < n; ++i) {
+      corridor.bounds.push_back(
+        Corridor::Bounds{
+          std::min<double>(msg->left[i], sp.max_lateral_offset),
+          std::min<double>(msg->right[i], sp.max_lateral_offset),
+          std::min<double>(msg->up[i], sp.max_vertical_offset),
+          std::min<double>(msg->down[i], sp.max_vertical_offset)});
+    }
+    detour_ = detour_planner_->plan(*start, corridor, msg->closed_sides);
+
+    const DetourPlanner::Status & status = detour_planner_->status();
+    if (status.blocked) {
+      RCLCPP_INFO_THROTTLE(
+        get_logger(), *get_clock(), 1000,
+        "path blocked: stay %.2f, best detour %s %.2f (%d cycles)", status.stay_value,
+        status.best_side == VelocityPomdp::kCenter ? "none" :
+        VelocityPomdp::steeringName(status.best_side), status.best_value, status.cycles);
+    }
+    if (!detour_) {
+      return;
+    }
+    DetourRequest request;
+    request.header.stamp = stamp;
+    request.header.frame_id = frame_id_;
+    request.path_stamp = path_stamp;
+    request.side = static_cast<std::uint8_t>(detour_->side);
+    request.offset = detour_->offset;
+    for (const Vec3 & p : detour_->guide) {
+      request.guide.push_back(toPoint(p));
+    }
+    for (const Vec3 & p : detour_->keep_out) {
+      request.keep_out.push_back(toPoint(p));
+    }
+    request.keep_out_radius = detour_->keep_out_radius;
+    request.keep_out_margin = detour_clearance_;
+    detour_pub_->publish(request);
   }
 
   void publish(const VelocityCommand & cmd)
@@ -575,6 +687,16 @@ private:
     label.text = text.str();
     array.markers.push_back(label);
 
+    if (detour_) {
+      Marker guide = make("detour", 0, Marker::LINE_STRIP);
+      guide.scale.x = 0.06;
+      guide.color = color(0.0f, 0.9f, 0.9f, 0.9f);
+      for (const Vec3 & q : detour_->guide) {
+        guide.points.push_back(toPoint(q));
+      }
+      array.markers.push_back(guide);
+    }
+
     // Agents and their intentions; line opacity follows the intention probability.
     const PlanningContextConstPtr ctx = planner_->lastContext();
     if (ctx) {
@@ -622,6 +744,8 @@ private:
   }
 
   std::unique_ptr<BehaviorPlanner> planner_;
+  std::unique_ptr<DetourPlanner> detour_planner_;  ///< null when disabled
+  std::optional<Detour> detour_;                   ///< requested in this cycle
   std::unique_ptr<tf2_ros::Buffer> tf_buffer_;
   std::shared_ptr<tf2_ros::TransformListener> tf_listener_;
 
@@ -630,6 +754,8 @@ private:
   rclcpp::Subscription<PredictedObjects>::SharedPtr objects_sub_;
   rclcpp::Publisher<VelocityCommand>::SharedPtr command_pub_;
   rclcpp::Publisher<MarkerArray>::SharedPtr marker_pub_;
+  rclcpp::Subscription<ReferenceCorridor>::SharedPtr corridor_sub_;
+  rclcpp::Publisher<DetourRequest>::SharedPtr detour_pub_;
   rclcpp::CallbackGroup::SharedPtr timer_group_;
   rclcpp::TimerBase::SharedPtr timer_;
 
@@ -637,6 +763,8 @@ private:
   nav_msgs::msg::Path::ConstSharedPtr path_msg_;
   nav_msgs::msg::Odometry::ConstSharedPtr odom_msg_;
   PredictedObjects::ConstSharedPtr objects_msg_;
+  ReferenceCorridor::ConstSharedPtr corridor_msg_;
+  rclcpp::Time corridor_received_;
   bool path_changed_ = false;
   rclcpp::Time odom_received_;
   rclcpp::Time objects_received_;
@@ -646,6 +774,8 @@ private:
   double default_agent_radius_ = 0.3;
   double odometry_timeout_ = 0.5;
   double objects_timeout_ = 1.0;
+  double corridor_timeout_ = 1.0;
+  double detour_clearance_ = 0.1;
   bool publish_markers_ = true;
   std::uint8_t last_mode_ = 255;
 };

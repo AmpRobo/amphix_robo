@@ -93,6 +93,36 @@ void TopoReplanFSM::init(const std::shared_ptr<rclcpp::Node> & nh)
     node_->create_publisher<asr_sdm_planning_manager::msg::Bspline>("/planning/bspline", 20);
   region_valuation_pub_ = node_->create_publisher<sensor_msgs::msg::PointCloud2>(
     "/planning_vis/region_valuation", 1);
+
+  if (planning_manager_->useBehaviorPlanner()) {
+    detour_sub_ = node_->create_subscription<asr_sdm_planning_msgs::msg::DetourRequest>(
+      "/planning/detour_request", 1,
+      [this](const asr_sdm_planning_msgs::msg::DetourRequest::SharedPtr msg) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        pending_detour_ = *msg;
+      });
+    corridor_timer_ = node_->create_wall_timer(std::chrono::duration<double>(0.2), [this]() {
+      std::lock_guard<std::mutex> lock(mutex_);
+      if (have_target_ && have_odom_) planning_manager_->publishCorridor(odom_pos_);
+    });
+  }
+}
+
+void TopoReplanFSM::tryDetour()
+{
+  // Decided on a path that has been replaced meanwhile: the next request is
+  // about the new one.
+  const bool current = pending_detour_->path_stamp == planning_manager_->referenceStamp();
+  LocalTrajData * info = &planning_manager_->local_data_;
+  const double t_cur = (planning_manager_->trajNow() - info->start_time_).seconds();
+  if (current && t_cur >= 0.0 && t_cur < info->duration_) {
+    start_pt_ = info->position_traj_.evaluateDeBoorT(t_cur);
+    start_vel_ = info->velocity_traj_.evaluateDeBoorT(t_cur);
+    start_acc_ = info->acceleration_traj_.evaluateDeBoorT(t_cur);
+    setHeadingStateFromTraj(t_cur);
+    callTopologicalTraj(3);
+  }
+  pending_detour_.reset();
 }
 
 void TopoReplanFSM::resetPlanning(const std::string & pos_call)
@@ -101,6 +131,7 @@ void TopoReplanFSM::resetPlanning(const std::string & pos_call)
   trigger_ = false;
   collide_ = false;
   current_wp_ = 0;
+  pending_detour_.reset();
   end_heading_.setZero();
   end_vel_.setZero();
   planning_manager_->resetPlan();
@@ -412,6 +443,11 @@ void TopoReplanFSM::execFSMCallback()
         return;
 
       } else {
+        if (pending_detour_) {
+          tryDetour();
+          break;
+        }
+
         LocalTrajData * info = &planning_manager_->local_data_;
         Eigen::Vector3d start_pos = info->start_pos_;
         t_cur = (time_now - info->start_time_).seconds();
@@ -579,10 +615,23 @@ bool TopoReplanFSM::callTopologicalTraj(int step)
   const auto aborted = [this, epoch]() { return goalSuperseded(epoch); };
   bool plan_success;
 
+  // A robot held back by the behavior planner can turn more tightly than the
+  // trajectory at its own speed. A detour starts at the speed really driven.
+  double start_rate = 1.0;
+  if (step == 3) {
+    start_rate = planning_manager_->executionRate(start_vel_.norm());
+    start_vel_ *= start_rate;
+    start_acc_ *= start_rate * start_rate;
+    start_yaw_.tail<2>() = start_rate * Eigen::Vector2d(start_yaw_(1), start_rate * start_yaw_(2));
+    start_pitch_.tail<2>() =
+      start_rate * Eigen::Vector2d(start_pitch_(1), start_rate * start_pitch_(2));
+  }
   planning_manager_->setStartMotion(start_vel_, start_acc_, start_yaw_, start_pitch_);
 
   if (step == 1) {
     plan_success = planning_manager_->planGlobalTraj(start_pt_, aborted);
+  } else if (step == 3) {
+    plan_success = planning_manager_->planDetour(*pending_detour_, start_rate, aborted);
   } else {
     plan_success = planning_manager_->topoReplan(collide_, aborted);
   }

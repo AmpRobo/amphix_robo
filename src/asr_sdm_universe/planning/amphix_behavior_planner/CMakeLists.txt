@@ -55,6 +55,7 @@ add_library(amphix_behavior_planner_core STATIC
   src/velocity_pomdp.cpp
   src/intention_belief.cpp
   src/behavior_planner.cpp
+  src/detour_planner.cpp
 )
 target_include_directories(amphix_behavior_planner_core PUBLIC
   "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
@@ -110,6 +111,10 @@ if(BUILD_TESTING)
   ament_add_gtest(test_intention_belief test/test_intention_belief.cpp)
   target_link_libraries(test_intention_belief amphix_behavior_planner_core)
   amphix_behavior_planner_link_solver(test_intention_belief)
+
+  ament_add_gtest(test_detour_planner test/test_detour_planner.cpp)
+  target_link_libraries(test_detour_planner amphix_behavior_planner_core)
+  amphix_behavior_planner_link_solver(test_detour_planner)
 
   # Runs the HyP-DESPOT search on a few scenarios (about 0.2 s each).
   ament_add_gtest(test_behavior_planner test/test_behavior_planner.cpp TIMEOUT 120)
