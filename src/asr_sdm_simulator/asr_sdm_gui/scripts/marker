@@ -1,3 +1,0 @@
-#!/usr/bin/env bash
-
-ros2 run simple_launch call_service --ros-args -p simple_launch.server:=/coral/marker "$@"
