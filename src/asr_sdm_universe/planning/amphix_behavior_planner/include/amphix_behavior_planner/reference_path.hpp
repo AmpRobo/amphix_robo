@@ -8,7 +8,7 @@
 #include <cstddef>
 #include <vector>
 
-namespace amphix::velocity_planner
+namespace amphix::behavior_planner
 {
 
 using Vec3 = Eigen::Vector3d;
@@ -63,4 +63,4 @@ private:
   std::vector<double> cumulative_;
 };
 
-}  // namespace amphix::velocity_planner
+}  // namespace amphix::behavior_planner

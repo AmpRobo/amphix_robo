@@ -18,7 +18,7 @@ def generate_launch_description():
     args = [
         DeclareLaunchArgument(
             'param_file', default_value=config,
-            description='Parameter file of the velocity planner'),
+            description='Parameter file of the behavior planner'),
         DeclareLaunchArgument(
             'path_topic', default_value='/planning/reference_path',
             description='nav_msgs/Path the robot follows'),
@@ -35,8 +35,8 @@ def generate_launch_description():
 
     node = Node(
         package='amphix_behavior_planner',
-        executable='velocity_planner_node',
-        name='velocity_planner',
+        executable='behavior_planner_node',
+        name='behavior_planner',
         output='screen',
         parameters=[LaunchConfiguration('param_file')],
         remappings=[

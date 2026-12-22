@@ -29,7 +29,7 @@
 
 #include "amphix_behavior_planner/types.hpp"
 
-namespace amphix::velocity_planner
+namespace amphix::behavior_planner
 {
 
 struct AgentState
@@ -218,4 +218,4 @@ private:
   mutable despot::MemoryPool<VelocityState> memory_pool_;
 };
 
-}  // namespace amphix::velocity_planner
+}  // namespace amphix::behavior_planner

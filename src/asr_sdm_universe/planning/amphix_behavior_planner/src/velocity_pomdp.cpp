@@ -11,7 +11,7 @@
 #include <sstream>
 #include <stdexcept>
 
-namespace amphix::velocity_planner
+namespace amphix::behavior_planner
 {
 
 namespace
@@ -928,4 +928,4 @@ int VelocityPomdp::NumActiveParticles() const
   return memory_pool_.num_allocated();
 }
 
-}  // namespace amphix::velocity_planner
+}  // namespace amphix::behavior_planner

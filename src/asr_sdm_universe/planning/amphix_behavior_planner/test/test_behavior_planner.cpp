@@ -8,16 +8,16 @@
 #include <stdexcept>
 #include <vector>
 
-#include "amphix_behavior_planner/velocity_planner.hpp"
+#include "amphix_behavior_planner/behavior_planner.hpp"
 
-namespace avp = amphix::velocity_planner;
+namespace avp = amphix::behavior_planner;
 using avp::AgentObservation;
 using avp::Decision;
 using avp::DecisionMode;
 using avp::PlannerParams;
 using avp::RobotObservation;
 using avp::Vec3;
-using avp::VelocityPlanner;
+using avp::BehaviorPlanner;
 using avp::VelocityPomdp;
 
 namespace
@@ -114,31 +114,31 @@ AgentObservation standingAgent(std::uint64_t id, const Vec3 & position)
 
 }  // namespace
 
-TEST(VelocityPlanner, OnlyOneInstancePerProcess)
+TEST(BehaviorPlanner, OnlyOneInstancePerProcess)
 {
-  VelocityPlanner first(testParams());
-  EXPECT_THROW(VelocityPlanner second(testParams()), std::logic_error);
+  BehaviorPlanner first(testParams());
+  EXPECT_THROW(BehaviorPlanner second(testParams()), std::logic_error);
 }
 
-TEST(VelocityPlanner, RejectsBadParameters)
+TEST(BehaviorPlanner, RejectsBadParameters)
 {
   PlannerParams p = testParams();
   p.solver.num_scenarios = 0;
-  EXPECT_THROW(VelocityPlanner planner(p), std::invalid_argument);
+  EXPECT_THROW(BehaviorPlanner planner(p), std::invalid_argument);
   // A steering corridor that reaches past max_path_deviation would end in OFF_PATH.
   p = testParams();
   p.max_path_deviation = p.model.steering.max_lateral_offset;
-  EXPECT_THROW(VelocityPlanner planner(p), std::invalid_argument);
+  EXPECT_THROW(BehaviorPlanner planner(p), std::invalid_argument);
   p = testParams();
   p.model.steering.max_yaw_rate = 0.0;
-  EXPECT_THROW(VelocityPlanner planner(p), std::invalid_argument);
+  EXPECT_THROW(BehaviorPlanner planner(p), std::invalid_argument);
   // The failed construction does not block the next planner.
-  VelocityPlanner ok(testParams());
+  BehaviorPlanner ok(testParams());
 }
 
-TEST(VelocityPlanner, StopsWithoutUsablePath)
+TEST(BehaviorPlanner, StopsWithoutUsablePath)
 {
-  VelocityPlanner planner(testParams());
+  BehaviorPlanner planner(testParams());
   Decision d = planner.plan(robotAt(0.0, 0.3), {}, 0.0);
   EXPECT_EQ(d.mode, DecisionMode::kNoPath);
   EXPECT_DOUBLE_EQ(d.target_speed, 0.0);
@@ -152,9 +152,9 @@ TEST(VelocityPlanner, StopsWithoutUsablePath)
   EXPECT_NEAR(d.lateral_error, 3.0, 1e-9);
 }
 
-TEST(VelocityPlanner, AcceleratesOnFreeRoad)
+TEST(BehaviorPlanner, AcceleratesOnFreeRoad)
 {
-  VelocityPlanner planner(testParams());
+  BehaviorPlanner planner(testParams());
   planner.setPath(straightPath(20.0));
   const Decision d = planner.plan(robotAt(0.0, 0.0), {}, 0.0);
   EXPECT_EQ(d.mode, DecisionMode::kPomdp);
@@ -167,9 +167,9 @@ TEST(VelocityPlanner, AcceleratesOnFreeRoad)
   EXPECT_TRUE(std::isfinite(d.value));
 }
 
-TEST(VelocityPlanner, MeasuresPoseInPathFrameAndSteersBack)
+TEST(BehaviorPlanner, MeasuresPoseInPathFrameAndSteersBack)
 {
-  VelocityPlanner planner(testParams());
+  BehaviorPlanner planner(testParams());
   planner.setPath(straightPath(20.0));
   SimRobot robot;
   robot.s = 5.0;
@@ -193,9 +193,9 @@ TEST(VelocityPlanner, MeasuresPoseInPathFrameAndSteersBack)
   EXPECT_NEAR(d.yaw_rate, (d.target_yaw_offset - d.yaw_offset) / dt, 1e-9);
 }
 
-TEST(VelocityPlanner, SpeedOnlyCommandsNoSteering)
+TEST(BehaviorPlanner, SpeedOnlyCommandsNoSteering)
 {
-  VelocityPlanner planner(speedOnlyParams());
+  BehaviorPlanner planner(speedOnlyParams());
   planner.setPath(straightPath(20.0));
   SimRobot robot;
   robot.s = 5.0;
@@ -212,9 +212,9 @@ TEST(VelocityPlanner, SpeedOnlyCommandsNoSteering)
   EXPECT_NEAR(d.lateral_error, 0.4, 1e-9);
 }
 
-TEST(VelocityPlanner, BrakesForObstacleAhead)
+TEST(BehaviorPlanner, BrakesForObstacleAhead)
 {
-  VelocityPlanner planner(testParams());
+  BehaviorPlanner planner(testParams());
   planner.setPath(straightPath(20.0));
   // Clearance 0.25 m at 0.4 m/s: braking now needs 0.2 m, one more step at speed would not stop.
   const Decision d = planner.plan(robotAt(0.0, 0.4), {standingAgent(1, Vec3(1.5, 0, 0))}, 0.0);
@@ -224,16 +224,16 @@ TEST(VelocityPlanner, BrakesForObstacleAhead)
   EXPECT_LT(d.target_speed, 0.4);
 }
 
-TEST(VelocityPlanner, IgnoresAgentBesideThePath)
+TEST(BehaviorPlanner, IgnoresAgentBesideThePath)
 {
-  VelocityPlanner planner(testParams());
+  BehaviorPlanner planner(testParams());
   planner.setPath(straightPath(20.0));
   const Decision d = planner.plan(robotAt(0.0, 0.0), {standingAgent(1, Vec3(1.5, 2.0, 0))}, 0.0);
   EXPECT_EQ(d.mode, DecisionMode::kPomdp);
   EXPECT_EQ(d.action, VelocityPomdp::kAccelerate);
 }
 
-TEST(VelocityPlanner, YieldsToCrossingAgent)
+TEST(BehaviorPlanner, YieldsToCrossingAgent)
 {
   // Agent 2 m left of the path, 2.5 m ahead, walking across at 0.5 m/s.
   auto crossing = [](double t, bool will_cross) {
@@ -256,12 +256,12 @@ TEST(VelocityPlanner, YieldsToCrossingAgent)
   Decision away;
   Decision across;
   {
-    VelocityPlanner planner(testParams());
+    BehaviorPlanner planner(testParams());
     planner.setPath(straightPath(20.0));
     away = planner.plan(robotAt(0.0, 0.2), {crossing(0.0, false)}, 0.0);
   }
   {
-    VelocityPlanner planner(testParams());
+    BehaviorPlanner planner(testParams());
     planner.setPath(straightPath(20.0));
     across = planner.plan(robotAt(0.0, 0.2), {crossing(0.0, true)}, 0.0);
   }
@@ -269,11 +269,11 @@ TEST(VelocityPlanner, YieldsToCrossingAgent)
   EXPECT_LT(across.value, away.value);
 }
 
-TEST(VelocityPlanner, ClosedLoopLetsCrossingAgentPass)
+TEST(BehaviorPlanner, ClosedLoopLetsCrossingAgentPass)
 {
   // The robot drives at its target speed on the path (no steering); an agent crosses 2.5 m
   // ahead at 0.5 m/s.
-  VelocityPlanner planner(speedOnlyParams());
+  BehaviorPlanner planner(speedOnlyParams());
   planner.setPath(straightPath(20.0));
   const auto & robot_params = planner.params().model.robot;
   const double dt = planner.params().model.step_duration;
@@ -312,14 +312,14 @@ TEST(VelocityPlanner, ClosedLoopLetsCrossingAgentPass)
   EXPECT_GT(x, 2.5);
 }
 
-TEST(VelocityPlanner, ClosedLoopSteersAroundStandingAgent)
+TEST(BehaviorPlanner, ClosedLoopSteersAroundStandingAgent)
 {
   // An agent stands on the path 3 m ahead. Without steering the robot can only wait behind it;
   // with steering it goes around and comes back toward the path.
   const AgentObservation blocker = standingAgent(4, Vec3(4.0, 0, 0));
   const auto run = [&](const PlannerParams & params, int cycles, double * min_gap,
       double * max_offset) {
-      VelocityPlanner planner(params);
+      BehaviorPlanner planner(params);
       planner.setPath(straightPath(20.0));
       const double dt = params.model.step_duration;
       SimRobot robot;
@@ -353,9 +353,9 @@ TEST(VelocityPlanner, ClosedLoopSteersAroundStandingAgent)
   EXPECT_LT(std::hypot(passed.lateral, passed.vertical), offset);
 }
 
-TEST(VelocityPlanner, EmergencyStopAndGoal)
+TEST(BehaviorPlanner, EmergencyStopAndGoal)
 {
-  VelocityPlanner planner(testParams());
+  BehaviorPlanner planner(testParams());
   planner.setPath(straightPath(10.0));
 
   // Agent already overlapping the robot body.
@@ -370,9 +370,9 @@ TEST(VelocityPlanner, EmergencyStopAndGoal)
   EXPECT_LT(d.target_speed, 0.2);
 }
 
-TEST(VelocityPlanner, ConsecutiveCyclesUpdateBelief)
+TEST(BehaviorPlanner, ConsecutiveCyclesUpdateBelief)
 {
-  VelocityPlanner planner(testParams());
+  BehaviorPlanner planner(testParams());
   planner.setPath(straightPath(20.0));
   const double dt = planner.params().model.step_duration;
   AgentObservation a = standingAgent(9, Vec3(6, 3, 0));

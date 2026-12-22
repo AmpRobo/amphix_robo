@@ -4,7 +4,7 @@
   <name>amphix_behavior_planner</name>
   <version>0.1.0</version>
   <description>
-    Longitudinal velocity planner: chooses the robot's speed along its reference path with a
+    Behavior planner: chooses the robot's speed along its reference path with a
     POMDP over the intentions of nearby agents, after Context-POMDP
     (https://github.com/AdaCompNUS/context-pomdp), solved on the CPU with HyP-DESPOT.
   </description>

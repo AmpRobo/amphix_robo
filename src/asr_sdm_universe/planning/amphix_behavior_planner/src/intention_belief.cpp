@@ -5,7 +5,7 @@
 #include <numeric>
 #include <sstream>
 
-namespace amphix::velocity_planner
+namespace amphix::behavior_planner
 {
 
 namespace
@@ -264,4 +264,4 @@ std::string IntentionBelief::text() const
   return out.str();
 }
 
-}  // namespace amphix::velocity_planner
+}  // namespace amphix::behavior_planner

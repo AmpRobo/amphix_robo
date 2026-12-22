@@ -9,7 +9,7 @@ solved on the CPU with [`hyp_despot`](../../common/hyp_despot).
 
 ```text
  nav_msgs/Path ───────────────► ~/input/path      ┌──────────────────────────┐
- nav_msgs/Odometry ───────────► ~/input/odometry  │  velocity_planner_node   │ ~/output/velocity_command
+ nav_msgs/Odometry ───────────► ~/input/odometry  │  behavior_planner_node   │ ~/output/velocity_command
  autoware_perception_msgs/                        │  belief update           ├──► VelocityCommand
    PredictedObjects ──────────► ~/input/objects   │  HyP-DESPOT search (CPU) │ ~/debug/markers
                                                   └──────────────────────────┘──► MarkerArray
@@ -124,7 +124,7 @@ The model has no GPU implementation, so it runs on the CPU whichever way `hyp_de
 A CUDA build of `hyp_despot` (`-DHYP_DESPOT_CUDA=AUTO|ON`) only means the executables here are
 device-linked, which needs `nvcc`; `CMakeLists.txt` handles that from `hyp_despot_WITH_CUDA`.
 
-HyP-DESPOT keeps its configuration in globals, so one process holds one `VelocityPlanner`.
+HyP-DESPOT keeps its configuration in globals, so one process holds one `BehaviorPlanner`.
 
 ## Tests
 
@@ -136,7 +136,7 @@ colcon test --packages-select amphix_behavior_planner && colcon test-result --ve
 - `test_velocity_pomdp`: robot and agent transitions, action encoding, steering kinematics and
   limits, collisions at an offset, rewards, rollout policy (speed and steering), bounds
 - `test_intention_belief`: priors, Bayes update toward the followed path, reset, timeout, sampling
-- `test_velocity_planner`: full search cycles: accelerate on a free road, brake for an obstacle,
+- `test_behavior_planner`: full search cycles: accelerate on a free road, brake for an obstacle,
   yield to a crossing agent but not to one walking away, emergency stop, goal; measured pose in
   the path frame; closed loop around an agent standing on the path (waits without steering, goes
   around and back with it)
@@ -149,8 +149,8 @@ include/amphix_behavior_planner/
   types.hpp              parameters, observations, planning context
   velocity_pomdp.hpp     DSPOMDP: state, Step, reward, bounds, rollout policy
   intention_belief.hpp   per-agent intention belief and particle sampling
-  velocity_planner.hpp   one planning cycle (ROS-free)
-src/velocity_planner_node.cpp   ROS 2 node
+  behavior_planner.hpp   one planning cycle (ROS-free)
+src/behavior_planner_node.cpp   ROS 2 node
 msg/VelocityCommand.msg
 ```
 

@@ -53,14 +53,14 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/VelocityCommand.msg"
   DEPENDENCIES std_msgs
 )
-rosidl_get_typesupport_target(velocity_planner_msgs_target ${PROJECT_NAME} "rosidl_typesupport_cpp")
+rosidl_get_typesupport_target(behavior_planner_msgs_target ${PROJECT_NAME} "rosidl_typesupport_cpp")
 
 # POMDP model, intention belief and planner. No ROS dependency, so it can be tested on its own.
 add_library(amphix_behavior_planner_core STATIC
   src/reference_path.cpp
   src/velocity_pomdp.cpp
   src/intention_belief.cpp
-  src/velocity_planner.cpp
+  src/behavior_planner.cpp
 )
 target_include_directories(amphix_behavior_planner_core PUBLIC
   "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
@@ -70,10 +70,10 @@ target_link_libraries(amphix_behavior_planner_core PUBLIC
   Eigen3::Eigen
 )
 
-add_executable(velocity_planner_node src/velocity_planner_node.cpp)
-target_link_libraries(velocity_planner_node PRIVATE
+add_executable(behavior_planner_node src/behavior_planner_node.cpp)
+target_link_libraries(behavior_planner_node PRIVATE
   amphix_behavior_planner_core
-  "${velocity_planner_msgs_target}"
+  "${behavior_planner_msgs_target}"
   rclcpp::rclcpp
   tf2::tf2
   tf2_ros::tf2_ros
@@ -81,10 +81,10 @@ target_link_libraries(velocity_planner_node PRIVATE
   ${visualization_msgs_TARGETS}
   ${autoware_perception_msgs_TARGETS}
 )
-amphix_behavior_planner_link_solver(velocity_planner_node)
+amphix_behavior_planner_link_solver(behavior_planner_node)
 
 install(
-  TARGETS velocity_planner_node
+  TARGETS behavior_planner_node
   DESTINATION lib/${PROJECT_NAME}
 )
 
@@ -113,9 +113,9 @@ if(BUILD_TESTING)
   amphix_behavior_planner_link_solver(test_intention_belief)
 
   # Runs the HyP-DESPOT search on a few scenarios (about 0.2 s each).
-  ament_add_gtest(test_velocity_planner test/test_velocity_planner.cpp TIMEOUT 120)
-  target_link_libraries(test_velocity_planner amphix_behavior_planner_core)
-  amphix_behavior_planner_link_solver(test_velocity_planner)
+  ament_add_gtest(test_behavior_planner test/test_behavior_planner.cpp TIMEOUT 120)
+  target_link_libraries(test_behavior_planner amphix_behavior_planner_core)
+  amphix_behavior_planner_link_solver(test_behavior_planner)
 
   find_package(ament_lint_auto REQUIRED)
   # This workspace formats with its own .clang-format and carries no per-file

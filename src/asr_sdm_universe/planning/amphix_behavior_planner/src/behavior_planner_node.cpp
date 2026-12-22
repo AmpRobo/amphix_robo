@@ -39,9 +39,9 @@
 #include <visualization_msgs/msg/marker_array.hpp>
 
 #include "amphix_behavior_planner/msg/velocity_command.hpp"
-#include "amphix_behavior_planner/velocity_planner.hpp"
+#include "amphix_behavior_planner/behavior_planner.hpp"
 
-namespace amphix::velocity_planner
+namespace amphix::behavior_planner
 {
 
 namespace
@@ -117,14 +117,14 @@ std_msgs::msg::ColorRGBA color(float r, float g, float b, float a)
 
 }  // namespace
 
-class VelocityPlannerNode : public rclcpp::Node
+class BehaviorPlannerNode : public rclcpp::Node
 {
 public:
-  explicit VelocityPlannerNode(const rclcpp::NodeOptions & options)
-  : rclcpp::Node("velocity_planner", options)
+  explicit BehaviorPlannerNode(const rclcpp::NodeOptions & options)
+  : rclcpp::Node("behavior_planner", options)
   {
     PlannerParams params = declareParameters();
-    planner_ = std::make_unique<VelocityPlanner>(params);
+    planner_ = std::make_unique<BehaviorPlanner>(params);
 
     tf_buffer_ = std::make_unique<tf2_ros::Buffer>(get_clock());
     tf_listener_ = std::make_shared<tf2_ros::TransformListener>(*tf_buffer_);
@@ -167,7 +167,7 @@ public:
 
     RCLCPP_INFO(
       get_logger(),
-      "velocity planner ready: %.2f Hz, %.2f s search, %d scenarios, %d threads, steering %s "
+      "behavior planner ready: %.2f Hz, %.2f s search, %d scenarios, %d threads, steering %s "
       "(%d actions)",
       1.0 / params.model.step_duration, params.solver.planning_time, params.solver.num_scenarios,
       params.solver.num_threads, params.model.steering.enabled ? "on" : "off",
@@ -614,7 +614,7 @@ private:
     marker_pub_->publish(array);
   }
 
-  std::unique_ptr<VelocityPlanner> planner_;
+  std::unique_ptr<BehaviorPlanner> planner_;
   std::unique_ptr<tf2_ros::Buffer> tf_buffer_;
   std::shared_ptr<tf2_ros::TransformListener> tf_listener_;
 
@@ -643,12 +643,12 @@ private:
   std::uint8_t last_mode_ = 255;
 };
 
-}  // namespace amphix::velocity_planner
+}  // namespace amphix::behavior_planner
 
 int main(int argc, char ** argv)
 {
   rclcpp::init(argc, argv);
-  auto node = std::make_shared<amphix::velocity_planner::VelocityPlannerNode>(rclcpp::NodeOptions());
+  auto node = std::make_shared<amphix::behavior_planner::BehaviorPlannerNode>(rclcpp::NodeOptions());
   rclcpp::executors::MultiThreadedExecutor executor(rclcpp::ExecutorOptions(), 2);
   executor.add_node(node);
   executor.spin();

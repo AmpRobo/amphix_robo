@@ -1,10 +1,10 @@
 #pragma once
 
-/// One planning cycle of the velocity planner, without ROS: belief update, HyP-DESPOT search on
+/// One planning cycle of the behavior planner, without ROS: belief update, HyP-DESPOT search on
 /// the CPU, and the speed command (Context-POMDP Controller::RunStep + WorldSimulator::UpdateCmds).
 ///
 /// HyP-DESPOT keeps its configuration and search queues in globals, so a process can hold only
-/// one VelocityPlanner at a time.
+/// one BehaviorPlanner at a time.
 
 #include <cstdint>
 #include <limits>
@@ -15,7 +15,7 @@
 #include "amphix_behavior_planner/types.hpp"
 #include "amphix_behavior_planner/velocity_pomdp.hpp"
 
-namespace amphix::velocity_planner
+namespace amphix::behavior_planner
 {
 
 struct PlannerParams
@@ -70,16 +70,16 @@ struct Decision
 
 class PlannerSolver;
 
-class VelocityPlanner
+class BehaviorPlanner
 {
 public:
   /// Throws std::invalid_argument on bad parameters and std::logic_error if another
-  /// VelocityPlanner exists in this process.
-  explicit VelocityPlanner(const PlannerParams & params);
-  ~VelocityPlanner();
+  /// BehaviorPlanner exists in this process.
+  explicit BehaviorPlanner(const PlannerParams & params);
+  ~BehaviorPlanner();
 
-  VelocityPlanner(const VelocityPlanner &) = delete;
-  VelocityPlanner & operator=(const VelocityPlanner &) = delete;
+  BehaviorPlanner(const BehaviorPlanner &) = delete;
+  BehaviorPlanner & operator=(const BehaviorPlanner &) = delete;
 
   /// New reference path; the robot is re-projected onto it at the next plan().
   void setPath(const std::vector<Vec3> & points);
@@ -115,4 +115,4 @@ private:
   unsigned int cycle_ = 0;
 };
 
-}  // namespace amphix::velocity_planner
+}  // namespace amphix::behavior_planner

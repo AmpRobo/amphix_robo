@@ -19,7 +19,7 @@
 #include "amphix_behavior_planner/types.hpp"
 #include "amphix_behavior_planner/velocity_pomdp.hpp"
 
-namespace amphix::velocity_planner
+namespace amphix::behavior_planner
 {
 
 class IntentionTracker
@@ -82,4 +82,4 @@ private:
   mutable std::mt19937 rng_;
 };
 
-}  // namespace amphix::velocity_planner
+}  // namespace amphix::behavior_planner

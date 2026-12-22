@@ -12,7 +12,7 @@
 
 #include "amphix_behavior_planner/reference_path.hpp"
 
-namespace amphix::velocity_planner
+namespace amphix::behavior_planner
 {
 
 /// Upper limit on the agents kept in one POMDP state (Context-POMDP: N_PED_IN = 20).
@@ -168,4 +168,4 @@ struct PlanningContext
 
 using PlanningContextConstPtr = std::shared_ptr<const PlanningContext>;
 
-}  // namespace amphix::velocity_planner
+}  // namespace amphix::behavior_planner

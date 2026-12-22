@@ -10,7 +10,7 @@
 #include "amphix_behavior_planner/intention_belief.hpp"
 #include "amphix_behavior_planner/velocity_pomdp.hpp"
 
-namespace avp = amphix::velocity_planner;
+namespace avp = amphix::behavior_planner;
 using avp::AgentContext;
 using avp::IntentionTracker;
 using avp::ModelParams;

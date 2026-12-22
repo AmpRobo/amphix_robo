@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <limits>
 
-namespace amphix::velocity_planner
+namespace amphix::behavior_planner
 {
 
 namespace
@@ -137,4 +137,4 @@ ReferencePath::Projection ReferencePath::project(const Vec3 & p, double s_min, d
   return best;
 }
 
-}  // namespace amphix::velocity_planner
+}  // namespace amphix::behavior_planner

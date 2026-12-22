@@ -1,4 +1,4 @@
-#include "amphix_behavior_planner/velocity_planner.hpp"
+#include "amphix_behavior_planner/behavior_planner.hpp"
 
 #include <despot/core/globals.h>
 #include <despot/solver/despot.h>
@@ -14,7 +14,7 @@
 #include <streambuf>
 #include <string>
 
-namespace amphix::velocity_planner
+namespace amphix::behavior_planner
 {
 
 /// DESPOT keeps per-search bound statistics forever; a planner that runs for hours drops them.
@@ -146,13 +146,13 @@ const char * modeName(DecisionMode mode)
   return "UNKNOWN";
 }
 
-VelocityPlanner::VelocityPlanner(const PlannerParams & params)
+BehaviorPlanner::BehaviorPlanner(const PlannerParams & params)
 : params_(params), tracker_(params.model, params.belief)
 {
   validate(params_);
   if (g_planner_alive.exchange(true)) {
     throw std::logic_error(
-      "only one VelocityPlanner can exist per process (HyP-DESPOT keeps global state)");
+      "only one BehaviorPlanner can exist per process (HyP-DESPOT keeps global state)");
   }
   try {
     configureSolverGlobals(params_.solver);
@@ -169,7 +169,7 @@ VelocityPlanner::VelocityPlanner(const PlannerParams & params)
   }
 }
 
-VelocityPlanner::~VelocityPlanner()
+BehaviorPlanner::~BehaviorPlanner()
 {
   {
     CoutSilencer silence(params_.solver.quiet);
@@ -178,13 +178,13 @@ VelocityPlanner::~VelocityPlanner()
   g_planner_alive = false;
 }
 
-void VelocityPlanner::setPath(const std::vector<Vec3> & points)
+void BehaviorPlanner::setPath(const std::vector<Vec3> & points)
 {
   path_ = ReferencePath(points);
   has_progress_hint_ = false;
 }
 
-ReferencePath::Projection VelocityPlanner::projectRobot(const Vec3 & position)
+ReferencePath::Projection BehaviorPlanner::projectRobot(const Vec3 & position)
 {
   ReferencePath::Projection best = path_.project(position);
   if (has_progress_hint_) {
@@ -202,7 +202,7 @@ ReferencePath::Projection VelocityPlanner::projectRobot(const Vec3 & position)
   return best;
 }
 
-void VelocityPlanner::finish(Decision & decision, const VelocityState * robot) const
+void BehaviorPlanner::finish(Decision & decision, const VelocityState * robot) const
 {
   const RobotParams & rp = params_.model.robot;
   const double dt = params_.model.step_duration;
@@ -240,7 +240,7 @@ void VelocityPlanner::finish(Decision & decision, const VelocityState * robot) c
   decision.pitch_rate = (next.pitch_offset - robot->pitch_offset) / dt;
 }
 
-Decision VelocityPlanner::plan(
+Decision BehaviorPlanner::plan(
   const RobotObservation & robot, const std::vector<AgentObservation> & agents, double stamp)
 {
   Decision decision;
@@ -334,4 +334,4 @@ Decision VelocityPlanner::plan(
   return decision;
 }
 
-}  // namespace amphix::velocity_planner
+}  // namespace amphix::behavior_planner

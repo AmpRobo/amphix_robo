@@ -6,7 +6,7 @@
 
 #include "amphix_behavior_planner/intention_belief.hpp"
 
-namespace avp = amphix::velocity_planner;
+namespace avp = amphix::behavior_planner;
 using avp::AgentObservation;
 using avp::BeliefParams;
 using avp::IntentionBelief;

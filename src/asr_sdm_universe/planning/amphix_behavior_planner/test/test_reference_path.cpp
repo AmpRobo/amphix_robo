@@ -4,7 +4,7 @@
 
 #include "amphix_behavior_planner/reference_path.hpp"
 
-namespace avp = amphix::velocity_planner;
+namespace avp = amphix::behavior_planner;
 using avp::ReferencePath;
 using avp::Vec3;
 
