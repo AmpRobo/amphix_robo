@@ -6,6 +6,10 @@
 ///   battery_topic            sensor_msgs/BatteryState    battery percentage
 ///   temperature_topic        sensor_msgs/Temperature     temperature (else CPU thermal zones)
 ///   mode_topic               std_msgs/String             robot-reported mode, overrides tracking
+///   cloud_topic              sensor_msgs/PointCloud2     3D surroundings (sent in base_frame)
+///   objects_topic            autoware_perception_msgs/DetectedObjects   recognised objects
+///   tracked_objects_topic    autoware_perception_msgs/TrackedObjects    the same, with ids
+///   /tf, /tf_static                                      sensor / object frames -> base_frame
 /// Publishes (ROS)
 ///   command_topic            std_msgs/String             "home" | "run" | "stop" | "estop"
 ///   estop_topic              std_msgs/Bool (latched)     true while the e-stop is latched
@@ -27,16 +31,27 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <tuple>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
+#include <autoware_perception_msgs/msg/detected_objects.hpp>
+#include <autoware_perception_msgs/msg/tracked_objects.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/battery_state.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
+#include <sensor_msgs/msg/point_cloud2.hpp>
 #include <sensor_msgs/msg/temperature.hpp>
+#include <sensor_msgs/point_cloud2_iterator.hpp>
 #include <std_msgs/msg/bool.hpp>
 #include <std_msgs/msg/string.hpp>
+#include <tf2/LinearMath/Quaternion.hpp>
+#include <tf2/LinearMath/Transform.hpp>
+#include <tf2/exceptions.hpp>
+#include <tf2_ros/buffer.hpp>
+#include <tf2_ros/transform_listener.hpp>
 
 #include "amphix_forge_bridge/discovery.hpp"
 #include "amphix_forge_bridge/mqtt_link.hpp"
@@ -59,6 +74,13 @@ constexpr auto kBatteryStale = 10s;
 constexpr auto kCpuTemperaturePeriod = 2s;
 constexpr auto kTemperatureStale = 6s;
 constexpr auto kHousekeepingPeriod = 1s;
+
+/// Period of at most `rate_hz` (clamped to 0.5 .. 30 Hz).
+SteadyClock::duration periodOf(double rate_hz)
+{
+  return std::chrono::duration_cast<SteadyClock::duration>(
+    std::chrono::duration<double>(1.0 / std::clamp(rate_hz, 0.5, 30.0)));
+}
 
 std::string hostName()
 {
@@ -126,6 +148,23 @@ public:
     const auto command_topic =
       declare_parameter<std::string>("command_topic", "/amphix_forge/command");
     const auto estop_topic = declare_parameter<std::string>("estop_topic", "/amphix_forge/estop");
+
+    // 3D view: point cloud and recognised objects, both sent in base_frame.
+    base_frame_ = declare_parameter<std::string>("base_frame", "base_link");
+    const auto cloud_topic =
+      declare_parameter<std::string>("cloud_topic", "/camera/camera/depth/color/points");
+    cloud_filter_.range =
+      std::clamp(declare_parameter<double>("cloud_range", 5.0), 0.5, kMaxCloudRange);
+    cloud_filter_.voxel = declare_parameter<double>("cloud_voxel", 0.05);
+    cloud_filter_.max_points = static_cast<std::size_t>(
+      std::max<int64_t>(declare_parameter<int64_t>("cloud_max_points", 60000), 1));
+    cloud_period_ = periodOf(declare_parameter<double>("cloud_rate", 10.0));
+    const auto objects_topic = declare_parameter<std::string>(
+      "objects_topic", "/perception/object_recognition/detection/objects");
+    const auto tracked_objects_topic =
+      declare_parameter<std::string>("tracked_objects_topic", "");
+    objects_range_ = declare_parameter<double>("objects_range", 10.0);
+    objects_period_ = periodOf(declare_parameter<double>("objects_rate", 10.0));
 
     // MQTT
     const auto broker_url = declare_parameter<std::string>("broker_url", "mqtt://localhost:1883");
@@ -217,6 +256,30 @@ public:
     if (!mode_topic.empty()) {
       sub_mode_ = create_subscription<std_msgs::msg::String>(
         mode_topic, 10, [this](std_msgs::msg::String::ConstSharedPtr msg) { onMode(msg->data); });
+    }
+    if (!cloud_topic.empty() || !objects_topic.empty() || !tracked_objects_topic.empty()) {
+      tf_buffer_ = std::make_unique<tf2_ros::Buffer>(get_clock());
+      // On this node, with its own spin thread for /tf.
+      tf_listener_ = std::make_unique<tf2_ros::TransformListener>(*tf_buffer_, this);
+    }
+    if (!cloud_topic.empty()) {
+      sub_cloud_ = create_subscription<sensor_msgs::msg::PointCloud2>(
+        cloud_topic, rclcpp::SensorDataQoS(),
+        [this](sensor_msgs::msg::PointCloud2::ConstSharedPtr msg) { onCloud(*msg); });
+    }
+    if (!objects_topic.empty()) {
+      sub_objects_ = create_subscription<autoware_perception_msgs::msg::DetectedObjects>(
+        objects_topic, rclcpp::SensorDataQoS(),
+        [this](autoware_perception_msgs::msg::DetectedObjects::ConstSharedPtr msg) {
+          onObjects(msg->header, msg->objects);
+        });
+    }
+    if (!tracked_objects_topic.empty()) {
+      sub_tracked_ = create_subscription<autoware_perception_msgs::msg::TrackedObjects>(
+        tracked_objects_topic, rclcpp::SensorDataQoS(),
+        [this](autoware_perception_msgs::msg::TrackedObjects::ConstSharedPtr msg) {
+          onObjects(msg->header, msg->objects);
+        });
     }
 
     auto log = [logger = get_logger()](LogLevel level, const std::string & text) {
@@ -404,6 +467,146 @@ private:
     link_->publish(topics_.state, payload, 1, true);
   }
 
+  // ------------------------------------------------------------ 3D view (executor)
+
+  /// True when the app is watching and `last` is about `period` ago or more (then `last` = now).
+  /// 20% slack: a source publishing at exactly the cap rate jitters around `period`, and a strict
+  /// check would drop every other message.
+  bool streamDue(SteadyClock::time_point & last, SteadyClock::duration period)
+  {
+    if (!link_->connected()) {
+      return false;
+    }
+    const auto now = SteadyClock::now();
+    std::lock_guard lock(mutex_);
+    if ((on_demand_ && now >= watched_until_) || now - last < period - period / 5) {
+      return false;
+    }
+    last = now;
+    return true;
+  }
+
+  /// `frame` -> base_frame at the latest time; nullopt (with a throttled warning) when unknown.
+  std::optional<tf2::Transform> toBase(const std::string & frame)
+  {
+    if (frame.empty() || frame == base_frame_) {
+      return tf2::Transform::getIdentity();
+    }
+    try {
+      const auto t =
+        tf_buffer_->lookupTransform(base_frame_, frame, tf2::TimePointZero).transform;
+      return tf2::Transform(
+        tf2::Quaternion(t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w),
+        tf2::Vector3(t.translation.x, t.translation.y, t.translation.z));
+    } catch (const tf2::TransformException & err) {
+      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 10000, "no transform %s -> %s: %s",
+                           frame.c_str(), base_frame_.c_str(), err.what());
+      return std::nullopt;
+    }
+  }
+
+  void onCloud(const sensor_msgs::msg::PointCloud2 & msg)
+  {
+    if (!streamDue(cloud_sent_at_, cloud_period_)) {
+      return;
+    }
+    const auto transform = toBase(msg.header.frame_id);
+    if (!transform) {
+      return;
+    }
+    std::vector<Point3> points;
+    try {
+      points.reserve(static_cast<std::size_t>(msg.width) * msg.height);
+      sensor_msgs::PointCloud2ConstIterator<float> x(msg, "x"), y(msg, "y"), z(msg, "z");
+      for (; x != x.end(); ++x, ++y, ++z) {
+        if (!std::isfinite(*x) || !std::isfinite(*y) || !std::isfinite(*z)) {
+          continue;
+        }
+        const tf2::Vector3 p = *transform * tf2::Vector3(*x, *y, *z);
+        points.push_back(
+          {static_cast<float>(p.x()), static_cast<float>(p.y()), static_cast<float>(p.z())});
+      }
+    } catch (const std::exception & err) {
+      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 10000, "cloud without x/y/z: %s",
+                           err.what());
+      return;
+    }
+    const auto xyz = filterCloud(points, cloud_filter_);
+    link_->publish(
+      topics_.cloud, encodeCloud(nowMs(), kCloudScale, cloud_filter_.range, xyz), 0, false);
+  }
+
+  /// DetectedObject / TrackedObject -> ObjectInfo in base_frame.
+  template <class Object>
+  ObjectInfo toInfo(const Object & object, const tf2::Transform & transform) const
+  {
+    ObjectInfo info;
+    // The most likely class; no classification = unknown with the existence probability.
+    info.label = "unknown";
+    info.confidence = object.existence_probability;
+    float best = -1;
+    for (const auto & c : object.classification) {
+      if (c.probability > best) {
+        best = c.probability;
+        info.label = objectLabel(c.label);
+        info.confidence = c.probability;
+      }
+    }
+    const auto & pose = object.kinematics.pose_with_covariance.pose;
+    const tf2::Vector3 p =
+      transform * tf2::Vector3(pose.position.x, pose.position.y, pose.position.z);
+    const tf2::Quaternion q =
+      transform.getRotation() * tf2::Quaternion(pose.orientation.x, pose.orientation.y,
+                                                pose.orientation.z, pose.orientation.w);
+    info.x = p.x();
+    info.y = p.y();
+    info.z = p.z();
+    info.yaw = yawOf(q.x(), q.y(), q.z(), q.w());
+    info.shape = shapeName(object.shape.type);
+    info.length = object.shape.dimensions.x;
+    info.width = object.shape.dimensions.y;
+    info.height = object.shape.dimensions.z;
+    if (object.shape.type == autoware_perception_msgs::msg::Shape::CYLINDER) {
+      info.width = info.length;  // dimensions.x is the diameter
+    } else if (object.shape.type == autoware_perception_msgs::msg::Shape::POLYGON) {
+      std::vector<std::pair<double, double>> footprint;
+      for (const auto & point : object.shape.footprint.points) {
+        footprint.emplace_back(point.x, point.y);
+      }
+      std::tie(info.length, info.width) = footprintSize(footprint);
+    }
+    // Twist is in the object's own frame: its length does not depend on the frame.
+    const auto & v = object.kinematics.twist_with_covariance.twist.linear;
+    if constexpr (std::is_same_v<Object, autoware_perception_msgs::msg::TrackedObject>) {
+      info.id = uuidHex(object.object_id.uuid.data());
+      info.speed = std::hypot(v.x, v.y);
+    } else if (object.kinematics.has_twist) {
+      info.speed = std::hypot(v.x, v.y);
+    }
+    return info;
+  }
+
+  template <class Object>
+  void onObjects(const std_msgs::msg::Header & header, const std::vector<Object> & objects)
+  {
+    if (!streamDue(objects_sent_at_, objects_period_)) {
+      return;
+    }
+    const auto transform = toBase(header.frame_id);
+    if (!transform) {
+      return;
+    }
+    std::vector<ObjectInfo> infos;
+    for (const auto & object : objects) {
+      auto info = toInfo(object, *transform);
+      if (objects_range_ <= 0 || std::hypot(info.x, info.y) <= objects_range_) {
+        infos.push_back(std::move(info));
+      }
+    }
+    link_->publish(
+      topics_.objects, encode(objectsMessage(nowMs(), base_frame_, std::move(infos))), 0, false);
+  }
+
   // ------------------------------------------------------------ commands
 
   std::pair<bool, std::string> runCommand(const std::string & command)
@@ -537,6 +740,16 @@ private:
   StateSnapshot published_state_;
   SteadyClock::time_point published_state_at_{};
 
+  std::string base_frame_ = "base_link";
+  CloudFilter cloud_filter_;
+  SteadyClock::duration cloud_period_{};
+  SteadyClock::time_point cloud_sent_at_{};
+  double objects_range_ = 10.0;
+  SteadyClock::duration objects_period_{};
+  SteadyClock::time_point objects_sent_at_{};
+  std::unique_ptr<tf2_ros::Buffer> tf_buffer_;
+  std::unique_ptr<tf2_ros::TransformListener> tf_listener_;
+
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr pub_command_;
   rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr pub_estop_;
   rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr sub_joints_;
@@ -544,6 +757,9 @@ private:
   rclcpp::Subscription<sensor_msgs::msg::BatteryState>::SharedPtr sub_battery_;
   rclcpp::Subscription<sensor_msgs::msg::Temperature>::SharedPtr sub_temperature_;
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr sub_mode_;
+  rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr sub_cloud_;
+  rclcpp::Subscription<autoware_perception_msgs::msg::DetectedObjects>::SharedPtr sub_objects_;
+  rclcpp::Subscription<autoware_perception_msgs::msg::TrackedObjects>::SharedPtr sub_tracked_;
   rclcpp::TimerBase::SharedPtr timer_cpu_;
   rclcpp::TimerBase::SharedPtr timer_telemetry_;
   rclcpp::TimerBase::SharedPtr timer_housekeeping_;

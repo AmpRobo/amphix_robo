@@ -27,6 +27,8 @@ Under `<topic_prefix>/robots/<robot_id>/` (default prefix `amphix/v1`):
 | `status` | retained, QoS 1 | `{"online": true}`; the broker publishes `{"online": false}` (last will) if the bridge drops off, and the bridge does on clean shutdown |
 | `state` | retained, QoS 1 | Last known mode / battery / temperature: on change, at least every 30 s |
 | `telemetry` | QoS 0 | Joints, battery, temperature, mode at `telemetry_rate` (20 Hz), **only while an app is watching** |
+| `cloud` | QoS 0 | Binary point cloud around the robot (`AXPC` header + int16 mm x/y/z in `base_frame`), cropped to `cloud_range` and voxel-filtered, at most `cloud_rate`, only while watched |
+| `objects` | QoS 0 | Recognised objects in `base_frame`: `{"t", "frame", "objects": [{"id"?, "label", "confidence", "x", "y", "z", "yaw", "size": [l, w, h], "shape", "speed"?}]}`, nearest first, at most `objects_rate`, only while watched |
 | `watch` | QoS 0 | App heartbeat (every 2 s) that keeps telemetry flowing for 6 s |
 | `command` | QoS 1 | `{"id", "reply_to", "command": {"type"}}` from the app. Retained commands are ignored |
 | `result/<client>` | QoS 1 | `{"id", "ok", "message"?}` reply to that app |
@@ -89,6 +91,8 @@ broker's robots appear in the list. **Connect** starts a robot's telemetry strea
 | Battery | `battery_topic` (`sensor_msgs/BatteryState.percentage`) |
 | Temperature | `temperature_topic` (`sensor_msgs/Temperature`), else the hottest `/sys/class/thermal` zone ("CPU temp") |
 | Mode | `mode_topic` (`std_msgs/String`: `idle` / `running` / `homing` / `estop`) while it publishes at least every 3 s; otherwise tracked by the bridge from the commands it forwarded |
+| 3D point cloud | `cloud_topic` (`sensor_msgs/PointCloud2`, default the RealSense `/camera/camera/depth/color/points`), transformed to `base_frame` via tf |
+| Recognised objects | `objects_topic` (`autoware_perception_msgs/DetectedObjects`) or `tracked_objects_topic` (`TrackedObjects`, adds ids): most likely class and its probability, centre, yaw, size (polygons by their footprint's extent), speed when known |
 
 Values older than 2 s (joints), 6 s (temperature) or 10 s (battery) are sent as "no data".
 
@@ -111,12 +115,12 @@ See [`config/amphix_forge_bridge.yaml`](config/amphix_forge_bridge.yaml).
 
 ## Code and tests
 
-C++17. Besides `rclcpp`, `std_msgs` and `sensor_msgs` it uses libmosquitto (MQTT client, its
+C++17. Besides `rclcpp`, `std_msgs`, `sensor_msgs`, `tf2_ros` and `autoware_perception_msgs` it uses libmosquitto (MQTT client, its
 own network thread with automatic reconnects), JsonCpp and TinyXML2 (URDF).
 
 | Source | Contents |
 | --- | --- |
-| `include/amphix_forge_bridge/protocol.hpp` | Topic layout, messages, URDF parsing, unit conversion, mode rules |
+| `include/amphix_forge_bridge/protocol.hpp` | Topic layout, messages, URDF parsing, unit conversion, mode rules, point cloud filtering / encoding |
 | `include/amphix_forge_bridge/mqtt_link.hpp` | libmosquitto wrapper: last will, reconnects, thread-safe publish |
 | `include/amphix_forge_bridge/discovery.hpp` | UDP discovery responder |
 | `src/bridge_node.cpp` | The ROS 2 node |

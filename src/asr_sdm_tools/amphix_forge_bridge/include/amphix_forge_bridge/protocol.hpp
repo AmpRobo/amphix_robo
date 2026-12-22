@@ -13,6 +13,11 @@
 ///   telemetry   QoS 0             {"t", "joints": [deg|null], "battery", "temperature", "mode"}
 ///                                 at telemetry_rate, only while a `watch` arrived within
 ///                                 kWatchTimeout (unless telemetry_on_demand is false)
+///   cloud       QoS 0             binary point cloud around the robot (see encodeCloud), in
+///                                 base_frame, cropped to cloud_range and voxel-filtered; at most
+///                                 cloud_rate, only while watched like telemetry
+///   objects     QoS 0             recognised objects (see objectsMessage), in base_frame; at most
+///                                 objects_rate, only while watched
 ///   watch       QoS 0             {"client"}: viewer heartbeat (app side, every 2 s)
 ///   command     QoS 1             {"id", "reply_to", "command": {"type": "home|run|stop|estop"}};
 ///                                 retained commands are ignored
@@ -84,6 +89,8 @@ struct Topics
   std::string status;
   std::string state;
   std::string telemetry;
+  std::string cloud;
+  std::string objects;
   std::string watch;
   std::string command;
   /// `.../result/`; a reply topic is this plus one client id level.
@@ -221,6 +228,97 @@ CommandOutcome applyCommand(const std::string & mode, const std::string & comman
 /// Hottest thermal zone in degrees Celsius, or nullopt when unavailable.
 std::optional<double> readCpuTemperature(
   const std::string & pattern = "/sys/class/thermal/thermal_zone*/temp");
+
+// ------------------------------------------------------------------ point cloud
+
+/// `cloud` payload, all little-endian:
+///
+///   offset  size       field
+///        0  4          magic "AXPC"
+///        4  1          version (kCloudVersion)
+///        5  3          reserved, 0
+///        8  8          float64  t: capture time, ms since epoch
+///       16  4          float32  scale: metres per coordinate unit (kCloudScale)
+///       20  4          float32  range: points are within this many metres of the robot
+///       24  4          uint32   count: number of points
+///       28  6 * count  int16 x, y, z per point, in base_frame (REP 103: x forward, y left, z up)
+constexpr int kCloudVersion = 1;
+constexpr std::size_t kCloudHeaderBytes = 28;
+/// Millimetres: int16 then reaches +-32.7 m, hence kMaxCloudRange.
+constexpr double kCloudScale = 0.001;
+constexpr double kMaxCloudRange = 30.0;
+
+struct Point3
+{
+  float x = 0;
+  float y = 0;
+  float z = 0;
+};
+
+struct CloudFilter
+{
+  /// m: points farther from the origin (the robot) are dropped. At most kMaxCloudRange.
+  double range = 5.0;
+  /// m: one point per voxel cube (the first one seen); <= 0 keeps every point.
+  double voxel = 0.05;
+  /// Thinned evenly to at most this many points.
+  std::size_t max_points = 60000;
+};
+
+/// `points` (already in the robot's base frame) cropped, voxel-filtered and thinned, as
+/// x, y, z triples in kCloudScale units. Non-finite points are skipped.
+std::vector<std::int16_t> filterCloud(const std::vector<Point3> & points, const CloudFilter & filter);
+
+/// The binary `cloud` payload for `xyz` (x, y, z triples in `scale` metres).
+std::string encodeCloud(
+  std::int64_t t_ms, double scale, double range, const std::vector<std::int16_t> & xyz);
+
+// ------------------------------------------------------------------ objects
+
+/// One recognised object, in the robot's base frame.
+struct ObjectInfo
+{
+  /// Tracker id (hex), empty for untracked detections.
+  std::string id;
+  /// e.g. "pedestrian", "car", "unknown" (see objectLabel).
+  std::string label;
+  /// 0..1, the probability of `label`.
+  double confidence = 0;
+  /// m: centre of the object.
+  double x = 0;
+  double y = 0;
+  double z = 0;
+  /// rad about z.
+  double yaw = 0;
+  /// m: extent along the object's own x, y, z.
+  double length = 0;
+  double width = 0;
+  double height = 0;
+  /// "box", "cylinder" or "polygon" (drawn by its bounding box).
+  std::string shape = "box";
+  /// m/s, when the source reports a velocity.
+  std::optional<double> speed;
+};
+
+/// autoware_perception_msgs/ObjectClassification label as a name; "unknown" when out of range.
+std::string objectLabel(int label);
+
+/// Shape type (autoware_perception_msgs/Shape.type) as "box" / "cylinder" / "polygon".
+std::string shapeName(int type);
+
+/// Yaw (rad, about z) of a unit quaternion.
+double yawOf(double qx, double qy, double qz, double qw);
+
+/// 16-byte UUID as 32 lowercase hex digits.
+std::string uuidHex(const std::uint8_t * uuid);
+
+/// Extent (dx, dy) of a footprint polygon; (0, 0) when empty.
+std::pair<double, double> footprintSize(const std::vector<std::pair<double, double>> & points);
+
+/// The `objects` payload: {"t", "frame", "objects": [{"id"?, "label", "confidence", "x", "y",
+/// "z", "yaw", "size": [length, width, height], "shape", "speed"?}]}, sorted by distance.
+Json::Value objectsMessage(
+  std::int64_t t_ms, const std::string & frame, std::vector<ObjectInfo> objects);
 
 /// sensor_msgs/BatteryState.percentage (0..1, NaN = unknown) as 0..100.
 std::optional<double> batteryPercent(double percentage);

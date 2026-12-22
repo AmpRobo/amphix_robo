@@ -8,9 +8,12 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstring>
+#include <iterator>
 #include <fstream>
 #include <memory>
 #include <sstream>
+#include <unordered_set>
 
 namespace amphix::forge_bridge
 {
@@ -143,8 +146,8 @@ std::string sanitizeTopicLevel(std::string_view value)
 Topics robotTopics(const std::string & prefix, const std::string & robot_id)
 {
   const std::string base = prefix + "/robots/" + robot_id + "/";
-  return {base + "info",    base + "status",  base + "state",  base + "telemetry",
-          base + "watch",   base + "command", base + "result/"};
+  return {base + "info",  base + "status", base + "state",   base + "telemetry", base + "cloud",
+          base + "objects", base + "watch", base + "command", base + "result/"};
 }
 
 // ------------------------------------------------------------------ broker
@@ -473,6 +476,195 @@ std::optional<double> batteryPercent(double percentage)
     return std::nullopt;
   }
   return std::clamp(percentage * 100.0, 0.0, 100.0);
+}
+
+// ------------------------------------------------------------------ point cloud
+
+namespace
+{
+
+void putU32(std::string & out, std::size_t at, std::uint32_t v)
+{
+  for (int i = 0; i < 4; ++i) {
+    out[at + i] = static_cast<char>((v >> (8 * i)) & 0xff);
+  }
+}
+
+void putU64(std::string & out, std::size_t at, std::uint64_t v)
+{
+  for (int i = 0; i < 8; ++i) {
+    out[at + i] = static_cast<char>((v >> (8 * i)) & 0xff);
+  }
+}
+
+void putF32(std::string & out, std::size_t at, float v)
+{
+  std::uint32_t bits = 0;
+  std::memcpy(&bits, &v, sizeof bits);
+  putU32(out, at, bits);
+}
+
+void putF64(std::string & out, std::size_t at, double v)
+{
+  std::uint64_t bits = 0;
+  std::memcpy(&bits, &v, sizeof bits);
+  putU64(out, at, bits);
+}
+
+/// Voxel cell of a coordinate, packed three to an int64 (21 bits each).
+std::int64_t voxelKey(double x, double y, double z, double voxel)
+{
+  constexpr std::int64_t kMask = (1 << 21) - 1;
+  const auto cell = [&](double v) {
+    return static_cast<std::int64_t>(std::floor(v / voxel)) & kMask;
+  };
+  return (cell(x) << 42) | (cell(y) << 21) | cell(z);
+}
+
+}  // namespace
+
+std::vector<std::int16_t> filterCloud(const std::vector<Point3> & points, const CloudFilter & filter)
+{
+  const double range = std::clamp(filter.range, 0.0, kMaxCloudRange);
+  const double r2 = range * range;
+  const bool voxelize = filter.voxel > 0;
+  std::unordered_set<std::int64_t> seen;
+  std::vector<Point3> kept;
+  kept.reserve(std::min<std::size_t>(points.size(), 1 << 16));
+  for (const auto & p : points) {
+    if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) {
+      continue;
+    }
+    const double d2 = double(p.x) * p.x + double(p.y) * p.y + double(p.z) * p.z;
+    if (d2 > r2) {
+      continue;
+    }
+    if (voxelize && !seen.insert(voxelKey(p.x, p.y, p.z, filter.voxel)).second) {
+      continue;
+    }
+    kept.push_back(p);
+  }
+  const std::size_t max_points = std::max<std::size_t>(filter.max_points, 1);
+  const std::size_t step = (kept.size() + max_points - 1) / max_points;
+  std::vector<std::int16_t> xyz;
+  xyz.reserve((kept.size() / std::max<std::size_t>(step, 1) + 1) * 3);
+  const auto quantize = [](float v) {
+    return static_cast<std::int16_t>(std::clamp(std::lround(v / kCloudScale), -32767L, 32767L));
+  };
+  for (std::size_t i = 0; i < kept.size(); i += std::max<std::size_t>(step, 1)) {
+    xyz.push_back(quantize(kept[i].x));
+    xyz.push_back(quantize(kept[i].y));
+    xyz.push_back(quantize(kept[i].z));
+  }
+  return xyz;
+}
+
+std::string encodeCloud(
+  std::int64_t t_ms, double scale, double range, const std::vector<std::int16_t> & xyz)
+{
+  const std::size_t count = xyz.size() / 3;
+  std::string out(kCloudHeaderBytes + count * 6, '\0');
+  out.replace(0, 4, "AXPC");
+  out[4] = static_cast<char>(kCloudVersion);
+  putF64(out, 8, static_cast<double>(t_ms));
+  putF32(out, 16, static_cast<float>(scale));
+  putF32(out, 20, static_cast<float>(range));
+  putU32(out, 24, static_cast<std::uint32_t>(count));
+  for (std::size_t i = 0; i < count * 3; ++i) {
+    const auto v = static_cast<std::uint16_t>(xyz[i]);
+    out[kCloudHeaderBytes + 2 * i] = static_cast<char>(v & 0xff);
+    out[kCloudHeaderBytes + 2 * i + 1] = static_cast<char>(v >> 8);
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ objects
+
+std::string objectLabel(int label)
+{
+  static const char * const kNames[] = {
+    "unknown", "car",    "truck",  "bus",    "trailer",       "motorcycle",
+    "bicycle", "pedestrian", "animal", "hazard", "over_drivable", "under_drivable"};
+  return label >= 0 && label < static_cast<int>(std::size(kNames)) ? kNames[label] : "unknown";
+}
+
+std::string shapeName(int type)
+{
+  switch (type) {
+    case 1:
+      return "cylinder";
+    case 2:
+      return "polygon";
+    default:
+      return "box";
+  }
+}
+
+double yawOf(double qx, double qy, double qz, double qw)
+{
+  return std::atan2(2.0 * (qw * qz + qx * qy), 1.0 - 2.0 * (qy * qy + qz * qz));
+}
+
+std::string uuidHex(const std::uint8_t * uuid)
+{
+  static const char kHex[] = "0123456789abcdef";
+  std::string out(32, '0');
+  for (int i = 0; i < 16; ++i) {
+    out[2 * i] = kHex[uuid[i] >> 4];
+    out[2 * i + 1] = kHex[uuid[i] & 0xf];
+  }
+  return out;
+}
+
+std::pair<double, double> footprintSize(const std::vector<std::pair<double, double>> & points)
+{
+  if (points.empty()) {
+    return {0.0, 0.0};
+  }
+  double x0 = points[0].first, x1 = x0, y0 = points[0].second, y1 = y0;
+  for (const auto & [x, y] : points) {
+    x0 = std::min(x0, x);
+    x1 = std::max(x1, x);
+    y0 = std::min(y0, y);
+    y1 = std::max(y1, y);
+  }
+  return {x1 - x0, y1 - y0};
+}
+
+Json::Value objectsMessage(
+  std::int64_t t_ms, const std::string & frame, std::vector<ObjectInfo> objects)
+{
+  std::sort(objects.begin(), objects.end(), [](const ObjectInfo & a, const ObjectInfo & b) {
+    return std::hypot(a.x, a.y, a.z) < std::hypot(b.x, b.y, b.z);
+  });
+  Json::Value list(Json::arrayValue);
+  for (const auto & o : objects) {
+    Json::Value m(Json::objectValue);
+    if (!o.id.empty()) {
+      m["id"] = o.id;
+    }
+    m["label"] = o.label.empty() ? "unknown" : o.label;
+    m["confidence"] = round3(std::clamp(o.confidence, 0.0, 1.0));
+    m["x"] = round3(o.x);
+    m["y"] = round3(o.y);
+    m["z"] = round3(o.z);
+    m["yaw"] = round3(o.yaw);
+    Json::Value size(Json::arrayValue);
+    size.append(round3(o.length));
+    size.append(round3(o.width));
+    size.append(round3(o.height));
+    m["size"] = size;
+    m["shape"] = o.shape;
+    if (o.speed) {
+      m["speed"] = round3(*o.speed);
+    }
+    list.append(m);
+  }
+  Json::Value message(Json::objectValue);
+  message["t"] = static_cast<Json::Int64>(t_ms);
+  message["frame"] = frame;
+  message["objects"] = list;
+  return message;
 }
 
 Json::Value nullable(std::optional<double> value)

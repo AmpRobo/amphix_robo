@@ -36,6 +36,20 @@ amphix_forge_bridge:
     # Only show these joints, in this order (default: every joint in joint_state_topic).
     # joint_names: ["joint_joint_unit_a__joint_unit_cross__0", "joint_joint_unit_cross__joint_unit_b__0"]
 
+    # 3D view in the app (sent only while an app is watching, like telemetry).
+    # Point cloud and objects are sent in base_frame (looked up on /tf).
+    base_frame: "base_link"
+    cloud_topic: "/camera/camera/depth/color/points"   # sensor_msgs/PointCloud2; "" = none
+    cloud_range: 5.0                       # m around the robot (at most 30)
+    cloud_voxel: 0.05                      # m; one point per voxel cube, 0 = no filter
+    cloud_max_points: 60000                # thinned evenly above this
+    cloud_rate: 10.0                       # Hz, at most
+    # Recognised objects (autoware_perception_msgs). Set one of the two; "" = none.
+    objects_topic: "/perception/object_recognition/detection/objects"   # DetectedObjects
+    tracked_objects_topic: ""              # TrackedObjects: the same, with stable ids
+    objects_range: 10.0                    # m around the robot; 0 = all
+    objects_rate: 10.0                     # Hz, at most
+
     # Outputs
     command_topic: "/amphix_forge/command"  # std_msgs/String home|run|stop|estop
     estop_topic: "/amphix_forge/estop"      # std_msgs/Bool, transient local

@@ -5,8 +5,9 @@
   <version>0.1.0</version>
   <description>
     Bridge between the robot's ROS 2 graph and the AmphiX Forge desktop / web app:
-    UDP discovery, joint / battery / temperature telemetry and Home / Run / Stop / E-STOP commands
-    through an MQTT broker (on the robot, a server or the cloud).
+    UDP discovery, joint / battery / temperature telemetry, the point cloud and recognised objects
+    around the robot, and Home / Run / Stop / E-STOP commands through an MQTT broker (on the
+    robot, a server or the cloud).
   </description>
   <maintainer email="micheal.wang@hotmail.com">Xiaoyu0601-Wang</maintainer>
   <license>Apache-2.0</license>
@@ -17,6 +18,10 @@
   <depend>rclcpp</depend>
   <depend>std_msgs</depend>
   <depend>sensor_msgs</depend>
+  <depend>tf2</depend>
+  <depend>tf2_ros</depend>
+  <!-- DetectedObjects / TrackedObjects for the app's 3D view -->
+  <depend>autoware_perception_msgs</depend>
   <depend>tinyxml2_vendor</depend>
   <depend>libjsoncpp-dev</depend>
   <!-- libmosquitto (MQTT client library) -->

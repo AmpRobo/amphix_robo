@@ -14,6 +14,9 @@ find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(sensor_msgs REQUIRED)
+find_package(tf2 REQUIRED)
+find_package(tf2_ros REQUIRED)
+find_package(autoware_perception_msgs REQUIRED)
 find_package(tinyxml2_vendor REQUIRED)
 find_package(TinyXML2 REQUIRED)
 find_package(PkgConfig REQUIRED)
@@ -44,6 +47,9 @@ target_link_libraries(amphix_forge_bridge PRIVATE
   rclcpp::rclcpp
   ${std_msgs_TARGETS}
   ${sensor_msgs_TARGETS}
+  ${autoware_perception_msgs_TARGETS}
+  tf2::tf2
+  tf2_ros::tf2_ros
 )
 
 install(
