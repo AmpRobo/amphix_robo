@@ -18,10 +18,13 @@ solved on the CPU with [`hyp_despot`](../../common/hyp_despot).
 Each control period (default 3 Hz, as in Context-POMDP) the node:
 
 1. updates the intention belief of every agent from how it moved since the last cycle,
-2. samples scenarios from that belief and searches for `planning_time` (default 0.25 s),
+2. moves the robot and agents ahead to when the command will take effect (see
+   [Command latency](#command-latency)), samples scenarios from the belief and searches for
+   `planning_time` (default 0.25 s),
 3. publishes the best action, the speed to reach by the end of the period
-   `target_speed = clamp(current_speed + a * period, 0, max_speed)`
-   (Context-POMDP `WorldSimulator::UpdateCmds`), and the heading rate of the steering with the
+   `target_speed = clamp(start_speed + a * period, 0, max_speed)`
+   (Context-POMDP `WorldSimulator::UpdateCmds`; `start_speed` is the speed at the start of that
+   period, and a target the model counts as stopped, up to `stop_speed`, is sent as 0), and the heading rate of the steering with the
    offsets and heading it leads to by the end of the period.
 
 ## Model
@@ -80,7 +83,25 @@ Agent intentions are indexed in the order the predictor publishes the paths. Whe
 paths of an object changes, its belief starts again from the prior: confidence-weighted paths,
 `constant_velocity_prior`, `stop_prior`.
 
-Checks outside the POMDP (Context-POMDP `WorldSimulator::ExecuteAction`):
+### Command latency
+
+A command takes effect about one search after the observation it is based on, and the robot covers
+0.1 m in that time at 0.4 m/s. The search therefore starts from the state `command_latency` later
+(default: `solver.planning_time`):
+
+- the robot goes on carrying out the previous command: it ramps to that target speed, holds it, and
+  keeps turning if the command steers;
+- each agent moves on under the intention the particle has drawn for it.
+
+In simulation, without this the robot stopped up to 0.04 m inside the collision zone of a standing
+agent, mostly by `MODE_EMERGENCY_STOP`; with it, 0.02 to 0.03 m outside. Set `command_latency` higher when
+the objects arrive late, by their age. 0 turns it off.
+
+When the robot will be in a collision zone by then, still moving, there is nothing left to search:
+every action crashes in its first step at the same cost. The planner brakes, with `MODE_POMDP` and
+a NaN `value`.
+
+Checks outside the POMDP, on the observed state (Context-POMDP `WorldSimulator::ExecuteAction`):
 
 - agent already inside the collision zone: `MODE_EMERGENCY_STOP`, target speed 0
 - within `goal_tolerance` of the path end: `MODE_GOAL_REACHED`, decelerate
@@ -94,7 +115,7 @@ Checks outside the POMDP (Context-POMDP `WorldSimulator::ExecuteAction`):
 | `~/input/path` | `nav_msgs/msg/Path` | Reference path. Its frame is the planning frame. Set `path_transient_local: true` for a latched publisher |
 | `~/input/odometry` | `nav_msgs/msg/Odometry` | Robot position; speed = norm of the twist; heading = body +x of the orientation |
 | `~/input/objects` | `autoware_perception_msgs/msg/PredictedObjects` | Agents: pose, twist (object frame), shape, `predicted_paths` with confidences. Optional: without it the road is treated as free |
-| `~/output/velocity_command` | `amphix_behavior_planner/msg/VelocityCommand` | `target_speed`, `acceleration`, `action`, `steering`, `yaw_rate` / `pitch_rate`, measured and target offsets, `mode`, progress on the path, search statistics |
+| `~/output/velocity_command` | `asr_sdm_planning_msgs/msg/VelocityCommand` | `target_speed`, `acceleration`, `action`, `steering`, `yaw_rate` / `pitch_rate`, measured and target offsets, `mode`, progress on the path, search statistics |
 | `~/debug/markers` | `visualization_msgs/msg/MarkerArray` | Robot body at its offset (green accelerate, yellow keep, red decelerate), steering arrow (cyan when turning), agents, intention paths with opacity = probability |
 
 Odometry and objects in another frame are transformed into the path frame with tf2.
@@ -102,8 +123,31 @@ Odometry and objects in another frame are transformed into the path frame with t
 `launch/amphix_behavior_planner.launch.py` remaps them to `/planning/reference_path`,
 `/visual_slam/odom`, `/perception/object_recognition/objects` and
 `/planning/velocity_command` (launch arguments `path_topic`, `odom_topic`, `objects_topic`,
-`command_topic`). Nothing in the stack publishes a reference `nav_msgs/Path` or
-`PredictedObjects` yet, and nothing consumes `VelocityCommand`: wire them when integrating.
+`command_topic`, plus `steering` and `path_transient_local`).
+
+## Integration
+
+`asr_sdm_planning_manager` publishes the reference path and `traj_server` applies the speed, by
+time scaling of the trajectory (see its README):
+
+```bash
+ros2 launch asr_sdm_planning_manager asr_sdm_planning_manager.launch.py use_behavior_planner:=true
+ros2 launch planning_simulator planning_simulator.launch.py planning:=enable behavior:=enable
+```
+
+Both start this node with `steering:=false`, since nothing executes the steering yet.
+
+Nothing in the stack publishes `PredictedObjects` yet. Without them the road counts as free, so
+the robot does not react to agents. `fake_objects_publisher.py` stands in for perception, here
+with an object (x, y, z, velocity, radius) that crosses when the robot comes within 3 m:
+
+```bash
+ros2 run amphix_behavior_planner fake_objects_publisher.py --ros-args \
+  -p "objects:=[-2.0, -1.6, 1.0,  0.0, 0.35, 0.0,  0.3]" -p trigger_distance:=3.0 \
+  -r objects:=/perception/object_recognition/objects -r odom:=/control/asr_sdm/odom
+```
+
+`hold_time` makes it stand there first; `travel_distance` is how far it goes before it disappears.
 
 ## Parameters
 
@@ -133,13 +177,14 @@ colcon test --packages-select amphix_behavior_planner && colcon test-result --ve
 ```
 
 - `test_reference_path`: arc-length path, projection, extension past the ends, path frame
-- `test_velocity_pomdp`: robot and agent transitions, action encoding, steering kinematics and
-  limits, collisions at an offset, rewards, rollout policy (speed and steering), bounds
+- `test_velocity_pomdp`: robot and agent transitions, moving ahead by the latency, action encoding,
+  steering kinematics and limits, collisions at an offset, rewards, rollout policy (speed and
+  steering), bounds
 - `test_intention_belief`: priors, Bayes update toward the followed path, reset, timeout, sampling
 - `test_behavior_planner`: full search cycles: accelerate on a free road, brake for an obstacle,
   yield to a crossing agent but not to one walking away, emergency stop, goal; measured pose in
   the path frame; closed loop around an agent standing on the path (waits without steering, goes
-  around and back with it)
+  around and back with it); closed loop with commands that act 0.25 s late
 
 ## Layout
 
@@ -151,17 +196,16 @@ include/amphix_behavior_planner/
   intention_belief.hpp   per-agent intention belief and particle sampling
   behavior_planner.hpp   one planning cycle (ROS-free)
 src/behavior_planner_node.cpp   ROS 2 node
-msg/VelocityCommand.msg
+scripts/fake_objects_publisher.py   PredictedObjects without perception
 ```
 
 ## Not done yet
 
-- Nothing applies the command: `traj_server` still times the B-spline itself. Feeding
-  `target_speed` back (time scaling of the trajectory, or a speed limit for the controller) is
-  the integration step. The steering needs a consumer too (for instance the trajectory planner
-  shifting its local path by `target_*_offset`), or `steering.enabled: false`: a planner that
-  steers expects the robot to move aside, and if it does not, it brakes later than the
+- Nothing executes the steering. Run with `steering.enabled: false` until something does: a planner
+  that steers expects the robot to move aside, and if it does not, it brakes later than the
   speed-only planner would.
+- An agent may walk into the collision margin of a robot that has stopped for it: only a moving
+  robot is charged for a collision, so where it stops leaves no extra room.
 - The corridor does not know the map. Static obstacles inside it are the trajectory planner's to
   check before it follows a swerve.
 - No GPU (`Dvc_*`) model, so `Globals::config.useGPU` stays off.

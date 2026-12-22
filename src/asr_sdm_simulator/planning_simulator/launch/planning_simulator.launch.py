@@ -36,6 +36,7 @@ def generate_launch_description():
     control = LaunchConfiguration("control")
     teleop = LaunchConfiguration("teleop")
     planning = LaunchConfiguration("planning")
+    behavior = LaunchConfiguration("behavior")
     log_collector = LaunchConfiguration("log_collector")
     map_type = LaunchConfiguration("map_type")
 
@@ -66,6 +67,11 @@ def generate_launch_description():
         default_value="disable",
         choices=["enable", "disable"],
         description="Start asr_sdm_planning_manager planning chain")
+    behavior_arg = DeclareLaunchArgument(
+        "behavior",
+        default_value="disable",
+        choices=["enable", "disable"],
+        description="With planning: let amphix_behavior_planner set the speed")
     log_collector_arg = DeclareLaunchArgument(
         "log_collector",
         default_value="enable",
@@ -178,7 +184,11 @@ def generate_launch_description():
             os.path.join(
                 get_package_share_directory("asr_sdm_planning_manager"),
                 "launch", "asr_sdm_planning_manager.launch.py")),
-        launch_arguments={"odom_topic": sim_odom}.items(),
+        launch_arguments={
+            "odom_topic": sim_odom,
+            "use_behavior_planner": PythonExpression(
+                ["'true' if '", behavior, "' == 'enable' else 'false'"]),
+        }.items(),
         condition=_enabled(planning),
     )
     log_collector_launch = IncludeLaunchDescription(
@@ -202,6 +212,7 @@ def generate_launch_description():
         control_arg,
         teleop_arg,
         planning_arg,
+        behavior_arg,
         log_collector_arg,
         map_type_arg,
         random_map_sensing,

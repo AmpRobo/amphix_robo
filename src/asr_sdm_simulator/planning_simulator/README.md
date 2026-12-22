@@ -43,6 +43,7 @@ ros2 launch planning_simulator planning_simulator.launch.py --show-args
 | `control` | `enable` / `disable` | `enable` | Starts `asr_sdm_control_manager` (kinematic controller) |
 | `teleop` | `enable` / `disable` | `disable` | Starts `asr_sdm_teleop` (joy driver + teleop node) |
 | `planning` | `enable` / `disable` | `disable` | Starts `asr_sdm_planning_manager` (topological replanning) |
+| `behavior` | `enable` / `disable` | `disable` | With `planning`: `amphix_behavior_planner` sets the speed along the trajectory |
 | `log_collector` | `enable` / `disable` | `enable` | Starts `asr_sdm_log_collector` (merged rotating logs under `~/log/vehicle`) |
 
 Common combinations:
@@ -178,6 +179,7 @@ ros2 launch planning_simulator planning_simulator.launch.py --show-args
 | `control` | `enable` / `disable` | `enable` | 启动 `asr_sdm_control_manager`（运动学控制器） |
 | `teleop` | `enable` / `disable` | `disable` | 启动 `asr_sdm_teleop`（手柄驱动 + teleop 节点） |
 | `planning` | `enable` / `disable` | `disable` | 启动 `asr_sdm_planning_manager`（拓扑重规划） |
+| `behavior` | `enable` / `disable` | `disable` | 与 `planning` 一起使用：由 `amphix_behavior_planner` 决定沿轨迹的速度 |
 | `log_collector` | `enable` / `disable` | `enable` | 启动 `asr_sdm_log_collector`（合并滚动日志，目录 `~/log/vehicle`） |
 
 常用组合：

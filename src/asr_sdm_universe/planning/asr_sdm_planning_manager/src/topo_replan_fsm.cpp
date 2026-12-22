@@ -379,6 +379,10 @@ void TopoReplanFSM::execFSMCallback()
     }
 
     case GEN_NEW_TRAJ: {
+      if (!planning_manager_->trajClockReady()) {
+        if (fsm_num == 0) SPDLOG_WARN("waiting for the trajectory clock of traj_server");
+        return;
+      }
       start_pt_ = odom_pos_;
       start_vel_ = odom_vel_;
       start_acc_.setZero();
@@ -399,7 +403,7 @@ void TopoReplanFSM::execFSMCallback()
     case EXEC_TRAJ: {
       /* determine if need to replan */
       GlobalTrajData * global_data = &planning_manager_->global_data_;
-      rclcpp::Time time_now = node_->now();
+      rclcpp::Time time_now = planning_manager_->trajNow();
       double t_cur = (time_now - global_data->global_start_time_).seconds();
 
       if (t_cur > global_data->global_duration_ - 1e-2) {
@@ -428,7 +432,7 @@ void TopoReplanFSM::execFSMCallback()
 
     case REPLAN_TRAJ: {
       LocalTrajData * info = &planning_manager_->local_data_;
-      rclcpp::Time time_now = node_->now();
+      rclcpp::Time time_now = planning_manager_->trajNow();
       double t_cur = (time_now - info->start_time_).seconds();
 
       start_pt_ = info->position_traj_.evaluateDeBoorT(t_cur);
@@ -448,7 +452,7 @@ void TopoReplanFSM::execFSMCallback()
     }
     case REPLAN_NEW: {
       LocalTrajData * info = &planning_manager_->local_data_;
-      rclcpp::Time time_now = node_->now();
+      rclcpp::Time time_now = planning_manager_->trajNow();
       double t_cur = (time_now - info->start_time_).seconds();
 
       start_pt_ = info->position_traj_.evaluateDeBoorT(t_cur);
@@ -604,6 +608,7 @@ bool TopoReplanFSM::callTopologicalTraj(int step)
   bspline.order = 3;
   bspline.start_time = locdat->start_time_;
   bspline.traj_id = locdat->traj_id_;
+  bspline.reference_stamp = planning_manager_->referenceStamp();
 
   Eigen::MatrixXd pos_pts = locdat->position_traj_.getControlPoint();
 

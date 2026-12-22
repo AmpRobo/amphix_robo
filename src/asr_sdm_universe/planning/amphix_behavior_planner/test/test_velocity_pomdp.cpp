@@ -91,6 +91,66 @@ TEST_F(VelocityPomdpTest, RobotSpeedFollowsActionAndLimits)
   EXPECT_NEAR(s.progress - before, 0.1 * 0.1 / (2.0 * params.robot.deceleration), 1e-12);
 }
 
+TEST_F(VelocityPomdpTest, ContinuesACommandAlreadyGiven)
+{
+  const double a = params.robot.acceleration;
+  const double b = params.robot.deceleration;
+
+  // Reaches the target speed part of the way and holds it.
+  VelocityState s = start(straightContext(1.0, 0.4));
+  model.continueCommand(s, 0.3, VelocityPomdp::kCenter, 0.5);
+  const double ramp = 0.1 / b;
+  EXPECT_NEAR(s.speed, 0.3, 1e-12);
+  EXPECT_NEAR(s.progress, 1.0 + 0.35 * ramp + 0.3 * (0.5 - ramp), 1e-12);
+
+  // Still on the ramp when the time is up.
+  s = start(straightContext(1.0, 0.1));
+  model.continueCommand(s, 0.4, VelocityPomdp::kCenter, 0.2);
+  EXPECT_NEAR(s.speed, 0.1 + 0.2 * a, 1e-12);
+  EXPECT_NEAR(s.progress, 1.0 + 0.1 * 0.2 + 0.5 * a * 0.04, 1e-12);
+
+  // Brakes to a stop, never backwards.
+  s = start(straightContext(1.0, 0.2));
+  model.continueCommand(s, 0.0, VelocityPomdp::kCenter, 5.0);
+  EXPECT_DOUBLE_EQ(s.speed, 0.0);
+  EXPECT_NEAR(s.progress, 1.0 + 0.2 * 0.2 / (2.0 * b), 1e-12);
+
+  const double progress = s.progress;
+  model.continueCommand(s, 0.4, VelocityPomdp::kCenter, 0.0);
+  EXPECT_DOUBLE_EQ(s.progress, progress);
+  EXPECT_DOUBLE_EQ(s.speed, 0.0);
+
+  // For one step, the same as the action that gave the command.
+  VelocityState stepped = start(straightContext(1.0, 0.3));
+  VelocityState continued = stepped;
+  const int action = VelocityPomdp::encodeAction(VelocityPomdp::kDecelerate, VelocityPomdp::kLeft);
+  model.stepRobot(stepped, action);
+  model.continueCommand(continued, stepped.speed, VelocityPomdp::kLeft, params.step_duration);
+  EXPECT_NEAR(continued.progress, stepped.progress, 1e-9);
+  EXPECT_NEAR(continued.speed, stepped.speed, 1e-9);
+  EXPECT_NEAR(continued.lateral_offset, stepped.lateral_offset, 1e-9);
+  EXPECT_NEAR(continued.yaw_offset, stepped.yaw_offset, 1e-9);
+}
+
+TEST_F(VelocityPomdpTest, AgentLeadTimeMovesAgentsUnderTheirIntention)
+{
+  auto ctx = straightContext(1.0, 0.2);
+  // Walks along +x now; the predicted path turns off along +y.
+  ctx->agents.push_back(
+    agent(Vec3(5, 0, 0), Vec3(0.4, 0, 0), {ReferencePath({Vec3(5, 0, 0), Vec3(5, 9, 0)})}));
+  ctx->agent_lead_time = 0.5;
+
+  VelocityState s = start(ctx, {0});  // the path
+  EXPECT_NEAR((s.agents[0].position - Vec3(5, 0.2, 0)).norm(), 0.0, 1e-9);
+  EXPECT_NEAR(s.agents[0].progress, 0.2, 1e-9);
+  s = start(ctx, {1});  // constant velocity
+  EXPECT_NEAR((s.agents[0].position - Vec3(5.2, 0, 0)).norm(), 0.0, 1e-9);
+  s = start(ctx, {2});  // stop
+  EXPECT_NEAR((s.agents[0].position - Vec3(5, 0, 0)).norm(), 0.0, 1e-9);
+  // The robot state of the context is already the later one.
+  EXPECT_DOUBLE_EQ(s.progress, 1.0);
+}
+
 TEST_F(VelocityPomdpTest, ReferenceSpeedBrakesIntoPathEnd)
 {
   start(straightContext(0.0, 0.0));

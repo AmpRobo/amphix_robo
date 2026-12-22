@@ -66,7 +66,7 @@ public:
   enum Action : int { kKeep = 0, kAccelerate = 1, kDecelerate = 2 };
   static constexpr int kNumSpeedActions = 3;
   /// Steering part of an action: yaw rate left / 0 / right times pitch rate up / 0 / down.
-  /// Same values as the STEERING_* constants of amphix_behavior_planner/msg/VelocityCommand.
+  /// Same values as the STEERING_* constants of asr_sdm_planning_msgs/msg/VelocityCommand.
   enum Steering : int
   {
     kCenter = 0,
@@ -121,6 +121,10 @@ public:
   /// relative to the path), turning at most maxYawRate / maxPitchRate; the offsets stay inside
   /// the corridor, and a heading that points out of it is turned back to the path direction.
   void stepRobot(VelocityState & state, int action) const;
+  /// `duration` seconds of carrying out a command already given: ramp to `target_speed` with
+  /// the acceleration limits and hold it, turning as `steering` says.
+  void continueCommand(
+    VelocityState & state, double target_speed, int steering, double duration) const;
   /// Robot reference point and unit heading in the planning frame.
   Vec3 robotPosition(const VelocityState & state) const;
   Vec3 robotHeading(const VelocityState & state) const;
@@ -207,6 +211,11 @@ public:
   int ParallelismInStep() const override { return 1; }
 
 private:
+  /// Move `distance` along the heading within `dt`, turning as `steering` says.
+  void moveRobot(VelocityState & state, double distance, int steering, double dt) const;
+  /// Move an agent under its intention for `dt`, its heading off by `heading_error` [rad]
+  /// (constant velocity only).
+  void moveAgent(AgentState & agent, double speed, double heading_error, double dt) const;
   /// Robot body as a polyline rear -> reference point -> front. Along the heading, in the path
   /// frame, so a robot on the path with zero heading offset bends with the path.
   void robotBody(const VelocityState & state, Vec3 (&body)[3]) const;

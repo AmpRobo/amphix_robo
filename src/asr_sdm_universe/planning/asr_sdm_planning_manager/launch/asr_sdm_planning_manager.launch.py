@@ -12,9 +12,13 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
-from launch.substitutions import LaunchConfiguration
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.conditions import IfCondition
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
+from launch_ros.substitutions import FindPackageShare
 
 
 def generate_launch_description():
@@ -30,6 +34,15 @@ def generate_launch_description():
         description="Trajectory command topic consumed by asr_sdm_control_manager")
     odom_topic = LaunchConfiguration("odom_topic")
     cmd_topic = LaunchConfiguration("cmd_topic")
+    use_behavior_planner_arg = DeclareLaunchArgument(
+        "use_behavior_planner", default_value="false",
+        description="Start amphix_behavior_planner and let it set the speed along the trajectory")
+    objects_topic_arg = DeclareLaunchArgument(
+        "objects_topic", default_value="/perception/object_recognition/objects",
+        description="autoware_perception_msgs/PredictedObjects for the behavior planner")
+    use_behavior_planner = LaunchConfiguration("use_behavior_planner")
+    behavior_enable = {
+        "behavior.enable": ParameterValue(use_behavior_planner, value_type=bool)}
 
     planning_manager_node = Node(
         package="asr_sdm_planning_manager",
@@ -39,6 +52,7 @@ def generate_launch_description():
         parameters=[
             config,
             {"esdf_map.simulation_odom_topic": odom_topic},
+            behavior_enable,
         ],
         remappings=[
             ("odom", odom_topic),
@@ -54,16 +68,36 @@ def generate_launch_description():
         executable="traj_server",
         name="traj_server",
         output="screen",
-        parameters=[config],
+        parameters=[config, behavior_enable],
         remappings=[
             ("/position_cmd", cmd_topic),
             ("odom", odom_topic),
         ],
     )
 
+    # Resolved only when enabled, so the planner runs without the package.
+    behavior_planner = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(PathJoinSubstitution([
+            FindPackageShare("amphix_behavior_planner"),
+            "launch", "amphix_behavior_planner.launch.py"])),
+        launch_arguments={
+            "path_topic": "/planning/reference_path",
+            "path_transient_local": "true",
+            "command_topic": "/planning/velocity_command",
+            "odom_topic": odom_topic,
+            "objects_topic": LaunchConfiguration("objects_topic"),
+            # Nothing executes the steering yet.
+            "steering": "false",
+        }.items(),
+        condition=IfCondition(use_behavior_planner),
+    )
+
     return LaunchDescription([
         odom_topic_arg,
         cmd_topic_arg,
+        use_behavior_planner_arg,
+        objects_topic_arg,
         planning_manager_node,
         traj_server,
+        behavior_planner,
     ])

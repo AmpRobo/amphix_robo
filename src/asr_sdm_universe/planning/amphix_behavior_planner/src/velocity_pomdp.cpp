@@ -389,6 +389,9 @@ void VelocityPomdp::initState(VelocityState & state, const std::vector<int> & in
     const int intention = i < static_cast<int>(intentions.size()) ? intentions[i] : 0;
     agent.intention = intention >= 0 && intention < num_intentions ? intention : 0;
     agent.progress = num_intentions == 0 ? 0.0 : agent_ctx.intentions[agent.intention].start_progress;
+    if (ctx.agent_lead_time > 0.0) {
+      moveAgent(agent, agent.speed, 0.0, ctx.agent_lead_time);
+    }
   }
 }
 
@@ -439,6 +442,27 @@ void VelocityPomdp::stepRobot(VelocityState & state, int action) const
     distance = 0.5 * (v0 + v1) * dt;
   }
   state.speed = v1;
+  moveRobot(state, distance, steeringOf(action), dt);
+}
+
+void VelocityPomdp::continueCommand(
+  VelocityState & state, double target_speed, int steering, double duration) const
+{
+  if (duration <= 0.0) {
+    return;
+  }
+  const double v0 = state.speed;
+  const double v1 = std::clamp(target_speed, 0.0, params_.robot.max_speed);
+  const double rate = v1 < v0 ? params_.robot.deceleration : params_.robot.acceleration;
+  const double ramp = std::min(std::abs(v1 - v0) / rate, duration);
+  state.speed = v1 < v0 ? std::max(v0 - rate * ramp, v1) : std::min(v0 + rate * ramp, v1);
+  const double distance = 0.5 * (v0 + state.speed) * ramp + state.speed * (duration - ramp);
+  moveRobot(state, distance, steering, duration);
+}
+
+void VelocityPomdp::moveRobot(
+  VelocityState & state, double distance, int steering, double dt) const
+{
   if (!steeringEnabled()) {
     state.progress += distance;
     return;
@@ -446,7 +470,6 @@ void VelocityPomdp::stepRobot(VelocityState & state, int action) const
 
   // Nonholonomic: turn at most max_curvature per metre travelled, and move along the heading.
   const SteeringParams & sp = params_.steering;
-  const int steering = steeringOf(action);
   // A corridor of zero width on an axis means that axis does not steer.
   const int yaw_direction = sp.max_lateral_offset > 0.0 ? yawDirection(steering) : 0;
   const int pitch_direction = sp.max_vertical_offset > 0.0 ? pitchDirection(steering) : 0;
@@ -503,13 +526,19 @@ Vec3 VelocityPomdp::robotHeading(const VelocityState & state) const
 
 void VelocityPomdp::stepAgent(AgentState & agent, double speed_noise, double heading_noise) const
 {
-  const double dt = params_.step_duration;
+  moveAgent(
+    agent, std::max(agent.speed + params_.agent_speed_noise * speed_noise, 0.0),
+    params_.agent_heading_noise * heading_noise, params_.step_duration);
+}
+
+void VelocityPomdp::moveAgent(
+  AgentState & agent, double speed, double heading_error, double dt) const
+{
   const AgentContext & agent_ctx = context_->agents[agent.context_index];
   if (agent_ctx.intentions.empty()) {
     return;
   }
   const Intention & intention = agent_ctx.intentions[agent.intention];
-  const double speed = std::max(agent.speed + params_.agent_speed_noise * speed_noise, 0.0);
 
   switch (intention.type) {
     case IntentionType::kPath: {
@@ -526,9 +555,8 @@ void VelocityPomdp::stepAgent(AgentState & agent, double speed_noise, double hea
           break;
         }
         // Perturb the heading for this step only (Context-POMDP AgentStepCurVel).
-        const double angle = params_.agent_heading_noise * heading_noise;
-        const double c = std::cos(angle);
-        const double s = std::sin(angle);
+        const double c = std::cos(heading_error);
+        const double s = std::sin(heading_error);
         const Vec3 & v = agent.velocity;
         const Vec3 dir = Vec3(c * v.x() - s * v.y(), s * v.x() + c * v.y(), v.z()) / norm;
         agent.position += dir * speed * dt;

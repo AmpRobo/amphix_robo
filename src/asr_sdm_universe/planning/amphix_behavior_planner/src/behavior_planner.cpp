@@ -95,6 +95,8 @@ void validate(const PlannerParams & p)
     p.solver.discount > 0.0 && p.solver.discount <= 1.0, "solver.discount must be in (0, 1]");
   require(p.max_path_deviation > 0.0, "max_path_deviation must be > 0");
   require(
+    std::isfinite(p.command_latency) && p.command_latency >= 0.0, "command_latency must be >= 0");
+  require(
     !p.model.steering.enabled ||
     std::hypot(p.model.steering.max_lateral_offset, p.model.steering.max_vertical_offset) <
     p.max_path_deviation,
@@ -202,13 +204,19 @@ ReferencePath::Projection BehaviorPlanner::projectRobot(const Vec3 & position)
   return best;
 }
 
-void BehaviorPlanner::finish(Decision & decision, const VelocityState * robot) const
+void BehaviorPlanner::finish(Decision & decision, const VelocityState * robot)
 {
   const RobotParams & rp = params_.model.robot;
   const double dt = params_.model.step_duration;
+  decision.start_speed = robot != nullptr ? robot->speed : decision.current_speed;
   decision.acceleration = model_->acceleration(decision.action);
   decision.target_speed = std::clamp(
-    decision.current_speed + decision.acceleration * dt, 0.0, rp.max_speed);
+    decision.start_speed + decision.acceleration * dt, 0.0, rp.max_speed);
+  // The model counts such a speed as stopped, which cannot crash. Commanded as it is, the robot
+  // would creep into the agent it stopped for.
+  if (decision.target_speed <= params_.model.stop_speed) {
+    decision.target_speed = 0.0;
+  }
   if (decision.mode == DecisionMode::kEmergencyStop || decision.mode == DecisionMode::kNoPath ||
     decision.mode == DecisionMode::kOffPath)
   {
@@ -217,6 +225,11 @@ void BehaviorPlanner::finish(Decision & decision, const VelocityState * robot) c
   // Only the search steers; the safety checks go straight.
   if (decision.mode != DecisionMode::kPomdp || !model_->steeringEnabled()) {
     decision.steering = VelocityPomdp::kCenter;
+  }
+  if (decision.mode == DecisionMode::kGoalReached) {
+    last_command_.reset();
+  } else {
+    last_command_ = Command{decision.target_speed, decision.steering};
   }
 
   decision.target_lateral_offset = decision.lateral_offset;
@@ -238,6 +251,31 @@ void BehaviorPlanner::finish(Decision & decision, const VelocityState * robot) c
   decision.target_pitch_offset = next.pitch_offset;
   decision.yaw_rate = (next.yaw_offset - robot->yaw_offset) / dt;
   decision.pitch_rate = (next.pitch_offset - robot->pitch_offset) / dt;
+}
+
+bool BehaviorPlanner::startsInCollision(const VelocityState & robot) const
+{
+  // Below this an intention is about what belief smoothing leaves to a refuted one.
+  constexpr double kNegligible = 0.05;
+  const PlanningContext & ctx = model_->context();
+  if (robot.speed <= params_.model.stop_speed) {
+    return false;
+  }
+  for (std::size_t i = 0; i < ctx.agents.size(); ++i) {
+    std::vector<int> intentions(ctx.agents.size(), 0);
+    for (std::size_t k = 0; k < ctx.agents[i].intentions.size(); ++k) {
+      if (ctx.agents[i].probabilities[k] < kNegligible) {
+        continue;
+      }
+      intentions[i] = static_cast<int>(k);
+      VelocityState state;
+      model_->initState(state, intentions);
+      if (model_->clearance(state, static_cast<int>(i)) < 0.0) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 Decision BehaviorPlanner::plan(
@@ -311,16 +349,45 @@ Decision BehaviorPlanner::plan(
     return decision;
   }
 
+  // The search takes most of a control period, and the robot and agents move on meanwhile.
+  // Decide from where they will be when the command takes effect: a command for the observed
+  // state would come late by that much.
+  VelocityState start = now;
+  if (params_.command_latency > 0.0) {
+    const Command command =
+      last_command_.value_or(Command{now.speed, VelocityPomdp::kCenter});
+    model_->continueCommand(
+      start, command.target_speed, command.steering, params_.command_latency);
+    auto ahead = std::make_shared<PlanningContext>(*context);
+    ahead->robot_progress = start.progress;
+    ahead->robot_speed = start.speed;
+    ahead->robot_lateral_offset = start.lateral_offset;
+    ahead->robot_vertical_offset = start.vertical_offset;
+    ahead->robot_yaw_offset = start.yaw_offset;
+    ahead->robot_pitch_offset = start.pitch_offset;
+    ahead->agent_lead_time = params_.command_latency;
+    model_->setContext(ahead);
+
+    if (startsInCollision(start)) {
+      // Too late to stay out of the collision zone. Every action of the search would crash in
+      // its first step at the same cost, and the penalty on braking would decide against it.
+      decision.mode = DecisionMode::kPomdp;
+      decision.action = VelocityPomdp::kDecelerate;
+      finish(decision, &start);
+      return decision;
+    }
+  }
+
   IntentionBelief belief(model_.get(), params_.solver.seed + cycle_);
   solver_->belief(&belief);
-  const auto start = std::chrono::steady_clock::now();
+  const auto search_start = std::chrono::steady_clock::now();
   despot::ValuedAction best;
   {
     CoutSilencer silence(params_.solver.quiet);
     best = solver_->Search();
   }
   decision.search_time =
-    std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    std::chrono::duration<double>(std::chrono::steady_clock::now() - search_start).count();
   solver_->belief(nullptr);
   solver_->clearStatistics();
 
@@ -330,7 +397,7 @@ Decision BehaviorPlanner::plan(
   decision.action = VelocityPomdp::speedOf(action);
   decision.steering = VelocityPomdp::steeringOf(action);
   decision.value = best.value;
-  finish(decision, &now);
+  finish(decision, &start);
   return decision;
 }
 

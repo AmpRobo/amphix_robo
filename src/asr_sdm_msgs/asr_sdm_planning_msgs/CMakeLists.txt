@@ -15,6 +15,7 @@ find_package(ament_cmake REQUIRED)
 find_package(rosidl_default_generators REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(std_msgs REQUIRED)
+find_package(builtin_interfaces REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 
@@ -25,10 +26,13 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/TrajectoryPoint.msg"
   "msg/Path.msg"
   "msg/PathPoint.msg"
+  "msg/TrajectoryClock.msg"
+  "msg/VelocityCommand.msg"
   DEPENDENCIES
     geometry_msgs
     std_msgs
     nav_msgs
+    builtin_interfaces
 )
 
 if(BUILD_TESTING)

@@ -208,6 +208,35 @@ each cost evaluation. The shortcut relies on the ESDF being a distance field,
 which holds inside its local update range but not at its edge, where stale and
 unset voxels sit next to fresh ones.
 
+## Speed from the behavior planner
+
+With `use_behavior_planner:=true` (parameter `behavior.enable`, default false), the launch file also
+starts `amphix_behavior_planner`, and its `VelocityCommand` sets the speed along the trajectory:
+
+- `planning_manager_node` publishes `/planning/reference_path` (latched), the path to the goal
+  with its detours around obstacles, whenever that path changes shape.
+- `traj_server` samples the B-spline on a trajectory clock `T` instead of the wall time, with
+  `dT/dt = rate = min(1, target_speed / |v_ref|)`, ramped by `behavior.max_acceleration` and
+  `behavior.max_deceleration`. The path is unchanged, and the robot is never faster than the
+  trajectory. Logic in `trajectory_clock.hpp`.
+- `traj_server` publishes `T` on `/planning/trajectory_clock`, and the planner uses it wherever it
+  asks how far the trajectory has got. On the wall time it would replan from ahead of a robot that
+  was held back. `Bspline.start_time` is on this clock.
+
+| `VelocityCommand.mode` | `traj_server` |
+|---|---|
+| `POMDP` | Limit to `target_speed` |
+| `EMERGENCY_STOP` | Zero twist at once, `trajectory_flag` EMPTY so the controller does not close its position error; held until a target speed above 0.02 m/s |
+| `GOAL_REACHED` | Trajectory at its own speed, so that it reaches its end |
+| Others, or no command for `behavior.command_timeout` | Brake to a stop |
+
+A command carries the stamp of the path it was decided on. A speed decided on a path more than
+`command_timeout` behind the current one brakes to a stop; `GOAL_REACHED` counts only for the
+current path.
+
+The planner's own emergency stop, for a trajectory about to hit a mapped obstacle, still drops the
+goal. Agents that also show up in the point cloud are obstacles to it as well.
+
 ## Launch
 
 ```bash
@@ -295,3 +324,29 @@ knot 状态精确固定。偏航/俯仰角速度在段内采样点上由 \(v, a\
 - 全局参考：闭式 **minimum snap**
 - 多条拓扑候选：选 `getJerk() * headingRateRatio()` 最小的一条
 - 精修：按速度/加速度/航向角速度超限比拉长时间，再优化间隙
+
+## 中文：由行为规划器决定速度
+
+`use_behavior_planner:=true`（参数 `behavior.enable`，默认 false）时，launch 同时启动
+`amphix_behavior_planner`，由它的 `VelocityCommand` 决定沿轨迹的速度：
+
+- `planning_manager_node` 在路径形状变化时发布 `/planning/reference_path`（latched）：到终点的
+  完整路径，含绕障段。
+- `traj_server` 按轨迹时钟 `T` 而不是墙钟采样 B-spline，
+  `dT/dt = rate = min(1, target_speed / |v_ref|)`，变化率受 `behavior.max_acceleration` /
+  `behavior.max_deceleration` 限制。路径不变，也不会比原轨迹更快。逻辑在 `trajectory_clock.hpp`。
+- `traj_server` 把 `T` 发布到 `/planning/trajectory_clock`，规划器判断轨迹执行到哪里时都用它；
+  若用墙钟，减速后会从机器人前方开始重规划。`Bspline.start_time` 也在这个时钟上。
+
+| `VelocityCommand.mode` | `traj_server` |
+|---|---|
+| `POMDP` | 限速到 `target_speed` |
+| `EMERGENCY_STOP` | 立即零速，`trajectory_flag` 置 EMPTY，避免控制器继续消除位置误差；目标速度超过 0.02 m/s 才解除 |
+| `GOAL_REACHED` | 按轨迹原速走完，否则到不了终点 |
+| 其他，或超过 `behavior.command_timeout` 没有指令 | 减速停车 |
+
+指令带有其所依据路径的时间戳。所依据的路径比当前路径落后超过 `command_timeout` 时减速停车；
+`GOAL_REACHED` 只对当前路径有效。
+
+规划器自身的急停（轨迹即将撞上地图障碍）仍会丢弃目标；如果点云里包含动态物体，它们对规划器
+同样是障碍。

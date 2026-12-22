@@ -89,6 +89,7 @@ Launch also remaps the in-process ESDF map inputs (`/esdf_map/odom`,
 | `/planning/replan` | `std_msgs/msg/Empty` | Replan trigger; tells `traj_server` to truncate the current trajectory |
 | `/planning/new` | `std_msgs/msg/Empty` | New trajectory is ready |
 | `/planning/stop` | `std_msgs/msg/Empty` | After a pose reset: halt execution and allow the next B-spline |
+| `/planning/reference_path` | `nav_msgs/msg/Path` | Path to the goal, for `amphix_behavior_planner`. Latched; only with `use_behavior_planner:=true` |
 
 Visualization is published through `asr_sdm_trajectory_visualizer`:
 
@@ -117,6 +118,7 @@ Subscribes to `/planning/bspline` and samples it at 100 Hz.
 | `planning/stop` | `std_msgs/msg/Empty` | Full stop after a pose reset; later B-splines are accepted again |
 | `/control/initial_pose` | `geometry_msgs/msg/PoseWithCovarianceStamped` | Same RViz 2D Pose Estimate as the controller; stops immediately |
 | `odom` | `nav_msgs/msg/Odometry` | Same remap as the planner |
+| `/planning/velocity_command` | `asr_sdm_planning_msgs/msg/VelocityCommand` | Speed from `amphix_behavior_planner`; only with `use_behavior_planner:=true` |
 
 **Publish**
 
@@ -125,6 +127,7 @@ Subscribes to `/planning/bspline` and samples it at 100 Hz.
 | `/position_cmd` | `asr_sdm_control_msgs/msg/RobotCommand` | Sampled command. Remapped to `/control/asr_sdm/robot_cmd` in `asr_sdm_planning_manager.launch.py` |
 | `planning/position_cmd_vis` | `visualization_msgs/msg/Marker` | Arrow along the current body +x (yaw + pitch) |
 | `planning/travel_traj` | `visualization_msgs/msg/Marker` | Commanded positions so far |
+| `/planning/trajectory_clock` | `asr_sdm_planning_msgs/msg/TrajectoryClock` | Trajectory time, also used by the planner; only with `use_behavior_planner:=true` |
 
 The command fills Cartesian `position` / `velocity` / `acceleration` and `yaw` /
 `yaw_dot`, and the head-frame twist that the controller uses:
@@ -296,6 +299,7 @@ launch 同时 remap 进程内 ESDF 地图输入（`/esdf_map/odom`、`/esdf_map/
 | `/planning/replan` | `std_msgs/msg/Empty` | 触发重规划，通知 `traj_server` 截断当前轨迹 |
 | `/planning/new` | `std_msgs/msg/Empty` | 新轨迹生成完成 |
 | `/planning/stop` | `std_msgs/msg/Empty` | 位姿复位后：停止执行，并允许下一条 B-spline |
+| `/planning/reference_path` | `nav_msgs/msg/Path` | 到终点的路径，供 `amphix_behavior_planner` 使用。latched；仅在 `use_behavior_planner:=true` 时发布 |
 
 可视化通过库 `asr_sdm_trajectory_visualizer` 发出：
 
@@ -324,6 +328,7 @@ launch 同时 remap 进程内 ESDF 地图输入（`/esdf_map/odom`、`/esdf_map/
 | `planning/stop` | `std_msgs/msg/Empty` | 位姿复位后完全停止；之后的 B-spline 重新接受 |
 | `/control/initial_pose` | `geometry_msgs/msg/PoseWithCovarianceStamped` | 与控制器同一路 RViz 2D Pose Estimate；立即停轨迹 |
 | `odom` | `nav_msgs/msg/Odometry` | 与规划节点同一 remap |
+| `/planning/velocity_command` | `asr_sdm_planning_msgs/msg/VelocityCommand` | `amphix_behavior_planner` 给出的速度；仅在 `use_behavior_planner:=true` 时订阅 |
 
 **Publish**
 
@@ -332,6 +337,7 @@ launch 同时 remap 进程内 ESDF 地图输入（`/esdf_map/odom`、`/esdf_map/
 | `/position_cmd` | `asr_sdm_control_msgs/msg/RobotCommand` | 采样指令。launch 里 remap 成 `/control/asr_sdm/robot_cmd` |
 | `planning/position_cmd_vis` | `visualization_msgs/msg/Marker` | 当前机体系 +x 方向箭头（yaw + pitch） |
 | `planning/travel_traj` | `visualization_msgs/msg/Marker` | 已发出的指令位置 |
+| `/planning/trajectory_clock` | `asr_sdm_planning_msgs/msg/TrajectoryClock` | 轨迹时间，规划节点也使用；仅在 `use_behavior_planner:=true` 时发布 |
 
 指令同时填笛卡尔 `position` / `velocity` / `acceleration` 和 `yaw` /
 `yaw_dot`，以及控制器实际使用的机体系 twist：

@@ -5,12 +5,15 @@
 #include "bspline/non_uniform_bspline.h"
 
 #include <asr_sdm_log_collector/log_client.hpp>
+#include <asr_sdm_planning_manager/trajectory_clock.hpp>
 #include <rclcpp/rclcpp.hpp>
 
 #include "geometry_msgs/msg/point.hpp"
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
 #include "nav_msgs/msg/odometry.hpp"
 #include "asr_sdm_control_msgs/msg/robot_command.hpp"
+#include "asr_sdm_planning_msgs/msg/trajectory_clock.hpp"
+#include "asr_sdm_planning_msgs/msg/velocity_command.hpp"
 #include "std_msgs/msg/empty.hpp"
 #include "visualization_msgs/msg/marker.hpp"
 
@@ -53,6 +56,29 @@ double last_pitch_;
 double time_forward_;
 
 vector<Eigen::Vector3d> traj_cmd_, traj_real_;
+
+// Speed decisions of the behavior planner. When enabled, trajectories are
+// sampled on traj_clock_ instead of the wall time, and the planner follows the
+// same clock through /planning/trajectory_clock.
+using asr_sdm_planning_msgs::msg::VelocityCommand;
+bool use_behavior_planner_ = false;
+double command_timeout_ = 1.0;
+amphix::TrajectoryClock traj_clock_;
+rclcpp::Time last_tick_;
+VelocityCommand::SharedPtr velocity_cmd_;
+rclcpp::Time velocity_cmd_received_;
+// Reference path of the trajectory being executed, and the last time the
+// behavior planner's command was about that path (or the path changed).
+builtin_interfaces::msg::Time reference_stamp_;
+rclcpp::Time reference_matched_;
+rclcpp::Publisher<asr_sdm_planning_msgs::msg::TrajectoryClock>::SharedPtr clock_pub_;
+
+// Now, on the time line of Bspline.start_time.
+rclcpp::Time trajNow()
+{
+  if (!use_behavior_planner_) return g_node->now();
+  return rclcpp::Time(traj_clock_.nanoseconds(), g_node->get_clock()->get_clock_type());
+}
 
 void displayTrajWithColor(
   vector<Eigen::Vector3d> path, double resolution, Eigen::Vector4d color, int id)
@@ -181,6 +207,10 @@ void bsplineCallback(const asr_sdm_planning_manager::msg::Bspline::SharedPtr msg
 
   start_time_ = rclcpp::Time(msg->start_time);
   traj_id_ = msg->traj_id;
+  if (!(reference_stamp_ == msg->reference_stamp)) {
+    reference_stamp_ = msg->reference_stamp;
+    reference_matched_ = g_node->now();
+  }
 
   traj_.clear();
   traj_.push_back(pos_traj);
@@ -210,8 +240,7 @@ void replanCallback(const std_msgs::msg::Empty::SharedPtr msg)
   (void)msg;
   /* reset duration */
   const double time_out = 0.01;
-  rclcpp::Time time_now = g_node->now();
-  double t_stop = (time_now - start_time_).seconds() + time_out;
+  double t_stop = (trajNow() - start_time_).seconds() + time_out;
   traj_duration_ = min(t_stop, traj_duration_);
 }
 
@@ -259,13 +288,84 @@ void visCallback()
   displayTrajWithColor(traj_cmd_, 0.05, Eigen::Vector4d(0, 1, 0, 1), 2);
 }
 
+void velocityCommandCallback(const VelocityCommand::SharedPtr msg)
+{
+  velocity_cmd_ = msg;
+  velocity_cmd_received_ = g_node->now();
+  static bool steering_warned = false;
+  if (msg->steering != VelocityCommand::STEERING_CENTER && !steering_warned) {
+    steering_warned = true;
+    // Its decisions count on a swerve that nothing executes, so it brakes late.
+    SPDLOG_WARN(
+      "[Traj server]: the behavior planner steers, but only its speed is applied; "
+      "set steering.enabled: false");
+  }
+}
+
+amphix::SpeedDecision speedDecision(const rclcpp::Time & time_now)
+{
+  using Mode = amphix::SpeedCommandState::Mode;
+  amphix::SpeedCommandState state;
+  if (velocity_cmd_) {
+    state.received = true;
+    state.target_speed = velocity_cmd_->target_speed;
+    state.age = (time_now - velocity_cmd_received_).seconds();
+    state.path_matches = velocity_cmd_->path_stamp == reference_stamp_;
+    if (state.path_matches) reference_matched_ = time_now;
+    // While obstacles make the planner replan faster than the behavior planner
+    // decides, no command is ever about the newest path. How much older its path
+    // is tells that apart from a behavior planner that gets no new paths.
+    state.mismatch_age = min(
+      (time_now - reference_matched_).seconds(),
+      (rclcpp::Time(reference_stamp_) - rclcpp::Time(velocity_cmd_->path_stamp)).seconds());
+    switch (velocity_cmd_->mode) {
+      case VelocityCommand::MODE_POMDP:
+        state.mode = Mode::Search;
+        break;
+      case VelocityCommand::MODE_GOAL_REACHED:
+        state.mode = Mode::Goal;
+        break;
+      case VelocityCommand::MODE_EMERGENCY_STOP:
+        state.mode = Mode::EmergencyStop;
+        break;
+      default:  // no path, off the path, no odometry
+        state.mode = Mode::Stop;
+        break;
+    }
+  }
+  return amphix::decideSpeed(state, command_timeout_);
+}
+
+// Advance traj_clock_ to the wall time time_now and tell the planner.
+void tickTrajectoryClock(const rclcpp::Time & time_now)
+{
+  double ref_speed = 0.0;
+  if (receive_traj_) {
+    const double t = (trajNow() - start_time_).seconds();
+    // Past its end the trajectory holds its last point.
+    if (t < traj_duration_) ref_speed = traj_[1].evaluateDeBoorT(max(0.0, t)).norm();
+  }
+  traj_clock_.advance(speedDecision(time_now), ref_speed, (time_now - last_tick_).seconds());
+  last_tick_ = time_now;
+
+  asr_sdm_planning_msgs::msg::TrajectoryClock msg;
+  msg.header.stamp = time_now;
+  msg.trajectory_time = trajNow();
+  msg.rate = traj_clock_.rate();
+  clock_pub_->publish(msg);
+}
+
 void cmdCallback()
 {
+  rclcpp::Time time_now = g_node->now();
+  if (use_behavior_planner_) tickTrajectoryClock(time_now);
+
   /* no publishing before receive traj_ */
   if (!receive_traj_) return;
 
-  rclcpp::Time time_now = g_node->now();
-  double t_cur = (time_now - start_time_).seconds();
+  // A trajectory never starts in the future. Should its start time be ahead of
+  // this clock, wait at its first point rather than command the world origin.
+  double t_cur = max(0.0, (trajNow() - start_time_).seconds());
 
   Eigen::Vector3d pos = Eigen::Vector3d::Zero();
   Eigen::Vector3d vel = Eigen::Vector3d::Zero();
@@ -276,7 +376,7 @@ void cmdCallback()
   double pitch = last_pitch_;
   double pitchdot = 0.0;
 
-  if (t_cur < traj_duration_ && t_cur >= 0.0) {
+  if (t_cur < traj_duration_) {
     pos = traj_[0].evaluateDeBoorT(t_cur);
     vel = traj_[1].evaluateDeBoorT(t_cur);
     acc = traj_[2].evaluateDeBoorT(t_cur);
@@ -288,7 +388,7 @@ void cmdCallback()
     double tf = min(traj_duration_, t_cur + 2.0);
     pos_f = traj_[0].evaluateDeBoorT(tf);
 
-  } else if (t_cur >= traj_duration_) {
+  } else {
     /* hover when finish traj_ */
     pos = traj_[0].evaluateDeBoorT(traj_duration_);
     vel.setZero();
@@ -299,14 +399,28 @@ void cmdCallback()
     pitchdot = traj_[6].evaluateDeBoorT(traj_duration_)[0];
 
     pos_f = pos;
+  }
 
-  } else {
-    SPDLOG_WARN("[Traj server]: invalid time.");
+  cmd.trajectory_flag = asr_sdm_control_msgs::msg::RobotCommand::TRAJECTORY_STATUS_READY;
+  if (use_behavior_planner_) {
+    const double rate = traj_clock_.rate();
+    acc = rate * rate * acc + traj_clock_.rateDot() * vel;
+    vel *= rate;
+    yawdot *= rate;
+    pitchdot *= rate;
+    if (traj_clock_.held()) {
+      // Emergency stop: a zero twist without a position reference. With READY
+      // the controller would still close its position error, i.e. move.
+      vel.setZero();
+      acc.setZero();
+      yawdot = 0.0;
+      pitchdot = 0.0;
+      cmd.trajectory_flag = asr_sdm_control_msgs::msg::RobotCommand::TRAJECTORY_STATUS_EMPTY;
+    }
   }
 
   cmd.header.stamp = time_now;
   cmd.header.frame_id = "world";
-  cmd.trajectory_flag = asr_sdm_control_msgs::msg::RobotCommand::TRAJECTORY_STATUS_READY;
   cmd.trajectory_id = traj_id_;
 
   cmd.position.x = pos(0);
@@ -396,6 +510,25 @@ int main(int argc, char ** argv)
   pos_cmd_pub = node->create_publisher<asr_sdm_control_msgs::msg::RobotCommand>("/position_cmd", 50);
   traj_pub = node->create_publisher<visualization_msgs::msg::Marker>("planning/travel_traj", 10);
 
+  use_behavior_planner_ = node->declare_parameter("behavior.enable", false);
+  command_timeout_ = node->declare_parameter("behavior.command_timeout", 1.0);
+  amphix::TrajectoryClock::Params clock_params;
+  clock_params.acceleration =
+    node->declare_parameter("behavior.max_acceleration", clock_params.acceleration);
+  clock_params.deceleration =
+    node->declare_parameter("behavior.max_deceleration", clock_params.deceleration);
+  rclcpp::Subscription<VelocityCommand>::SharedPtr velocity_command_sub;
+  last_tick_ = reference_matched_ = velocity_cmd_received_ = node->now();
+  if (use_behavior_planner_) {
+    traj_clock_.setParams(clock_params);
+    traj_clock_.setTime(last_tick_.nanoseconds());
+    clock_pub_ = node->create_publisher<asr_sdm_planning_msgs::msg::TrajectoryClock>(
+      "/planning/trajectory_clock", 10);
+    velocity_command_sub = node->create_subscription<VelocityCommand>(
+      "/planning/velocity_command", 10, velocityCommandCallback);
+    SPDLOG_INFO("[Traj server]: speed set by the behavior planner");
+  }
+
   auto cmd_timer = node->create_wall_timer(std::chrono::duration<double>(0.01), cmdCallback);
   auto vis_timer = node->create_wall_timer(std::chrono::duration<double>(0.25), visCallback);
 
@@ -418,6 +551,15 @@ int main(int argc, char ** argv)
   SPDLOG_WARN("[Traj server]: ready.");
 
   rclcpp::spin(node);
+
+  // Released here rather than by the destructors of the globals: those run
+  // after main, when the middleware is already gone, and crash or hang there.
+  cmd_vis_pub.reset();
+  traj_pub.reset();
+  pos_cmd_pub.reset();
+  clock_pub_.reset();
+  g_node.reset();
+
   amphix::log::shutdown();
   rclcpp::shutdown();
 

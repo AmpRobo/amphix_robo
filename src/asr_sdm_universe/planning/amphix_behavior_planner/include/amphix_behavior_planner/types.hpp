@@ -164,6 +164,9 @@ struct PlanningContext
   double robot_yaw_offset = 0.0;       ///< [rad] heading toward frame.left
   double robot_pitch_offset = 0.0;     ///< [rad] heading toward frame.up
   std::vector<AgentContext> agents;  ///< closest first, at most BeliefParams::max_agents
+  /// [s] how long after the observation of the agents the robot state above is. Every start
+  /// state moves its agents ahead by this much, each under its own intention.
+  double agent_lead_time = 0.0;
 };
 
 using PlanningContextConstPtr = std::shared_ptr<const PlanningContext>;

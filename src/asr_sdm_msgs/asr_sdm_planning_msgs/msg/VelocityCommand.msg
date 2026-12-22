@@ -6,6 +6,10 @@
 
 std_msgs/Header header
 
+# header.stamp of the reference path the decision was made on; zero before the first path.
+# Lets the consumer tell a decision about an older path from one about the current path.
+builtin_interfaces/Time path_stamp
+
 # Speed part of the action chosen for this cycle (Context-POMDP ACT_CUR / ACT_ACC / ACT_DEC).
 uint8 ACTION_KEEP = 0
 uint8 ACTION_ACCELERATE = 1
@@ -38,7 +42,7 @@ float64 target_yaw_offset       # [rad]
 float64 target_pitch_offset     # [rad]
 
 # What decided the command.
-uint8 MODE_POMDP = 0           # POMDP search
+uint8 MODE_POMDP = 0           # POMDP search, or braking when it is too late for one (value NaN)
 uint8 MODE_EMERGENCY_STOP = 1  # an agent is already inside the collision zone
 uint8 MODE_GOAL_REACHED = 2    # at the end of the path: brake to a stop
 uint8 MODE_NO_PATH = 3         # no reference path received yet
@@ -48,7 +52,8 @@ uint8 mode
 
 float64 target_speed    # [m/s] speed to reach by the end of this control period
 float64 acceleration    # [m/s^2] signed acceleration of the action
-float64 current_speed   # [m/s] measured speed the decision was made from
+float64 current_speed   # [m/s] measured speed. The decision is made from the speed expected when the
+                        # command takes effect, target_speed - acceleration * control period.
 
 float64 path_progress   # [m] robot arc length along the reference path
 float64 path_length     # [m] length of the reference path

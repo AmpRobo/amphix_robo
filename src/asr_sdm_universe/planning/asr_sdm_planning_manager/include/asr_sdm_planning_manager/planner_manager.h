@@ -14,7 +14,12 @@
 #include <asr_sdm_trajectory_optimizer/hermite_optimizer.h>
 #include <bspline/non_uniform_bspline.h>
 
+#include <asr_sdm_planning_msgs/msg/trajectory_clock.hpp>
+#include <nav_msgs/msg/path.hpp>
+
 #include <functional>
+#include <mutex>
+#include <optional>
 
 namespace amphix
 {
@@ -50,6 +55,16 @@ public:
 
   bool checkTrajCollision(double & distance);
 
+  // Now, on the time line of the trajectories (start_time_, global_start_time_).
+  // Wall time, unless a behavior planner sets the speed: then the clock that
+  // traj_server advances, more slowly while the robot is held back. Its last
+  // tick is returned as is, so it is never ahead of traj_server.
+  rclcpp::Time trajNow();
+  // False until traj_server's clock is known.
+  bool trajClockReady();
+  // header.stamp of the current reference path, zero without a behavior planner.
+  const builtin_interfaces::msg::Time & referenceStamp() const { return reference_stamp_; }
+
   PlanParameters pp_;
   LocalTrajData local_data_;
   GlobalTrajData global_data_;
@@ -78,6 +93,20 @@ private:
   Eigen::Vector3d goal_heading_{Eigen::Vector3d::Zero()};
 
   void updateTrajInfo();
+
+  /* behavior planner (behavior.enable) */
+  bool use_behavior_planner_ = false;
+  std::mutex traj_clock_mutex_;
+  std::optional<rclcpp::Time> traj_clock_;  // last tick of traj_server
+  // Own group: ticks must arrive while the FSM timer is inside a plan.
+  rclcpp::CallbackGroup::SharedPtr traj_clock_group_;
+  rclcpp::Subscription<asr_sdm_planning_msgs::msg::TrajectoryClock>::SharedPtr traj_clock_sub_;
+  rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr reference_path_pub_;
+  builtin_interfaces::msg::Time reference_stamp_;
+  void initBehaviorInterface();
+  // Publish what the robot is going to follow from trajectory time start_t [s]
+  // since global_start_time_ to the goal, detours around obstacles included.
+  void publishReferencePath(double start_t);
 
   /* global trajectory helpers */
   vector<Eigen::Vector3d> buildGlobalWaypoints(const Eigen::Vector3d & start_pos);

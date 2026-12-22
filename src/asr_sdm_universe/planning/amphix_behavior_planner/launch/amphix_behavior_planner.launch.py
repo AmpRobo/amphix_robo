@@ -8,6 +8,7 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 
 def generate_launch_description():
@@ -30,7 +31,13 @@ def generate_launch_description():
             description='autoware_perception_msgs/PredictedObjects around the robot'),
         DeclareLaunchArgument(
             'command_topic', default_value='/planning/velocity_command',
-            description='Output amphix_behavior_planner/VelocityCommand'),
+            description='Output asr_sdm_planning_msgs/VelocityCommand'),
+        DeclareLaunchArgument(
+            'steering', default_value='true',
+            description='false: speed only, for a stack that does not execute the steering'),
+        DeclareLaunchArgument(
+            'path_transient_local', default_value='false',
+            description='true when the path publisher is transient-local (latched)'),
     ]
 
     node = Node(
@@ -38,7 +45,15 @@ def generate_launch_description():
         executable='behavior_planner_node',
         name='behavior_planner',
         output='screen',
-        parameters=[LaunchConfiguration('param_file')],
+        parameters=[
+            LaunchConfiguration('param_file'),
+            {
+                'steering.enabled': ParameterValue(
+                    LaunchConfiguration('steering'), value_type=bool),
+                'path_transient_local': ParameterValue(
+                    LaunchConfiguration('path_transient_local'), value_type=bool),
+            },
+        ],
         remappings=[
             ('~/input/path', LaunchConfiguration('path_topic')),
             ('~/input/odometry', LaunchConfiguration('odom_topic')),

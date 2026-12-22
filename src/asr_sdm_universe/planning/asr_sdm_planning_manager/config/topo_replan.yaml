@@ -111,6 +111,17 @@
       # jointly, instead of the fixed-time B-spline optimizer.
       use_hermite_optimizer: true
 
+    # Speed decisions of amphix_behavior_planner, read by planning_manager_node
+    # and traj_server. The launch argument use_behavior_planner sets enable.
+    behavior:
+      enable: false
+      # Without a command for this long traj_server brakes to a stop [s].
+      command_timeout: 1.0
+      # Ramps of the speed scaling [m/s^2]; as robot.acceleration and
+      # robot.deceleration of the behavior planner.
+      max_acceleration: 0.3
+      max_deceleration: 0.4
+
     # 3D Dubins front end used when manager.use_guidance_planner is true.
     # Turning radii match max_vel / max_yaw_rate and max_vel / max_pitch_rate.
     guidance_planner:

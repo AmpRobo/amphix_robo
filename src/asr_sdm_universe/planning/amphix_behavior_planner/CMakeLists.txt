@@ -11,12 +11,12 @@ if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 endif()
 
 find_package(ament_cmake REQUIRED)
-find_package(rosidl_default_generators REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(visualization_msgs REQUIRED)
+find_package(asr_sdm_planning_msgs REQUIRED)
 find_package(autoware_perception_msgs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
@@ -49,12 +49,6 @@ function(amphix_behavior_planner_link_solver target)
   endif()
 endfunction()
 
-rosidl_generate_interfaces(${PROJECT_NAME}
-  "msg/VelocityCommand.msg"
-  DEPENDENCIES std_msgs
-)
-rosidl_get_typesupport_target(behavior_planner_msgs_target ${PROJECT_NAME} "rosidl_typesupport_cpp")
-
 # POMDP model, intention belief and planner. No ROS dependency, so it can be tested on its own.
 add_library(amphix_behavior_planner_core STATIC
   src/reference_path.cpp
@@ -73,7 +67,7 @@ target_link_libraries(amphix_behavior_planner_core PUBLIC
 add_executable(behavior_planner_node src/behavior_planner_node.cpp)
 target_link_libraries(behavior_planner_node PRIVATE
   amphix_behavior_planner_core
-  "${behavior_planner_msgs_target}"
+  ${asr_sdm_planning_msgs_TARGETS}
   rclcpp::rclcpp
   tf2::tf2
   tf2_ros::tf2_ros
@@ -85,6 +79,11 @@ amphix_behavior_planner_link_solver(behavior_planner_node)
 
 install(
   TARGETS behavior_planner_node
+  DESTINATION lib/${PROJECT_NAME}
+)
+
+install(
+  PROGRAMS scripts/fake_objects_publisher.py
   DESTINATION lib/${PROJECT_NAME}
 )
 
@@ -126,5 +125,4 @@ if(BUILD_TESTING)
   ament_lint_auto_find_test_dependencies()
 endif()
 
-ament_export_dependencies(rosidl_default_runtime)
 ament_package()

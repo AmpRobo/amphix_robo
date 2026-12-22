@@ -3,6 +3,11 @@
   ros__parameters:
     control_rate: 3.0               # [Hz] planning cycles per second; one POMDP step per cycle (CONTROL_FREQ)
 
+    # [s] from observing the robot and agents to the command taking effect. The search starts from
+    # where they will be by then. Negative: solver.planning_time. Raise it by the age of the
+    # objects when they arrive late, 0 searches from the observed state.
+    command_latency: -1.0
+
     robot:
       max_speed: 0.4                # [m/s] (VEL_MAX); planning_manager uses max_vel 0.4
       acceleration: 0.3             # [m/s^2] ACCELERATE action (ACC_SPEED)

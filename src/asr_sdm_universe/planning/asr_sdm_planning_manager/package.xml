@@ -24,6 +24,7 @@
   <depend>cv_bridge</depend>
 
   <depend>asr_sdm_control_msgs</depend>
+  <depend>asr_sdm_planning_msgs</depend>
   <depend>asr_sdm_esdf_map</depend>
   <depend>asr_sdm_guidance_planner</depend>
   <depend>asr_sdm_local_path_modifier</depend>
@@ -33,6 +34,8 @@
   <depend>asr_sdm_trajectory_visualizer</depend>
   <depend>spdlog</depend>
   <depend>asr_sdm_log_collector</depend>
+
+  <test_depend>ament_cmake_gtest</test_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

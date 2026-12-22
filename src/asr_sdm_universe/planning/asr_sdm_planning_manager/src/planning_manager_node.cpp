@@ -346,6 +346,83 @@ void PlanningManager::initPlanModules(const std::shared_ptr<rclcpp::Node> & nh)
     topo_prm_->setEnvironment(edt_environment_);
     topo_prm_->init(node_);
   }
+
+  initBehaviorInterface();
+}
+
+void PlanningManager::initBehaviorInterface()
+{
+  use_behavior_planner_ = node_->declare_parameter("behavior.enable", false);
+  if (!use_behavior_planner_) return;
+
+  traj_clock_group_ = node_->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
+  rclcpp::SubscriptionOptions options;
+  options.callback_group = traj_clock_group_;
+  traj_clock_sub_ = node_->create_subscription<asr_sdm_planning_msgs::msg::TrajectoryClock>(
+    "/planning/trajectory_clock", 1,
+    [this](const asr_sdm_planning_msgs::msg::TrajectoryClock::SharedPtr msg) {
+      std::lock_guard<std::mutex> lock(traj_clock_mutex_);
+      traj_clock_ = rclcpp::Time(msg->trajectory_time, node_->get_clock()->get_clock_type());
+    },
+    options);
+  // Latched: a behavior planner started later still gets the current path.
+  reference_path_pub_ = node_->create_publisher<nav_msgs::msg::Path>(
+    "/planning/reference_path", rclcpp::QoS(1).transient_local());
+  SPDLOG_INFO("speed set by the behavior planner, trajectories run on traj_server's clock");
+}
+
+rclcpp::Time PlanningManager::trajNow()
+{
+  if (use_behavior_planner_) {
+    std::lock_guard<std::mutex> lock(traj_clock_mutex_);
+    if (traj_clock_) return *traj_clock_;
+  }
+  return node_->now();
+}
+
+bool PlanningManager::trajClockReady()
+{
+  if (!use_behavior_planner_) return true;
+  std::lock_guard<std::mutex> lock(traj_clock_mutex_);
+  return traj_clock_.has_value();
+}
+
+void PlanningManager::publishReferencePath(double start_t)
+{
+  if (!reference_path_pub_) return;
+
+  constexpr double kSpacing = 0.1;  // [m]
+  constexpr double kTimeStep = 0.05;  // [s], 2 cm at max_vel
+  nav_msgs::msg::Path path;
+  path.header.stamp = node_->now();
+  path.header.frame_id = "world";
+
+  const auto append = [&path](const Eigen::Vector3d & p) {
+    geometry_msgs::msg::PoseStamped pose;
+    pose.header = path.header;
+    pose.pose.position.x = p(0);
+    pose.pose.position.y = p(1);
+    pose.pose.position.z = p(2);
+    pose.pose.orientation.w = 1.0;
+    path.poses.push_back(pose);
+  };
+
+  const double end_t = global_data_.global_duration_;
+  // At its very start the local segment still reads as the global polynomial,
+  // which is not where the robot is when it was already on a detour.
+  start_t += 1.0e-6;
+  Eigen::Vector3d last = global_data_.getPosition(start_t);
+  append(last);
+  for (double t = start_t + kTimeStep; t < end_t; t += kTimeStep) {
+    const Eigen::Vector3d p = global_data_.getPosition(t);
+    if ((p - last).norm() < kSpacing) continue;
+    append(p);
+    last = p;
+  }
+  append(global_data_.getPosition(end_t));
+
+  reference_stamp_ = path.header.stamp;
+  reference_path_pub_->publish(path);
 }
 
 void PlanningManager::setGlobalWaypoints(vector<Eigen::Vector3d> & waypoints)
@@ -405,7 +482,7 @@ bool PlanningManager::checkTrajCollision(double & distance)
   // At the speeds a folded spline actually reaches, that gap is many voxels.
   constexpr int kMaxSamples = 4096;
 
-  double t_now = (node_->now() - local_data_.start_time_).seconds();
+  double t_now = (trajNow() - local_data_.start_time_).seconds();
   if (t_now < 0.0) t_now = 0.0;
   if (t_now >= local_data_.duration_) return true;
 
@@ -489,11 +566,12 @@ bool PlanningManager::planGlobalTraj(
   if (planningAborted(aborted)) return false;
   PolynomialTraj global_traj = fitGlobalMinSnapTraj(points);
   if (planningAborted(aborted)) return false;
-  auto time_now = node_->now();
+  auto time_now = trajNow();
   global_data_.setGlobalTraj(global_traj, time_now);
 
   initLocalTrajFromGlobal(time_now);
   updateTrajInfo();
+  publishReferencePath(0.0);
   return true;
 }
 
@@ -745,7 +823,7 @@ bool PlanningManager::topoReplan(bool collide, const std::function<bool()> & abo
   rclcpp::Time t1, t2;
 
   /* truncate a new local segment for replanning */
-  rclcpp::Time time_now = node_->now();
+  rclcpp::Time time_now = trajNow();
   double t_now = (time_now - global_data_.global_start_time_).seconds();
   double local_traj_dt, local_traj_duration;
   double time_inc = 0.0;
@@ -849,6 +927,8 @@ bool PlanningManager::topoReplan(bool collide, const std::function<bool()> & abo
       local_data_.position_traj_ = best_traj;
       global_data_.setLocalTraj(
         local_data_.position_traj_, t_now, local_traj_duration + time_inc + t_now, time_inc);
+      // The other branches cut the trajectory again without changing its shape.
+      publishReferencePath(t_now);
     }
   }
   updateTrajInfo();

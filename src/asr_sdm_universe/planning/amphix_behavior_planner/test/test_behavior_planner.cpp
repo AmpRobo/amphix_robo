@@ -6,6 +6,7 @@
 #include <cmath>
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "amphix_behavior_planner/behavior_planner.hpp"
@@ -131,6 +132,9 @@ TEST(BehaviorPlanner, RejectsBadParameters)
   EXPECT_THROW(BehaviorPlanner planner(p), std::invalid_argument);
   p = testParams();
   p.model.steering.max_yaw_rate = 0.0;
+  EXPECT_THROW(BehaviorPlanner planner(p), std::invalid_argument);
+  p = testParams();
+  p.command_latency = -0.1;
   EXPECT_THROW(BehaviorPlanner planner(p), std::invalid_argument);
   // The failed construction does not block the next planner.
   BehaviorPlanner ok(testParams());
@@ -351,6 +355,116 @@ TEST(BehaviorPlanner, ClosedLoopSteersAroundStandingAgent)
   EXPECT_GT(offset, 0.4);
   EXPECT_GT(passed.s, blocker.position.x() + 1.0);
   EXPECT_LT(std::hypot(passed.lateral, passed.vertical), offset);
+}
+
+TEST(BehaviorPlanner, CommandsFollowOnFromThePreviousOne)
+{
+  PlannerParams p = speedOnlyParams();
+  p.command_latency = 0.25;
+  BehaviorPlanner planner(p);
+  planner.setPath(straightPath(20.0));
+  const double step = p.model.robot.deceleration * p.model.step_duration;
+
+  // The first command has none to follow: the robot keeps its speed until then.
+  const AgentObservation blocker = standingAgent(1, Vec3(1.6, 0, 0));
+  const Decision first = planner.plan(robotAt(0.0, 0.4), {blocker}, 0.0);
+  ASSERT_EQ(first.action, VelocityPomdp::kDecelerate);
+  EXPECT_NEAR(first.start_speed, 0.4, 1e-9);
+  EXPECT_NEAR(first.target_speed, 0.4 - step, 1e-9);
+
+  // One cycle later it has braked for the rest of that cycle only. By the time the next command
+  // acts it is at the first one's target, and braking on has to go below that.
+  const double dt = p.model.step_duration;
+  const double v = 0.4 - p.model.robot.deceleration * (dt - p.command_latency);
+  const Decision second = planner.plan(robotAt(0.13, v), {blocker}, dt);
+  EXPECT_NEAR(second.current_speed, v, 1e-9);
+  EXPECT_NEAR(second.start_speed, first.target_speed, 1e-9);
+  ASSERT_EQ(second.action, VelocityPomdp::kDecelerate);
+  EXPECT_NEAR(second.target_speed, first.target_speed - step, 1e-9);
+}
+
+TEST(BehaviorPlanner, DoesNotCreepBelowTheStopSpeed)
+{
+  BehaviorPlanner planner(speedOnlyParams());
+  planner.setPath(straightPath(20.0));
+  // 5 cm in front of the collision zone, all but stopped: whatever keeps it there is a stop.
+  const Decision d = planner.plan(robotAt(0.0, 0.01), {standingAgent(1, Vec3(1.3, 0, 0))}, 0.0);
+  ASSERT_NE(d.action, VelocityPomdp::kAccelerate);
+  EXPECT_DOUBLE_EQ(d.target_speed, 0.0);
+}
+
+TEST(BehaviorPlanner, BrakesWhenItWillStartInTheCollisionZone)
+{
+  PlannerParams p = speedOnlyParams();
+  p.command_latency = 0.25;
+  BehaviorPlanner planner(p);
+  planner.setPath(straightPath(20.0));
+  // The zone starts at 1.25 m from the reference point: 5 cm to go, 10 cm travelled until then.
+  Decision d = planner.plan(robotAt(0.0, 0.4), {standingAgent(1, Vec3(1.3, 0, 0))}, 0.0);
+  EXPECT_EQ(d.mode, DecisionMode::kPomdp);
+  EXPECT_EQ(d.action, VelocityPomdp::kDecelerate);
+  EXPECT_LT(d.target_speed, 0.4);
+  EXPECT_TRUE(std::isnan(d.value));
+}
+
+TEST(BehaviorPlanner, ClosedLoopWithLatencyStopsOutsideTheCollisionZone)
+{
+  // The robot drives at 0.4 m/s toward a standing agent, and every command takes effect 0.25 s
+  // after the observation it is based on, as behind a 0.25 s search.
+  constexpr double kLatency = 0.25;
+  const AgentObservation blocker = standingAgent(4, Vec3(4.0, 0, 0));
+  struct Result
+  {
+    double clearance;  // to the collision zone
+    double speed;
+    int emergency_stops = 0;
+  };
+  const auto run = [&](double compensated_latency) {
+      PlannerParams params = speedOnlyParams();
+      params.command_latency = compensated_latency;
+      BehaviorPlanner planner(params);
+      planner.setPath(straightPath(20.0));
+      const avp::RobotParams & rp = params.model.robot;
+      const double zone = rp.front_length + rp.radius + blocker.radius +
+        params.model.collision_margin;
+      constexpr int kSubsteps = 100;
+      const double h = params.model.step_duration / kSubsteps;
+      const int delay = static_cast<int>(std::lround(kLatency / h));
+
+      Result result;
+      double x = 1.0;
+      double v = 0.4;
+      double target = 0.4;
+      for (int cycle = 0; cycle < 24; ++cycle) {
+        const Decision d =
+          planner.plan(robotAt(x, v), {blocker}, cycle * params.model.step_duration);
+        result.emergency_stops += d.mode == DecisionMode::kEmergencyStop ? 1 : 0;
+        for (int i = 0; i < kSubsteps; ++i) {
+          if (i == delay) {
+            target = d.target_speed;
+          }
+          const double v_next = target < v ? std::max(target, v - rp.deceleration * h) :
+            std::min(target, v + rp.acceleration * h);
+          x += 0.5 * (v + v_next) * h;
+          v = v_next;
+        }
+      }
+      result.clearance = blocker.position.x() - x - zone;
+      result.speed = v;
+      return result;
+    };
+
+  const Result late = run(0.0);
+  const Result compensated = run(kLatency);
+  RecordProperty("clearance_without", std::to_string(late.clearance));
+  RecordProperty("clearance_with", std::to_string(compensated.clearance));
+  EXPECT_LT(late.clearance, 0.0);
+  EXPECT_GT(late.emergency_stops, 0);
+  EXPECT_GE(compensated.clearance, 0.0);
+  EXPECT_EQ(compensated.emergency_stops, 0);
+  EXPECT_LT(compensated.speed, 0.05);
+  // Waits close behind the agent, not somewhere down the path.
+  EXPECT_LT(compensated.clearance, 0.4);
 }
 
 TEST(BehaviorPlanner, EmergencyStopAndGoal)

@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "amphix_behavior_planner/intention_belief.hpp"
@@ -25,9 +26,13 @@ struct PlannerParams
   SolverParams solver;
   /// [m] farther than this from the reference path the planner stops the robot.
   double max_path_deviation = 2.0;
+  /// [s] from observing the robot and agents to the command taking effect, at least the search
+  /// time. The search starts from where they will be by then, the robot still carrying out the
+  /// previous command. 0: from the observed state.
+  double command_latency = 0.0;
 };
 
-/// Matches the MODE_* constants of amphix_behavior_planner/msg/VelocityCommand.
+/// Matches the MODE_* constants of asr_sdm_planning_msgs/msg/VelocityCommand.
 enum class DecisionMode : std::uint8_t
 {
   kPomdp = 0,          ///< action chosen by the POMDP search
@@ -46,13 +51,14 @@ struct Decision
   int steering = VelocityPomdp::kCenter;     ///< steering part: VelocityPomdp::Steering
   double acceleration = 0.0;    ///< [m/s^2] signed acceleration of the action
   double target_speed = 0.0;    ///< [m/s] speed to reach by the end of this control period
-  double current_speed = 0.0;   ///< [m/s] measured speed the decision was made from
+  double current_speed = 0.0;   ///< [m/s] measured speed
+  double start_speed = 0.0;     ///< [m/s] speed when the command takes effect (command_latency)
   double progress = 0.0;        ///< [m] robot arc length on the path
   double path_length = 0.0;     ///< [m]
   double lateral_error = 0.0;   ///< [m] distance from the robot to the path
 
   // Steering, in the path frame at the robot (ReferencePath::frameAt(progress)).
-  // Zero when steering is disabled, and the targets equal the measured values without a turn.
+  // Zero when steering is disabled. The targets count from the state when the command takes effect.
   double yaw_rate = 0.0;        ///< [rad/s] heading rate of the action, + left
   double pitch_rate = 0.0;      ///< [rad/s] + up
   double lateral_offset = 0.0;  ///< [m] measured, + left
@@ -97,9 +103,12 @@ public:
 
 private:
   ReferencePath::Projection projectRobot(const Vec3 & position);
-  /// Target speed, and the steering targets one step ahead of `robot` (the observed robot state;
-  /// null when there is no path to plan on).
-  void finish(Decision & decision, const VelocityState * robot) const;
+  /// Target speed and steering targets one step ahead of `robot`, the state the command starts
+  /// from (null when there is no path to plan on). Remembers the command for the next cycle.
+  void finish(Decision & decision, const VelocityState * robot);
+  /// True if the moving robot is inside the collision zone of an agent in the start state of the
+  /// current context, under an intention that is not negligible.
+  bool startsInCollision(const VelocityState & robot) const;
 
   PlannerParams params_;
   std::unique_ptr<VelocityPomdp> model_;
@@ -112,6 +121,14 @@ private:
   bool has_progress_hint_ = false;
   double progress_hint_ = 0.0;
   PlanningContextConstPtr last_context_;
+  /// Command the robot carries out while the next one is searched for. Empty when it follows no
+  /// speed of ours: before the first command, and at the goal, where the trajectory ends by itself.
+  struct Command
+  {
+    double target_speed;
+    int steering;
+  };
+  std::optional<Command> last_command_;
   unsigned int cycle_ = 0;
 };
 

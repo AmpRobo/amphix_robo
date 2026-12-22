@@ -7,7 +7,7 @@
 ///   ~/input/odometry   nav_msgs/Odometry                          pose, speed, heading = body +x
 ///   ~/input/objects    autoware_perception_msgs/PredictedObjects  agents and their predicted paths
 /// Publishes
-///   ~/output/velocity_command  amphix_behavior_planner/VelocityCommand  once per control period
+///   ~/output/velocity_command  asr_sdm_planning_msgs/VelocityCommand  once per control period
 ///   ~/debug/markers            visualization_msgs/MarkerArray           robot, agents, intentions
 ///
 /// Odometry and objects in another frame than the path are transformed with tf2.
@@ -32,13 +32,13 @@
 #include <tf2_ros/buffer.h>
 #include <tf2_ros/transform_listener.h>
 
+#include <asr_sdm_planning_msgs/msg/velocity_command.hpp>
 #include <autoware_perception_msgs/msg/predicted_objects.hpp>
 #include <autoware_perception_msgs/msg/shape.hpp>
 #include <nav_msgs/msg/odometry.hpp>
 #include <nav_msgs/msg/path.hpp>
 #include <visualization_msgs/msg/marker_array.hpp>
 
-#include "amphix_behavior_planner/msg/velocity_command.hpp"
 #include "amphix_behavior_planner/behavior_planner.hpp"
 
 namespace amphix::behavior_planner
@@ -47,9 +47,9 @@ namespace amphix::behavior_planner
 namespace
 {
 
+using asr_sdm_planning_msgs::msg::VelocityCommand;
 using autoware_perception_msgs::msg::PredictedObjects;
 using autoware_perception_msgs::msg::Shape;
-using amphix_behavior_planner::msg::VelocityCommand;
 using visualization_msgs::msg::Marker;
 using visualization_msgs::msg::MarkerArray;
 
@@ -167,10 +167,10 @@ public:
 
     RCLCPP_INFO(
       get_logger(),
-      "behavior planner ready: %.2f Hz, %.2f s search, %d scenarios, %d threads, steering %s "
-      "(%d actions)",
-      1.0 / params.model.step_duration, params.solver.planning_time, params.solver.num_scenarios,
-      params.solver.num_threads, params.model.steering.enabled ? "on" : "off",
+      "behavior planner ready: %.2f Hz, %.2f s search, %.2f s command latency, %d scenarios, "
+      "%d threads, steering %s (%d actions)",
+      1.0 / params.model.step_duration, params.solver.planning_time, params.command_latency,
+      params.solver.num_scenarios, params.solver.num_threads, params.model.steering.enabled ? "on" : "off",
       params.model.steering.enabled ?
       VelocityPomdp::kNumSpeedActions * VelocityPomdp::kNumSteerings :
       VelocityPomdp::kNumSpeedActions);
@@ -286,6 +286,10 @@ private:
         s.planning_time, p.model.step_duration);
     }
 
+    p.command_latency = declare_parameter<double>("command_latency", -1.0);
+    if (p.command_latency < 0.0) {
+      p.command_latency = s.planning_time;
+    }
     p.max_path_deviation = declare_parameter<double>("max_path_deviation", p.max_path_deviation);
     odometry_timeout_ = declare_parameter<double>("odometry_timeout", 0.5);
     objects_timeout_ = declare_parameter<double>("objects_timeout", 1.0);
@@ -391,6 +395,9 @@ private:
     VelocityCommand cmd;
     cmd.header.stamp = stamp;
     cmd.header.frame_id = frame_id_;
+    if (path_msg) {
+      cmd.path_stamp = path_msg->header.stamp;
+    }
 
     std::optional<Eigen::Isometry3d> odom_tf;
     if (odom_msg && (stamp - odom_received).seconds() <= odometry_timeout_) {
@@ -461,11 +468,11 @@ private:
 
     RCLCPP_DEBUG(
       get_logger(),
-      "%s %s %s: v=%.2f -> %.2f m/s, offset (%.2f, %.2f) -> (%.2f, %.2f) m, s=%.2f/%.2f m, "
+      "%s %s %s: v=%.2f (%.2f at the start) -> %.2f m/s, offset (%.2f, %.2f) -> (%.2f, %.2f) m, s=%.2f/%.2f m, "
       "%d agents, %.3f s",
       modeName(d.mode), VelocityPomdp::actionName(d.action),
-      VelocityPomdp::steeringName(d.steering), d.current_speed, d.target_speed, d.lateral_offset,
-      d.vertical_offset, d.target_lateral_offset, d.target_vertical_offset, d.progress,
+      VelocityPomdp::steeringName(d.steering), d.current_speed, d.start_speed, d.target_speed,
+      d.lateral_offset, d.vertical_offset, d.target_lateral_offset, d.target_vertical_offset, d.progress,
       d.path_length, d.num_agents, d.search_time);
     if (publish_markers_ && d.mode != DecisionMode::kNoPath) {
       publishMarkers(d, robot, stamp);
