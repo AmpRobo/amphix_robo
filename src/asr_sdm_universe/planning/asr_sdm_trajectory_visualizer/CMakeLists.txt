@@ -1,4 +1,20 @@
 cmake_minimum_required(VERSION 3.8)
+
+# PCL_ROOT / FLANN_ROOT point at /usr: honoring them is correct.
+if(POLICY CMP0074)
+  cmake_policy(SET CMP0074 NEW)
+endif()
+if(POLICY CMP0144)
+  cmake_policy(SET CMP0144 NEW)
+  set(CMAKE_POLICY_DEFAULT_CMP0144 NEW)
+endif()
+# The CUDA-enabled OpenCV (pulled in via cv_bridge) still calls
+# find_package(CUDA ... REQUIRED), so the legacy FindCUDA module must stay available.
+if(POLICY CMP0146)
+  cmake_policy(SET CMP0146 OLD)
+  set(CMAKE_POLICY_DEFAULT_CMP0146 OLD)
+endif()
+
 project(asr_sdm_trajectory_visualizer)
 
 if(NOT CMAKE_CXX_STANDARD)
