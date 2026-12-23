@@ -39,6 +39,9 @@ amphix_forge_bridge:
     # 3D view in the app (sent only while an app is watching, like telemetry).
     # Point cloud and objects are sent in base_frame (looked up on /tf).
     base_frame: "base_link"
+    # Send the URDF and its visual meshes (OBJ / STL, found through package:// or file://), once,
+    # as retained messages: the app then draws the robot itself, posed by the joint telemetry.
+    publish_model: true
     cloud_topic: "/camera/camera/depth/color/points"   # sensor_msgs/PointCloud2; "" = none
     cloud_range: 5.0                       # m around the robot (at most 30)
     cloud_voxel: 0.05                      # m; one point per voxel cube, 0 = no filter

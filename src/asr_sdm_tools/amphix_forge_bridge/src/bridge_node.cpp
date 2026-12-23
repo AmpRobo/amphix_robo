@@ -2,7 +2,7 @@
 ///
 /// Subscribes (ROS)
 ///   joint_state_topic        sensor_msgs/JointState      joint positions
-///   robot_description_topic  std_msgs/String (latched)   joint types and limits
+///   robot_description_topic  std_msgs/String (latched)   joint types and limits, 3D model
 ///   battery_topic            sensor_msgs/BatteryState    battery percentage
 ///   temperature_topic        sensor_msgs/Temperature     temperature (else CPU thermal zones)
 ///   mode_topic               std_msgs/String             robot-reported mode, overrides tracking
@@ -37,6 +37,7 @@
 #include <utility>
 #include <vector>
 
+#include <ament_index_cpp/get_package_share_directory.hpp>
 #include <autoware_perception_msgs/msg/detected_objects.hpp>
 #include <autoware_perception_msgs/msg/tracked_objects.hpp>
 #include <rclcpp/rclcpp.hpp>
@@ -54,8 +55,10 @@
 #include <tf2_ros/transform_listener.hpp>
 
 #include "amphix_forge_bridge/discovery.hpp"
+#include "amphix_forge_bridge/model_publisher.hpp"
 #include "amphix_forge_bridge/mqtt_link.hpp"
 #include "amphix_forge_bridge/protocol.hpp"
+#include "amphix_forge_bridge/robot_model.hpp"
 
 namespace amphix::forge_bridge
 {
@@ -97,6 +100,15 @@ std::string envOr(const char * name, const std::string & fallback)
 bool fresh(SteadyClock::time_point at, SteadyClock::duration max_age)
 {
   return at != SteadyClock::time_point{} && SteadyClock::now() - at < max_age;
+}
+
+std::optional<std::string> packageShare(const std::string & package)
+{
+  try {
+    return ament_index_cpp::get_package_share_directory(package);
+  } catch (const std::exception &) {
+    return std::nullopt;  // not installed on this robot, or not a package name
+  }
 }
 
 std::int64_t nowMs()
@@ -151,6 +163,7 @@ public:
 
     // 3D view: point cloud and recognised objects, both sent in base_frame.
     base_frame_ = declare_parameter<std::string>("base_frame", "base_link");
+    const bool publish_model = declare_parameter<bool>("publish_model", true);
     const auto cloud_topic =
       declare_parameter<std::string>("cloud_topic", "/camera/camera/depth/color/points");
     cloud_filter_.range =
@@ -302,6 +315,10 @@ public:
         onMqttMessage(topic, payload, retained);
       },
       log);
+    if (publish_model && !description_topic.empty()) {
+      model_ = std::make_unique<ModelPublisher>(*link_, topics_, base_frame_, packageShare, log);
+      model_->start();
+    }
     link_->start();
 
     if (discovery) {
@@ -335,6 +352,9 @@ public:
     if (discovery_) {
       discovery_->stop();
     }
+    if (model_) {
+      model_->stop();
+    }
     if (link_) {
       link_->stop(topics_.status, encode(statusMessage(false, nowMs())));
     }
@@ -354,6 +374,9 @@ private:
     publishInfo();
     link_->publish(topics_.status, encode(statusMessage(true, nowMs())), 1, true);
     publishState(true);
+    if (model_) {
+      model_->onConnected();
+    }
   }
 
   void onMqttMessage(const std::string & topic, const std::string & payload, bool retained)
@@ -361,6 +384,10 @@ private:
     if (topic == topics_.watch) {
       std::lock_guard lock(mutex_);
       watched_until_ = SteadyClock::now() + kWatchTimeout;
+      return;
+    }
+    if (model_ && topic == topics_.model_manifest) {
+      model_->onManifest(payload, retained);
       return;
     }
     if (topic != topics_.command) {
@@ -658,6 +685,9 @@ private:
     if (joints.empty()) {
       RCLCPP_WARN(get_logger(), "robot_description has no movable joints or is not valid URDF");
     }
+    if (model_) {
+      model_->setDescription(urdf);
+    }
     std::lock_guard lock(mutex_);
     urdf_ = std::move(joints);
     ++version_;  // limits may have changed
@@ -764,6 +794,8 @@ private:
   rclcpp::TimerBase::SharedPtr timer_telemetry_;
   rclcpp::TimerBase::SharedPtr timer_housekeeping_;
   std::unique_ptr<MqttLink> link_;
+  /// Null when publish_model is false. After link_, which it uses.
+  std::unique_ptr<ModelPublisher> model_;
   std::unique_ptr<DiscoveryResponder> discovery_;
 };
 

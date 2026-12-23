@@ -5,8 +5,8 @@
   <version>0.1.0</version>
   <description>
     Bridge between the robot's ROS 2 graph and the AmphiX Forge desktop / web app:
-    UDP discovery, joint / battery / temperature telemetry, the point cloud and recognised objects
-    around the robot, and Home / Run / Stop / E-STOP commands through an MQTT broker (on the
+    UDP discovery, joint / battery / temperature telemetry, the robot's 3D model, the point cloud
+    and recognised objects around it, and Home / Run / Stop / E-STOP commands through an MQTT broker (on the
     robot, a server or the cloud).
   </description>
   <maintainer email="micheal.wang@hotmail.com">Xiaoyu0601-Wang</maintainer>
@@ -15,6 +15,8 @@
   <buildtool_depend>ament_cmake</buildtool_depend>
   <buildtool_depend>pkg-config</buildtool_depend>
 
+  <!-- package:// mesh URIs of the URDF -->
+  <depend>ament_index_cpp</depend>
   <depend>rclcpp</depend>
   <depend>std_msgs</depend>
   <depend>sensor_msgs</depend>
@@ -26,6 +28,9 @@
   <depend>libjsoncpp-dev</depend>
   <!-- libmosquitto (MQTT client library) -->
   <depend>mosquitto-dev</depend>
+  <!-- 3D model for the app: SHA-256 and gzip -->
+  <depend>libssl-dev</depend>
+  <depend>zlib</depend>
 
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>

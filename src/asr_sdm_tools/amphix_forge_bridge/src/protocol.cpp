@@ -146,8 +146,9 @@ std::string sanitizeTopicLevel(std::string_view value)
 Topics robotTopics(const std::string & prefix, const std::string & robot_id)
 {
   const std::string base = prefix + "/robots/" + robot_id + "/";
-  return {base + "info",  base + "status", base + "state",   base + "telemetry", base + "cloud",
-          base + "objects", base + "watch", base + "command", base + "result/"};
+  return {base + "info",    base + "status",         base + "state",      base + "telemetry",
+          base + "cloud",   base + "objects",        base + "watch",      base + "command",
+          base + "result/", base + "model/manifest", base + "model/blob/"};
 }
 
 // ------------------------------------------------------------------ broker

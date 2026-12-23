@@ -11,6 +11,7 @@ if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 endif()
 
 find_package(ament_cmake REQUIRED)
+find_package(ament_index_cpp REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(sensor_msgs REQUIRED)
@@ -22,14 +23,18 @@ find_package(TinyXML2 REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(JSONCPP REQUIRED IMPORTED_TARGET jsoncpp)
 pkg_check_modules(MOSQUITTO REQUIRED IMPORTED_TARGET libmosquitto)
+find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+find_package(ZLIB REQUIRED)
 find_package(Threads REQUIRED)
 
-# Protocol, LAN discovery and the MQTT client. Free of any ROS dependency so it can be unit
+# Protocol, LAN discovery, the MQTT client and the robot model. Free of any ROS dependency so it can be unit
 # tested on its own.
 add_library(amphix_forge_bridge_core STATIC
   src/protocol.cpp
   src/discovery.cpp
   src/mqtt_link.cpp
+  src/robot_model.cpp
+  src/model_publisher.cpp
 )
 target_include_directories(amphix_forge_bridge_core PUBLIC
   "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
@@ -40,10 +45,15 @@ target_link_libraries(amphix_forge_bridge_core PUBLIC
   tinyxml2::tinyxml2
   Threads::Threads
 )
+target_link_libraries(amphix_forge_bridge_core PRIVATE
+  OpenSSL::Crypto
+  ZLIB::ZLIB
+)
 
 add_executable(amphix_forge_bridge src/bridge_node.cpp)
 target_link_libraries(amphix_forge_bridge PRIVATE
   amphix_forge_bridge_core
+  ament_index_cpp::ament_index_cpp
   rclcpp::rclcpp
   ${std_msgs_TARGETS}
   ${sensor_msgs_TARGETS}
@@ -74,9 +84,15 @@ if(BUILD_TESTING)
   ament_add_gtest(test_discovery test/test_discovery.cpp)
   target_link_libraries(test_discovery amphix_forge_bridge_core)
 
-  # Starts a private mosquitto broker on a free port; skipped when mosquitto is not installed.
+  ament_add_gtest(test_robot_model test/test_robot_model.cpp)
+  target_link_libraries(test_robot_model amphix_forge_bridge_core ZLIB::ZLIB)
+
+  # Start a private mosquitto broker on a free port; skipped when mosquitto is not installed.
   ament_add_gtest(test_mqtt_link test/test_mqtt_link.cpp TIMEOUT 60)
   target_link_libraries(test_mqtt_link amphix_forge_bridge_core)
+
+  ament_add_gtest(test_model_publisher test/test_model_publisher.cpp TIMEOUT 60)
+  target_link_libraries(test_model_publisher amphix_forge_bridge_core)
 
   find_package(ament_lint_auto REQUIRED)
   # This workspace formats with its own .clang-format and carries no per-file

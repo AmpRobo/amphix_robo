@@ -25,6 +25,9 @@ constexpr auto kMinBackoff = std::chrono::milliseconds(1000);
 constexpr auto kMaxBackoff = std::chrono::milliseconds(15000);
 /// One mosquitto_loop() wait; bounds how quickly the thread notices stop().
 constexpr int kLoopTimeoutMs = 100;
+/// Acknowledged message ids to remember: a few seconds of telemetry, so a waiting thread cannot
+/// miss its own.
+constexpr std::size_t kAckedIds = 512;
 
 void initLibrary()
 {
@@ -40,6 +43,11 @@ std::string errorText(int rc)
     text.pop_back();
   }
   return text;
+}
+
+bool contains(const std::deque<int> & ids, int id)
+{
+  return std::find(ids.begin(), ids.end(), id) != ids.end();
 }
 
 void check(int rc, const std::string & what)
@@ -184,7 +192,7 @@ void MqttLink::stop(const std::string & final_topic, const std::string & final_p
                           static_cast<int>(final_payload.size()), final_payload.data(), 1,
                           true) == MOSQ_ERR_SUCCESS) {
       std::unique_lock lock(publish_mutex_);
-      published_.wait_for(lock, kFinalPublishTimeout, [&] { return acked_.count(mid) > 0; });
+      published_.wait_for(lock, kFinalPublishTimeout, [&] { return contains(acked_, mid); });
     }
   }
   // Clean DISCONNECT (the broker then drops the last will); our thread writes it out and ends.
@@ -220,13 +228,40 @@ bool MqttLink::subscribe(const std::string & topic, int qos)
   return client_ && mosquitto_subscribe(client_, nullptr, topic.c_str(), qos) == MOSQ_ERR_SUCCESS;
 }
 
+bool MqttLink::publishAcked(
+  const std::string & topic, const std::string & payload, bool retain,
+  std::chrono::milliseconds timeout, const std::function<bool()> & cancelled)
+{
+  if (!client_ || !connected_ || (cancelled && cancelled())) {
+    return false;
+  }
+  int mid = 0;
+  if (mosquitto_publish(client_, &mid, topic.c_str(), static_cast<int>(payload.size()),
+                        payload.data(), 1, retain) != MOSQ_ERR_SUCCESS) {
+    return false;
+  }
+  const auto deadline = std::chrono::steady_clock::now() + timeout;
+  std::unique_lock lock(publish_mutex_);
+  while (!contains(acked_, mid)) {
+    if (!connected_ || std::chrono::steady_clock::now() >= deadline ||
+        (cancelled && cancelled())) {
+      return false;
+    }
+    published_.wait_for(lock, std::chrono::milliseconds(100));
+  }
+  return true;
+}
+
 void MqttLink::onConnect(mosquitto *, void * self, int rc)
 {
   auto * link = static_cast<MqttLink *>(self);
   if (rc != 0) {
     // The broker closes the socket next; the thread backs off and retries.
     const std::string reason = mosquitto_connack_string(rc);
-    link->log(LogLevel::Warn, "broker refused the connection: " + reason);
+    if (reason != link->refusal_) {  // once, not on every retry
+      link->log(LogLevel::Warn, "broker refused the connection: " + reason);
+      link->refusal_ = reason;
+    }
     link->connected_ = false;
     if (link->on_connection_) {
       link->on_connection_(false, reason);
@@ -234,6 +269,7 @@ void MqttLink::onConnect(mosquitto *, void * self, int rc)
     return;
   }
   link->connected_ = true;
+  link->refusal_.clear();
   link->reset_backoff_ = true;
   link->log(LogLevel::Info, "connected to broker " + link->config_.host + ":" +
                               std::to_string(link->config_.port));
@@ -267,9 +303,9 @@ void MqttLink::onPublish(mosquitto *, void * self, int mid)
   auto * link = static_cast<MqttLink *>(self);
   {
     std::lock_guard lock(link->publish_mutex_);
-    link->acked_.insert(mid);
-    if (link->acked_.size() > 64) {
-      link->acked_.erase(link->acked_.begin());
+    link->acked_.push_back(mid);
+    if (link->acked_.size() > kAckedIds) {
+      link->acked_.pop_front();
     }
   }
   link->published_.notify_all();

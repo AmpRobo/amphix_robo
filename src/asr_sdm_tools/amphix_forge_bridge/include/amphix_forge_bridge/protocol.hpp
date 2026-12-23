@@ -18,6 +18,14 @@
 ///                                 cloud_rate, only while watched like telemetry
 ///   objects     QoS 0             recognised objects (see objectsMessage), in base_frame; at most
 ///                                 objects_rate, only while watched
+///   model/manifest
+///               retained, QoS 1   the robot's 3D model: {"v", "rev", "frame", "urdf": <sha256>,
+///                                 "files": [{"uri", "sha256"}], "blobs": [{"sha256", "size",
+///                                 "gzip", "parts"}], "missing": [uri]}; published after its blobs
+///   model/blob/<sha256>/<part>
+///               retained, QoS 1   the URDF and the files its visuals use (meshes, materials,
+///                                 textures): gzip, cut into `parts` messages of at most
+///                                 kModelChunkBytes, named by the SHA-256 of the uncompressed bytes
 ///   watch       QoS 0             {"client"}: viewer heartbeat (app side, every 2 s)
 ///   command     QoS 1             {"id", "reply_to", "command": {"type": "home|run|stop|estop"}};
 ///                                 retained commands are ignored
@@ -95,6 +103,9 @@ struct Topics
   std::string command;
   /// `.../result/`; a reply topic is this plus one client id level.
   std::string result_prefix;
+  std::string model_manifest;
+  /// `.../model/blob/`; a part's topic is this plus `<sha256>/<part>`.
+  std::string model_blob_prefix;
 };
 
 Topics robotTopics(const std::string & prefix, const std::string & robot_id);

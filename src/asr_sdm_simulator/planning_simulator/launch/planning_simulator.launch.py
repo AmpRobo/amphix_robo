@@ -6,6 +6,7 @@ Node parameters live in config/planning_simulator.yaml.
     ros2 launch planning_simulator planning_simulator.launch.py
     ros2 launch planning_simulator planning_simulator.launch.py teleop:=enable
     ros2 launch planning_simulator planning_simulator.launch.py map_type:=maze2d
+    ros2 launch planning_simulator planning_simulator.launch.py forge_bridge:=disable
 """
 
 import os
@@ -15,7 +16,8 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
+from launch.substitutions import (
+    EnvironmentVariable, LaunchConfiguration, PathJoinSubstitution, PythonExpression)
 from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
 
@@ -38,6 +40,9 @@ def generate_launch_description():
     planning = LaunchConfiguration("planning")
     behavior = LaunchConfiguration("behavior")
     log_collector = LaunchConfiguration("log_collector")
+    forge_bridge = LaunchConfiguration("forge_bridge")
+    broker_username = LaunchConfiguration("broker_username")
+    broker_password = LaunchConfiguration("broker_password")
     map_type = LaunchConfiguration("map_type")
 
     sim_odom = "/control/asr_sdm/odom"
@@ -78,6 +83,21 @@ def generate_launch_description():
         default_value="enable",
         choices=["enable", "disable"],
         description="Start asr_sdm_log_collector (merged rotating logs)")
+    forge_bridge_arg = DeclareLaunchArgument(
+        "forge_bridge",
+        default_value="enable",
+        choices=["enable", "disable"],
+        description="Start amphix_forge_bridge: shows the simulated robot in AmphiX Forge through "
+                    "an MQTT broker (see its broker_url / broker_username / broker_password)")
+    broker_username_arg = DeclareLaunchArgument(
+        "broker_username",
+        default_value="ThinkPad-X1",
+        description="MQTT user of amphix_forge_bridge; must equal its robot_id (default: the host "
+                    "name), which the broker's access rules are based on")
+    broker_password_arg = DeclareLaunchArgument(
+        "broker_password",
+        default_value=EnvironmentVariable("AMPHIX_FORGE_MQTT_PASSWORD", default_value="wang"),
+        description="MQTT password of amphix_forge_bridge")
     map_type_arg = DeclareLaunchArgument(
         "map_type",
         default_value="random_forest",
@@ -200,6 +220,20 @@ def generate_launch_description():
         condition=_enabled(log_collector),
     )
 
+    # Its other launch arguments (broker_url, robot_id, robot_name, ...) are visible here too:
+    # `planning_simulator.launch.py robot_name:=...` reaches it without being passed on.
+    forge_bridge_launch = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(
+            os.path.join(
+                get_package_share_directory("amphix_forge_bridge"),
+                "launch", "amphix_forge_bridge.launch.py")),
+        launch_arguments={
+            "broker_username": broker_username,
+            "broker_password": broker_password,
+        }.items(),
+        condition=_enabled(forge_bridge),
+    )
+
     rviz = Node(
         package="rviz2",
         executable="rviz2",
@@ -215,6 +249,9 @@ def generate_launch_description():
         planning_arg,
         behavior_arg,
         log_collector_arg,
+        forge_bridge_arg,
+        broker_username_arg,
+        broker_password_arg,
         map_type_arg,
         random_map_sensing,
         odom_visualization,
@@ -225,5 +262,6 @@ def generate_launch_description():
         teleop_launch,
         planning_launch,
         log_collector_launch,
+        forge_bridge_launch,
         rviz,
     ])

@@ -10,6 +10,7 @@
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
+  <exec_depend>amphix_forge_bridge</exec_depend>
   <exec_depend>asr_sdm</exec_depend>
   <exec_depend>asr_sdm_control_manager</exec_depend>
   <exec_depend>asr_sdm_log_collector</exec_depend>

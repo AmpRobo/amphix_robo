@@ -9,9 +9,9 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <deque>
 #include <functional>
 #include <mutex>
-#include <set>
 #include <string>
 #include <thread>
 
@@ -69,6 +69,12 @@ public:
   bool publish(const std::string & topic, const std::string & payload, int qos, bool retain);
   bool subscribe(const std::string & topic, int qos);
 
+  /// Publish at QoS 1 and wait until the broker has acknowledged it. False when that takes longer
+  /// than `timeout`, the connection drops, or `cancelled` returns true (checked every 100 ms).
+  /// Not from the network thread, i.e. not from a handler: it would wait for itself.
+  bool publishAcked(const std::string & topic, const std::string & payload, bool retain,
+                    std::chrono::milliseconds timeout, const std::function<bool()> & cancelled = {});
+
 private:
   static void onConnect(mosquitto *, void * self, int rc);
   static void onDisconnect(mosquitto *, void * self, int rc);
@@ -93,12 +99,15 @@ private:
   std::atomic<bool> stopping_{false};
   /// Set on a successful CONNACK: the next failure starts backing off from the shortest delay.
   std::atomic<bool> reset_backoff_{false};
+  /// Why the broker refused the last attempts, already logged. Network thread only.
+  std::string refusal_;
   std::thread thread_;
   std::mutex pause_mutex_;
   std::condition_variable pause_cv_;
   std::mutex publish_mutex_;
   std::condition_variable published_;
-  std::set<int> acked_;
+  /// Message ids acknowledged lately, oldest first (ids start over at 1 after 65535).
+  std::deque<int> acked_;
 };
 
 }  // namespace amphix::forge_bridge

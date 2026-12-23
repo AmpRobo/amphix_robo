@@ -29,6 +29,8 @@ Under `<topic_prefix>/robots/<robot_id>/` (default prefix `amphix/v1`):
 | `telemetry` | QoS 0 | Joints, battery, temperature, mode at `telemetry_rate` (20 Hz), **only while an app is watching** |
 | `cloud` | QoS 0 | Binary point cloud around the robot (`AXPC` header + int16 mm x/y/z in `base_frame`), cropped to `cloud_range` and voxel-filtered, at most `cloud_rate`, only while watched |
 | `objects` | QoS 0 | Recognised objects in `base_frame`: `{"t", "frame", "objects": [{"id"?, "label", "confidence", "x", "y", "z", "yaw", "size": [l, w, h], "shape", "speed"?}]}`, nearest first, at most `objects_rate`, only while watched |
+| `model/manifest` | retained, QoS 1 | The robot's 3D model: `{"v", "rev", "frame", "urdf": <sha256>, "files": [{"uri", "sha256"}], "blobs": [{"sha256", "size", "gzip", "parts"}], "missing": [uri]}`, published after its blobs |
+| `model/blob/<sha256>/<part>` | retained, QoS 1 | The URDF, meshes, materials and textures: gzip, in parts of at most 100 KB, named by the SHA-256 of the uncompressed content |
 | `watch` | QoS 0 | App heartbeat (every 2 s) that keeps telemetry flowing for 6 s |
 | `command` | QoS 1 | `{"id", "reply_to", "command": {"type"}}` from the app. Retained commands are ignored |
 | `result/<client>` | QoS 1 | `{"id", "ok", "message"?}` reply to that app |
@@ -78,6 +80,9 @@ override the parameter file when given; `broker_password` is passed as the
 `AMPHIX_FORGE_MQTT_PASSWORD` environment variable (used when the `broker_password` parameter is
 empty). The bridge keeps retrying until the broker is reachable, and reconnects by itself.
 
+`planning_simulator.launch.py` starts the bridge too, with the same launch arguments
+(`forge_bridge:=disable` leaves it out).
+
 Then in AmphiX Forge: **Robots → Add broker**. The scan lists robots on the LAN with the broker
 they use; pick one (or type the broker address), enter the `forge` credentials, and the
 broker's robots appear in the list. **Connect** starts a robot's telemetry stream.
@@ -88,6 +93,7 @@ broker's robots appear in the list. **Connect** starts a robot's telemetry strea
 | --- | --- |
 | Joints | `joint_state_topic` (`sensor_msgs/JointState`), all joints in message order, or `joint_names` |
 | Joint limits / units | `robot_description_topic` (URDF): revolute in degrees, continuous wrapped to ±180°, prismatic in mm; unknown joints ±180 |
+| 3D model | `robot_description_topic` (URDF) and the files its visuals use, see below |
 | Battery | `battery_topic` (`sensor_msgs/BatteryState.percentage`) |
 | Temperature | `temperature_topic` (`sensor_msgs/Temperature`), else the hottest `/sys/class/thermal` zone ("CPU temp") |
 | Mode | `mode_topic` (`std_msgs/String`: `idle` / `running` / `homing` / `estop`) while it publishes at least every 3 s; otherwise tracked by the bridge from the commands it forwarded |
@@ -95,6 +101,26 @@ broker's robots appear in the list. **Connect** starts a robot's telemetry strea
 | Recognised objects | `objects_topic` (`autoware_perception_msgs/DetectedObjects`) or `tracked_objects_topic` (`TrackedObjects`, adds ids): most likely class and its probability, centre, yaw, size (polygons by their footprint's extent), speed when known |
 
 Values older than 2 s (joints), 6 s (temperature) or 10 s (battery) are sent as "no data".
+
+### 3D model
+
+The app draws the robot from its own URDF, posed by the joint telemetry. The bridge reads the URDF
+from `robot_description_topic`, so `robot_state_publisher` has to run (e.g.
+`ros2 launch asr_sdm asr_sdm_description.launch.py`), and collects the visuals' meshes through
+`package://` (the package must be installed on the robot) and `file://`:
+
+- OBJ with its MTL and textures (PNG, JPEG), and STL. Other formats, files that are missing or over
+  64 MB, and references that leave their package are skipped, logged and listed under `missing`.
+- Collision meshes are not sent.
+- Everything is uploaded once, in the background, and stays on the broker. After a restart or
+  reconnect the bridge compares the manifest there with its own and sends only what changed; files
+  of an old model are cleared. For ASR-SDM that is 3.8 MB.
+
+`base_frame` must be a link of the URDF: it becomes the origin of the app's 3D view. Meshes edited
+while the bridge runs are picked up at its next start, or when the URDF changes. With
+`publish_model: false` nothing is sent; a model already on the broker stays until it is cleared, with
+the robot's own credentials (`-u <robot_id> -P ...`):
+`mosquitto_sub -t 'amphix/v1/robots/<robot_id>/model/#' --remove-retained -W 5`.
 
 ## What the app sends
 
@@ -115,13 +141,16 @@ See [`config/amphix_forge_bridge.yaml`](config/amphix_forge_bridge.yaml).
 
 ## Code and tests
 
-C++17. Besides `rclcpp`, `std_msgs`, `sensor_msgs`, `tf2_ros` and `autoware_perception_msgs` it uses libmosquitto (MQTT client, its
-own network thread with automatic reconnects), JsonCpp and TinyXML2 (URDF).
+C++17. Besides `rclcpp`, `std_msgs`, `sensor_msgs`, `tf2_ros`, `ament_index_cpp` and
+`autoware_perception_msgs` it uses libmosquitto (MQTT client, its own network thread with automatic
+reconnects), JsonCpp, TinyXML2 (URDF), OpenSSL (SHA-256) and zlib. `rosdep install` gets them all.
 
 | Source | Contents |
 | --- | --- |
 | `include/amphix_forge_bridge/protocol.hpp` | Topic layout, messages, URDF parsing, unit conversion, mode rules, point cloud filtering / encoding |
 | `include/amphix_forge_bridge/mqtt_link.hpp` | libmosquitto wrapper: last will, reconnects, thread-safe publish |
+| `include/amphix_forge_bridge/robot_model.hpp` | 3D model: collects, hashes and compresses the URDF's files |
+| `include/amphix_forge_bridge/model_publisher.hpp` | Keeps the 3D model on the broker, on its own thread |
 | `include/amphix_forge_bridge/discovery.hpp` | UDP discovery responder |
 | `src/bridge_node.cpp` | The ROS 2 node |
 
@@ -129,5 +158,6 @@ own network thread with automatic reconnects), JsonCpp and TinyXML2 (URDF).
 colcon test --packages-select amphix_forge_bridge && colcon test-result --verbose
 ```
 
-`test_protocol` and `test_discovery` need nothing else; `test_mqtt_link` starts a private
-mosquitto on a free port (skipped when mosquitto is not installed).
+`test_protocol`, `test_robot_model` and `test_discovery` need nothing else; `test_mqtt_link` and
+`test_model_publisher` start a private mosquitto on a free port (skipped when mosquitto is not
+installed).

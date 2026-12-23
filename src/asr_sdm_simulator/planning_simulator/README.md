@@ -1,6 +1,6 @@
 # planning_simulator
 
-Planning simulation stack: map generation, RViz, plus optional robot model, kinematic control, gamepad teleop, and planning.
+Planning simulation stack: map generation, RViz, plus optional robot model, kinematic control, gamepad teleop, planning, and the AmphiX Forge bridge.
 
 [English](#english) · [中文](#中文)
 
@@ -26,7 +26,7 @@ source install/setup.bash
 ros2 launch planning_simulator planning_simulator.launch.py
 ```
 
-By default this starts the random map, RViz, the `asr_sdm` robot model, the kinematic controller, and `asr_sdm_log_collector`. The model appears at `(-5, 0, 0)`. Gamepad teleop and planning are off. Logs land under `~/log/vehicle/latest`.
+By default this starts the random map, RViz, the `asr_sdm` robot model, the kinematic controller, `asr_sdm_log_collector`, and `amphix_forge_bridge`. The model appears at `(-5, 0, 0)`. Gamepad teleop and planning are off. Logs land under `~/log/vehicle/latest`.
 
 List all launch arguments:
 
@@ -45,6 +45,8 @@ ros2 launch planning_simulator planning_simulator.launch.py --show-args
 | `planning` | `enable` / `disable` | `disable` | Starts `asr_sdm_planning_manager` (topological replanning) |
 | `behavior` | `enable` / `disable` | `disable` | With `planning`: `amphix_behavior_planner` sets the speed along the trajectory and asks for detours around standing agents (`use_detours:=false`: speed only) |
 | `log_collector` | `enable` / `disable` | `enable` | Starts `asr_sdm_log_collector` (merged rotating logs under `~/log/vehicle`) |
+| `forge_bridge` | `enable` / `disable` | `enable` | Starts `amphix_forge_bridge`: the simulated robot shows up in AmphiX Forge, see below |
+| `broker_username`, `broker_password` | text | set in the launch file | MQTT login of the bridge |
 
 Common combinations:
 
@@ -69,9 +71,26 @@ ros2 launch planning_simulator planning_simulator.launch.py \
 # Without the log collector
 ros2 launch planning_simulator planning_simulator.launch.py log_collector:=disable
 
+# Without the AmphiX Forge bridge
+ros2 launch planning_simulator planning_simulator.launch.py forge_bridge:=disable
+
 # Map and RViz only, no controller (model will not move; may be invisible in RViz if Fixed Frame is world)
 ros2 launch planning_simulator planning_simulator.launch.py control:=disable
 ```
+
+### Simulated robot in AmphiX Forge
+
+The bridge publishes the robot's 3D model and joint angles to an MQTT broker; AmphiX Forge shows it under **Robots → 3D environment** in the same pose as RViz. The arguments of `amphix_forge_bridge.launch.py` work here as well: `broker_url` (default `mqtt://localhost:1883`), `robot_id` (default: the host name), `robot_name`, `topic_prefix`.
+
+The MQTT login has defaults in `planning_simulator.launch.py`. On another computer or broker, give your own; the user name must be the `robot_id` (see `amphix_forge_bridge/README.md`), and the `AMPHIX_FORGE_MQTT_PASSWORD` environment variable works in place of `broker_password`:
+
+```bash
+ros2 launch planning_simulator planning_simulator.launch.py broker_username:="$(hostname)" broker_password:=...
+```
+
+- Without a reachable broker, or with wrong credentials, the bridge logs a warning and keeps retrying; the simulation is not affected.
+- Run one bridge per `robot_id`: two of them disconnect each other in turns. If a bridge already runs on this computer, use `forge_bridge:=disable` or another `robot_id`.
+- Forge draws the robot around its own `base_link`, so it does not move through the map there, and joints appear about 0.1 s later than in RViz.
 
 ### Parameters and config
 
@@ -127,6 +146,7 @@ Responsibilities:
 | `asr_sdm_teleop` | `joy` + teleop |
 | `asr_sdm_planning_manager` | Planning and trajectory server |
 | `asr_sdm_log_collector` | Merged rotating logs (`~/log/vehicle`) |
+| `amphix_forge_bridge` | Robot state and 3D model for AmphiX Forge (MQTT) |
 
 ### Standalone launches (debug)
 
@@ -162,7 +182,7 @@ source install/setup.bash
 ros2 launch planning_simulator planning_simulator.launch.py
 ```
 
-默认会启动随机地图、RViz，并加载 `asr_sdm` 机器人模型、运动学控制器和 `asr_sdm_log_collector`。模型会显示在 `(-5, 0, 0)`，手柄遥控和规划模块默认关闭。日志写在 `~/log/vehicle/latest`。
+默认会启动随机地图、RViz，并加载 `asr_sdm` 机器人模型、运动学控制器、`asr_sdm_log_collector` 和 `amphix_forge_bridge`。模型会显示在 `(-5, 0, 0)`，手柄遥控和规划模块默认关闭。日志写在 `~/log/vehicle/latest`。
 
 查看全部启动参数：
 
@@ -181,6 +201,8 @@ ros2 launch planning_simulator planning_simulator.launch.py --show-args
 | `planning` | `enable` / `disable` | `disable` | 启动 `asr_sdm_planning_manager`（拓扑重规划） |
 | `behavior` | `enable` / `disable` | `disable` | 与 `planning` 一起使用：由 `amphix_behavior_planner` 决定沿轨迹的速度，并请求绕开静止物体（`use_detours:=false`：只控制速度） |
 | `log_collector` | `enable` / `disable` | `enable` | 启动 `asr_sdm_log_collector`（合并滚动日志，目录 `~/log/vehicle`） |
+| `forge_bridge` | `enable` / `disable` | `enable` | 启动 `amphix_forge_bridge`：在 AmphiX Forge 中显示仿真机器人，见下文 |
+| `broker_username`、`broker_password` | 文本 | 写在 launch 文件中 | bridge 的 MQTT 用户名和密码 |
 
 常用组合：
 
@@ -205,9 +227,26 @@ ros2 launch planning_simulator planning_simulator.launch.py \
 # 不启动日志采集
 ros2 launch planning_simulator planning_simulator.launch.py log_collector:=disable
 
+# 不启动 AmphiX Forge bridge
+ros2 launch planning_simulator planning_simulator.launch.py forge_bridge:=disable
+
 # 只看地图和 RViz，不启动控制器（模型不会动，RViz Fixed Frame 为 world 时可能看不见模型）
 ros2 launch planning_simulator planning_simulator.launch.py control:=disable
 ```
+
+### 在 AmphiX Forge 中显示仿真机器人
+
+bridge 把机器人的三维模型和关节角发布到 MQTT broker，AmphiX Forge 在 **Robots → 3D environment** 中以与 RViz 相同的姿态显示它。`amphix_forge_bridge.launch.py` 的参数在这里同样可用：`broker_url`（默认 `mqtt://localhost:1883`）、`robot_id`（默认主机名）、`robot_name`、`topic_prefix`。
+
+MQTT 用户名和密码的默认值写在 `planning_simulator.launch.py` 中。换电脑或换 broker 时请改用自己的值：用户名必须与 `robot_id` 相同（见 `amphix_forge_bridge/README.md`），密码也可以用环境变量 `AMPHIX_FORGE_MQTT_PASSWORD` 提供：
+
+```bash
+ros2 launch planning_simulator planning_simulator.launch.py broker_username:="$(hostname)" broker_password:=...
+```
+
+- 连不上 broker 或密码错误时，bridge 只给出警告并持续重试，不影响仿真。
+- 同一个 `robot_id` 只能运行一个 bridge，否则两者会轮流把对方踢下线。本机已有 bridge 在运行时，请用 `forge_bridge:=disable` 或换一个 `robot_id`。
+- Forge 以机器人自身的 `base_link` 为中心显示，因此机器人不会在地图中移动；关节动作比 RViz 晚约 0.1 秒。
 
 ### 参数与配置
 
@@ -263,6 +302,7 @@ ros2 topic pub --rate 20 /control/asr_sdm/robot_cmd asr_sdm_control_msgs/msg/Rob
 | `asr_sdm_teleop` | `joy` + teleop |
 | `asr_sdm_planning_manager` | 规划与轨迹服务 |
 | `asr_sdm_log_collector` | 合并滚动日志（`~/log/vehicle`） |
+| `amphix_forge_bridge` | 向 AmphiX Forge 提供机器人状态和三维模型（MQTT） |
 
 ### 独立启动（调试用）
 

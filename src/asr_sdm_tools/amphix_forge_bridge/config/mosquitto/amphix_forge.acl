@@ -1,7 +1,7 @@
 # Access rules for AmphiX Forge (topic_prefix amphix/v1). Copy to /etc/mosquitto/amphix_forge.acl.
 
 # Each robot logs in with a user name equal to its robot_id and may only write its own topics:
-# info / status / state / telemetry / result, and read its own command / watch.
+# info / status / state / telemetry / cloud / objects / model / result, and read its own command / watch.
 pattern readwrite amphix/v1/robots/%u/#
 
 # AmphiX Forge (desktop app or web server) logs in as "forge": sees every robot, sends
