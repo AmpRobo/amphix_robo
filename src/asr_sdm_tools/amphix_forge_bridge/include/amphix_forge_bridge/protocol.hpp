@@ -18,6 +18,10 @@
 ///                                 cloud_rate, only while watched like telemetry
 ///   objects     QoS 0             recognised objects (see objectsMessage), in base_frame; at most
 ///                                 objects_rate, only while watched
+///   image/<ROS topic>
+///               QoS 1             frames of a sensor_msgs/Image or CompressedImage topic (see
+///                                 encodeImage), e.g. image/camera/color/image_raw; at most
+///                                 image_rate, only while the `watch` of some viewer names it
 ///   model/manifest
 ///               retained, QoS 1   the robot's 3D model: {"v", "rev", "frame", "urdf": <sha256>,
 ///                                 "files": [{"uri", "sha256"}], "blobs": [{"sha256", "size",
@@ -26,10 +30,14 @@
 ///               retained, QoS 1   the URDF and the files its visuals use (meshes, materials,
 ///                                 textures): gzip, cut into `parts` messages of at most
 ///                                 kModelChunkBytes, named by the SHA-256 of the uncompressed bytes
-///   watch       QoS 0             {"client"}: viewer heartbeat (app side, every 2 s)
-///   command     QoS 1             {"id", "reply_to", "command": {"type": "home|run|stop|estop"}};
-///                                 retained commands are ignored
-///   result/<c>  QoS 1             {"id", "ok", "message"?} published to the command's reply_to
+///   watch       QoS 0             {"client", "images"?: [ROS topic]}: viewer heartbeat (app side,
+///                                 every 2 s, and at once when `images` changes)
+///   command     QoS 1             {"id", "reply_to", "command": {"type":
+///                                 "home|run|stop|estop|list_images"}}; retained commands are
+///                                 ignored. list_images only asks, the robot is not told.
+///   result/<c>  QoS 1             {"id", "ok", "message"?} published to the command's reply_to;
+///                                 for list_images also "topics": [{"topic", "type": "raw" |
+///                                 "compressed"}], the image topics someone publishes now
 ///
 /// LAN discovery (UDP, port kDiscoveryPort) tells the app which broker the bridge uses:
 ///   app -> broadcast   {"amphix": "discover", "v": 2}
@@ -106,6 +114,8 @@ struct Topics
   std::string model_manifest;
   /// `.../model/blob/`; a part's topic is this plus `<sha256>/<part>`.
   std::string model_blob_prefix;
+  /// `.../image`; an image topic's frames go to this plus the ROS topic name (`/camera/...`).
+  std::string image_prefix;
 };
 
 Topics robotTopics(const std::string & prefix, const std::string & robot_id);
@@ -171,6 +181,20 @@ struct CommandRequest
 /// A `command` payload; nullopt when malformed or when reply_to is not one of this robot's
 /// result topics (the bridge must not be made to publish elsewhere).
 std::optional<CommandRequest> parseCommand(std::string_view payload, const Topics & topics);
+
+/// More image topics than this in one `watch` are ignored.
+constexpr std::size_t kMaxWatchedImages = 4;
+
+struct WatchRequest
+{
+  /// The viewer's client id; may be empty.
+  std::string client;
+  /// ROS image topics it wants to see.
+  std::vector<std::string> images;
+};
+
+/// A `watch` payload. Anything in it that is malformed is left out: the heartbeat itself counts.
+WatchRequest parseWatch(std::string_view payload);
 
 // ------------------------------------------------------------------ joints
 
@@ -330,6 +354,55 @@ std::pair<double, double> footprintSize(const std::vector<std::pair<double, doub
 /// "z", "yaw", "size": [length, width, height], "shape", "speed"?}]}, sorted by distance.
 Json::Value objectsMessage(
   std::int64_t t_ms, const std::string & frame, std::vector<ObjectInfo> objects);
+
+// ------------------------------------------------------------------ images
+
+/// `image/<ROS topic>` payload, all little-endian:
+///
+///   offset  size  field
+///        0  4     magic "AXIM"
+///        4  1     version (kImageVersion)
+///        5  1     format (ImageFormat)
+///        6  2     uint16   n: length of the encoding name
+///        8  8     float64  t: when the bridge received the image, ms since epoch
+///       16  4     uint32   width of the ROS image, 0 = see the picture
+///       20  4     uint32   height, likewise
+///       24  n     encoding of the ROS image, e.g. "rgb8", "16UC1"
+///   24 + n  ...   the picture as a JPEG or PNG file; for ImageFormat::Error a text (UTF-8)
+constexpr int kImageVersion = 1;
+constexpr std::size_t kImageHeaderBytes = 24;
+
+enum class ImageFormat : std::uint8_t {
+  /// The topic cannot be shown; the data says why.
+  Error = 0,
+  Jpeg = 1,
+  Png = 2,
+};
+
+struct ImagePayload
+{
+  ImageFormat format = ImageFormat::Error;
+  std::uint32_t width = 0;
+  std::uint32_t height = 0;
+  std::string encoding;
+  std::string data;
+};
+
+/// The binary payload for `image`.
+std::string encodeImage(std::int64_t t_ms, const ImagePayload & image);
+
+struct ImageTopic
+{
+  std::string topic;
+  /// sensor_msgs/CompressedImage rather than sensor_msgs/Image.
+  bool compressed = false;
+};
+
+/// The `topics` of a list_images result.
+Json::Value imageTopicsMessage(const std::vector<ImageTopic> & topics);
+
+/// A fully qualified ROS topic name: `/a/b_c`, made of [A-Za-z0-9_] and at most 256 characters.
+bool isRosTopic(std::string_view name);
 
 /// sensor_msgs/BatteryState.percentage (0..1, NaN = unknown) as 0..100.
 std::optional<double> batteryPercent(double percentage);

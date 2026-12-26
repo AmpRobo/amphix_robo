@@ -91,7 +91,7 @@ def generate_launch_description():
                     "an MQTT broker (see its broker_url / broker_username / broker_password)")
     broker_username_arg = DeclareLaunchArgument(
         "broker_username",
-        default_value="ThinkPad-X1",
+        default_value="michael-rog",
         description="MQTT user of amphix_forge_bridge; must equal its robot_id (default: the host "
                     "name), which the broker's access rules are based on")
     broker_password_arg = DeclareLaunchArgument(

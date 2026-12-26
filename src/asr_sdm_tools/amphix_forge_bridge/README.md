@@ -31,9 +31,10 @@ Under `<topic_prefix>/robots/<robot_id>/` (default prefix `amphix/v1`):
 | `objects` | QoS 0 | Recognised objects in `base_frame`: `{"t", "frame", "objects": [{"id"?, "label", "confidence", "x", "y", "z", "yaw", "size": [l, w, h], "shape", "speed"?}]}`, nearest first, at most `objects_rate`, only while watched |
 | `model/manifest` | retained, QoS 1 | The robot's 3D model: `{"v", "rev", "frame", "urdf": <sha256>, "files": [{"uri", "sha256"}], "blobs": [{"sha256", "size", "gzip", "parts"}], "missing": [uri]}`, published after its blobs |
 | `model/blob/<sha256>/<part>` | retained, QoS 1 | The URDF, meshes, materials and textures: gzip, in parts of at most 100 KB, named by the SHA-256 of the uncompressed content |
-| `watch` | QoS 0 | App heartbeat (every 2 s) that keeps telemetry flowing for 6 s |
-| `command` | QoS 1 | `{"id", "reply_to", "command": {"type"}}` from the app. Retained commands are ignored |
-| `result/<client>` | QoS 1 | `{"id", "ok", "message"?}` reply to that app |
+| `image/<ROS topic>` | QoS 1 | Frames of an image topic, e.g. `image/camera/color/image_raw`: `AXIM` header + JPEG or PNG file, at most `image_rate`, **only while an app shows that topic** |
+| `watch` | QoS 0 | App heartbeat (every 2 s) that keeps telemetry flowing for 6 s; `images` names the image topics that app shows |
+| `command` | QoS 1 | `{"id", "reply_to", "command": {"type"}}` from the app. Retained commands are ignored. `list_images` asks for the image topics and is not passed on to ROS |
+| `result/<client>` | QoS 1 | `{"id", "ok", "message"?}` reply to that app; to `list_images` with `"topics": [{"topic", "type": "raw" \| "compressed"}]` |
 
 Retained topics give the app the robot's last known details the moment it connects, even
 while the robot is offline. The full layout is documented in
@@ -99,8 +100,25 @@ broker's robots appear in the list. **Connect** starts a robot's telemetry strea
 | Mode | `mode_topic` (`std_msgs/String`: `idle` / `running` / `homing` / `estop`) while it publishes at least every 3 s; otherwise tracked by the bridge from the commands it forwarded |
 | 3D point cloud | `cloud_topic` (`sensor_msgs/PointCloud2`, default the RealSense `/camera/camera/depth/color/points`), transformed to `base_frame` via tf |
 | Recognised objects | `objects_topic` (`autoware_perception_msgs/DetectedObjects`) or `tracked_objects_topic` (`TrackedObjects`, adds ids): most likely class and its probability, centre, yaw, size (polygons by their footprint's extent), speed when known |
+| Camera images | Any `sensor_msgs/Image` or `sensor_msgs/CompressedImage` topic, picked in the app, see below |
 
 Values older than 2 s (joints), 6 s (temperature) or 10 s (battery) are sent as "no data".
+
+### Camera images
+
+The app lists every image topic that has a publisher, whatever its name, and shows the one picked
+there. Nothing is subscribed to until then, and the subscription ends when the last app looks away.
+
+- Raw images are sent as JPEG: colour, mono, Bayer, YUV 4:2:2 and NV21, 8 or 16 bit. Depth (`16UC1`
+  in mm, `32FC1` in m) becomes gray, from the nearest to the farthest point of each image or from 0 to
+  `image_depth_max`.
+- `CompressedImage` topics with JPEG or 8-bit PNG are passed on unchanged, at their own size;
+  `compressedDepth` (PNG) is converted like raw depth. Topics that cannot be shown (e.g. H.264) say so in
+  the app.
+- The next frame waits until the broker has the last one. On a slow link images come less often, but
+  telemetry and commands do not queue up behind them. 1280x720 at 10 Hz takes about 1 MB/s; lower
+  `image_max_width`, `image_quality` or `image_rate` for mobile data.
+- `publish_images: false` switches all of it off.
 
 ### 3D model
 
@@ -143,7 +161,8 @@ See [`config/amphix_forge_bridge.yaml`](config/amphix_forge_bridge.yaml).
 
 C++17. Besides `rclcpp`, `std_msgs`, `sensor_msgs`, `tf2_ros`, `ament_index_cpp` and
 `autoware_perception_msgs` it uses libmosquitto (MQTT client, its own network thread with automatic
-reconnects), JsonCpp, TinyXML2 (URDF), OpenSSL (SHA-256) and zlib. `rosdep install` gets them all.
+reconnects), OpenCV (images; not through `cv_bridge`, which may be linked against another OpenCV than
+the one in `OpenCV_DIR`), JsonCpp, TinyXML2 (URDF), OpenSSL (SHA-256) and zlib. `rosdep install` gets them all.
 
 | Source | Contents |
 | --- | --- |
@@ -151,6 +170,8 @@ reconnects), JsonCpp, TinyXML2 (URDF), OpenSSL (SHA-256) and zlib. `rosdep insta
 | `include/amphix_forge_bridge/mqtt_link.hpp` | libmosquitto wrapper: last will, reconnects, thread-safe publish |
 | `include/amphix_forge_bridge/robot_model.hpp` | 3D model: collects, hashes and compresses the URDF's files |
 | `include/amphix_forge_bridge/model_publisher.hpp` | Keeps the 3D model on the broker, on its own thread |
+| `include/amphix_forge_bridge/image_encoder.hpp` | ROS images to JPEG / PNG |
+| `include/amphix_forge_bridge/image_streamer.hpp` | Lists image topics, sends the ones an app shows, on its own thread |
 | `include/amphix_forge_bridge/discovery.hpp` | UDP discovery responder |
 | `src/bridge_node.cpp` | The ROS 2 node |
 
@@ -158,6 +179,6 @@ reconnects), JsonCpp, TinyXML2 (URDF), OpenSSL (SHA-256) and zlib. `rosdep insta
 colcon test --packages-select amphix_forge_bridge && colcon test-result --verbose
 ```
 
-`test_protocol`, `test_robot_model` and `test_discovery` need nothing else; `test_mqtt_link` and
+`test_protocol`, `test_robot_model`, `test_image_encoder` and `test_discovery` need nothing else; `test_mqtt_link` and
 `test_model_publisher` start a private mosquitto on a free port (skipped when mosquitto is not
 installed).

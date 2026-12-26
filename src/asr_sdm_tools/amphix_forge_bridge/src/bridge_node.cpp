@@ -10,6 +10,7 @@
 ///   objects_topic            autoware_perception_msgs/DetectedObjects   recognised objects
 ///   tracked_objects_topic    autoware_perception_msgs/TrackedObjects    the same, with ids
 ///   /tf, /tf_static                                      sensor / object frames -> base_frame
+///   any sensor_msgs/Image, CompressedImage topic, while an app shows it (see image_streamer.hpp)
 /// Publishes (ROS)
 ///   command_topic            std_msgs/String             "home" | "run" | "stop" | "estop"
 ///   estop_topic              std_msgs/Bool (latched)     true while the e-stop is latched
@@ -55,6 +56,7 @@
 #include <tf2_ros/transform_listener.hpp>
 
 #include "amphix_forge_bridge/discovery.hpp"
+#include "amphix_forge_bridge/image_streamer.hpp"
 #include "amphix_forge_bridge/model_publisher.hpp"
 #include "amphix_forge_bridge/mqtt_link.hpp"
 #include "amphix_forge_bridge/protocol.hpp"
@@ -83,6 +85,11 @@ SteadyClock::duration periodOf(double rate_hz)
 {
   return std::chrono::duration_cast<SteadyClock::duration>(
     std::chrono::duration<double>(1.0 / std::clamp(rate_hz, 0.5, 30.0)));
+}
+
+int intParameter(std::int64_t value, int min, int max)
+{
+  return static_cast<int>(std::clamp<std::int64_t>(value, min, max));
 }
 
 std::string hostName()
@@ -178,6 +185,15 @@ public:
       declare_parameter<std::string>("tracked_objects_topic", "");
     objects_range_ = declare_parameter<double>("objects_range", 10.0);
     objects_period_ = periodOf(declare_parameter<double>("objects_rate", 10.0));
+
+    // Camera view: any image topic the app picks.
+    const bool publish_images = declare_parameter<bool>("publish_images", true);
+    const auto image_period = periodOf(declare_parameter<double>("image_rate", 10.0));
+    ImageOptions image_options;
+    image_options.max_width =
+      intParameter(declare_parameter<int64_t>("image_max_width", 1280), 0, 16384);
+    image_options.quality = intParameter(declare_parameter<int64_t>("image_quality", 75), 1, 100);
+    image_options.depth_max = std::max(declare_parameter<double>("image_depth_max", 0.0), 0.0);
 
     // MQTT
     const auto broker_url = declare_parameter<std::string>("broker_url", "mqtt://localhost:1883");
@@ -319,6 +335,10 @@ public:
       model_ = std::make_unique<ModelPublisher>(*link_, topics_, base_frame_, packageShare, log);
       model_->start();
     }
+    if (publish_images) {
+      images_ = std::make_unique<ImageStreamer>(*this, *link_, topics_, image_period, image_options);
+      images_->start();
+    }
     link_->start();
 
     if (discovery) {
@@ -352,6 +372,9 @@ public:
     if (discovery_) {
       discovery_->stop();
     }
+    if (images_) {
+      images_->stop();
+    }
     if (model_) {
       model_->stop();
     }
@@ -382,6 +405,9 @@ private:
   void onMqttMessage(const std::string & topic, const std::string & payload, bool retained)
   {
     if (topic == topics_.watch) {
+      if (images_) {
+        images_->onWatch(parseWatch(payload));
+      }
       std::lock_guard lock(mutex_);
       watched_until_ = SteadyClock::now() + kWatchTimeout;
       return;
@@ -406,9 +432,19 @@ private:
       RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 10000, "ignoring malformed command");
       return;
     }
-    const auto [ok, message] = runCommand(request->type);
     Json::Value reply(Json::objectValue);
     reply["id"] = request->id;
+    if (request->type == "list_images") {
+      reply["ok"] = images_ != nullptr;
+      if (images_) {
+        reply["topics"] = imageTopicsMessage(images_->list());
+      } else {
+        reply["message"] = "Images are switched off on this robot (publish_images).";
+      }
+      link_->publish(request->reply_to, encode(reply), 1, false);
+      return;
+    }
+    const auto [ok, message] = runCommand(request->type);
     reply["ok"] = ok;
     if (!message.empty()) {
       reply["message"] = message;
@@ -796,6 +832,8 @@ private:
   std::unique_ptr<MqttLink> link_;
   /// Null when publish_model is false. After link_, which it uses.
   std::unique_ptr<ModelPublisher> model_;
+  /// Null when publish_images is false. After link_, which it uses.
+  std::unique_ptr<ImageStreamer> images_;
   std::unique_ptr<DiscoveryResponder> discovery_;
 };
 

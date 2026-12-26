@@ -23,22 +23,25 @@ find_package(TinyXML2 REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(JSONCPP REQUIRED IMPORTED_TARGET jsoncpp)
 pkg_check_modules(MOSQUITTO REQUIRED IMPORTED_TARGET libmosquitto)
+find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs)
 find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 find_package(ZLIB REQUIRED)
 find_package(Threads REQUIRED)
 
-# Protocol, LAN discovery, the MQTT client and the robot model. Free of any ROS dependency so it can be unit
-# tested on its own.
+# Protocol, LAN discovery, the MQTT client, the robot model and image compression. Free of any ROS dependency
+# so it can be unit tested on its own.
 add_library(amphix_forge_bridge_core STATIC
   src/protocol.cpp
   src/discovery.cpp
   src/mqtt_link.cpp
   src/robot_model.cpp
   src/model_publisher.cpp
+  src/image_encoder.cpp
 )
 target_include_directories(amphix_forge_bridge_core PUBLIC
   "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
 )
+target_include_directories(amphix_forge_bridge_core SYSTEM PRIVATE ${OpenCV_INCLUDE_DIRS})
 target_link_libraries(amphix_forge_bridge_core PUBLIC
   PkgConfig::JSONCPP
   PkgConfig::MOSQUITTO
@@ -48,9 +51,15 @@ target_link_libraries(amphix_forge_bridge_core PUBLIC
 target_link_libraries(amphix_forge_bridge_core PRIVATE
   OpenSSL::Crypto
   ZLIB::ZLIB
+  opencv_core
+  opencv_imgproc
+  opencv_imgcodecs
 )
 
-add_executable(amphix_forge_bridge src/bridge_node.cpp)
+add_executable(amphix_forge_bridge
+  src/bridge_node.cpp
+  src/image_streamer.cpp
+)
 target_link_libraries(amphix_forge_bridge PRIVATE
   amphix_forge_bridge_core
   ament_index_cpp::ament_index_cpp
@@ -86,6 +95,10 @@ if(BUILD_TESTING)
 
   ament_add_gtest(test_robot_model test/test_robot_model.cpp)
   target_link_libraries(test_robot_model amphix_forge_bridge_core ZLIB::ZLIB)
+
+  ament_add_gtest(test_image_encoder test/test_image_encoder.cpp)
+  target_include_directories(test_image_encoder SYSTEM PRIVATE ${OpenCV_INCLUDE_DIRS})
+  target_link_libraries(test_image_encoder amphix_forge_bridge_core opencv_core opencv_imgcodecs)
 
   # Start a private mosquitto broker on a free port; skipped when mosquitto is not installed.
   ament_add_gtest(test_mqtt_link test/test_mqtt_link.cpp TIMEOUT 60)

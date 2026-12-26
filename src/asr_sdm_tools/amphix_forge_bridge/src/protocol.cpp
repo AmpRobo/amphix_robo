@@ -148,7 +148,7 @@ Topics robotTopics(const std::string & prefix, const std::string & robot_id)
   const std::string base = prefix + "/robots/" + robot_id + "/";
   return {base + "info",    base + "status",         base + "state",      base + "telemetry",
           base + "cloud",   base + "objects",        base + "watch",      base + "command",
-          base + "result/", base + "model/manifest", base + "model/blob/"};
+          base + "result/", base + "model/manifest", base + "model/blob/", base + "image"};
 }
 
 // ------------------------------------------------------------------ broker
@@ -311,6 +311,32 @@ std::optional<CommandRequest> parseCommand(std::string_view payload, const Topic
   if (request.reply_to.rfind(prefix, 0) != 0 ||
       !isTopicLevel(std::string_view(request.reply_to).substr(prefix.size()))) {
     return std::nullopt;
+  }
+  return request;
+}
+
+WatchRequest parseWatch(std::string_view payload)
+{
+  WatchRequest request;
+  const auto message = decode(payload);
+  if (!message) {
+    return request;
+  }
+  const Json::Value & client = (*message)["client"];
+  if (client.isString() && isTopicLevel(client.asString())) {
+    request.client = client.asString();
+  }
+  const Json::Value & images = (*message)["images"];
+  if (!images.isArray()) {
+    return request;
+  }
+  for (const auto & image : images) {
+    if (request.images.size() >= kMaxWatchedImages) {
+      break;
+    }
+    if (image.isString() && isRosTopic(image.asString())) {
+      request.images.push_back(image.asString());
+    }
   }
   return request;
 }
@@ -483,6 +509,12 @@ std::optional<double> batteryPercent(double percentage)
 
 namespace
 {
+
+void putU16(std::string & out, std::size_t at, std::uint16_t v)
+{
+  out[at] = static_cast<char>(v & 0xff);
+  out[at + 1] = static_cast<char>(v >> 8);
+}
 
 void putU32(std::string & out, std::size_t at, std::uint32_t v)
 {
@@ -666,6 +698,48 @@ Json::Value objectsMessage(
   message["frame"] = frame;
   message["objects"] = list;
   return message;
+}
+
+// ------------------------------------------------------------------ images
+
+std::string encodeImage(std::int64_t t_ms, const ImagePayload & image)
+{
+  const std::string encoding = image.encoding.substr(0, 0xffff);
+  std::string out(kImageHeaderBytes, '\0');
+  out.reserve(kImageHeaderBytes + encoding.size() + image.data.size());
+  out.replace(0, 4, "AXIM");
+  out[4] = static_cast<char>(kImageVersion);
+  out[5] = static_cast<char>(image.format);
+  putU16(out, 6, static_cast<std::uint16_t>(encoding.size()));
+  putF64(out, 8, static_cast<double>(t_ms));
+  putU32(out, 16, image.width);
+  putU32(out, 20, image.height);
+  out += encoding;
+  out += image.data;
+  return out;
+}
+
+Json::Value imageTopicsMessage(const std::vector<ImageTopic> & topics)
+{
+  Json::Value list(Json::arrayValue);
+  for (const auto & topic : topics) {
+    Json::Value m(Json::objectValue);
+    m["topic"] = topic.topic;
+    m["type"] = topic.compressed ? "compressed" : "raw";
+    list.append(m);
+  }
+  return list;
+}
+
+bool isRosTopic(std::string_view name)
+{
+  if (name.size() < 2 || name.size() > 256 || name.front() != '/' || name.back() == '/' ||
+      name.find("//") != std::string_view::npos) {
+    return false;
+  }
+  return std::all_of(name.begin(), name.end(), [](char c) {
+    return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '/';
+  });
 }
 
 Json::Value nullable(std::optional<double> value)

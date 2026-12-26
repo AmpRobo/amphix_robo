@@ -53,6 +53,15 @@ amphix_forge_bridge:
     objects_range: 10.0                    # m around the robot; 0 = all
     objects_rate: 10.0                     # Hz, at most
 
+    # Camera view in the app: lists every sensor_msgs/Image and CompressedImage topic with a
+    # publisher; the one picked there is subscribed to and sent as JPEG, only while it is shown.
+    publish_images: true
+    image_rate: 10.0                       # Hz, at most; less when the link to the broker is slower
+    # These apply to raw images. CompressedImage topics are passed on as they are.
+    image_max_width: 1280                  # px; wider images are scaled down, 0 = never
+    image_quality: 75                      # JPEG, 1..100
+    image_depth_max: 0.0                   # m shown as white in depth images; 0 = the farthest point
+
     # Outputs
     command_topic: "/amphix_forge/command"  # std_msgs/String home|run|stop|estop
     estop_topic: "/amphix_forge/estop"      # std_msgs/Bool, transient local

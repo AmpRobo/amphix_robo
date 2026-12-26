@@ -75,6 +75,7 @@ TEST(Protocol, TopicLevelsAndPrefixes)
   EXPECT_EQ(t.watch, "amphix/v1/robots/snake/watch");
   EXPECT_EQ(t.command, "amphix/v1/robots/snake/command");
   EXPECT_EQ(t.result_prefix, "amphix/v1/robots/snake/result/");
+  EXPECT_EQ(t.image_prefix + "/camera/image_raw", "amphix/v1/robots/snake/image/camera/image_raw");
 }
 
 TEST(Protocol, ParseBrokerUrl)
@@ -405,4 +406,36 @@ TEST(Protocol, ObjectsMessage)
   EXPECT_DOUBLE_EQ(second["confidence"].asDouble(), 1.0);
   EXPECT_EQ(afb::encode(afb::objectsMessage(1, "base_link", {})),
             R"({"frame":"base_link","objects":[],"t":1})");
+}
+
+TEST(Protocol, ParseWatch)
+{
+  const auto w = afb::parseWatch(R"({"client":"app-1","images":["/camera/image_raw","/a"]})");
+  EXPECT_EQ(w.client, "app-1");
+  EXPECT_EQ(w.images, (std::vector<std::string>{"/camera/image_raw", "/a"}));
+  // Older apps, and nonsense: still a heartbeat, without images.
+  EXPECT_TRUE(afb::parseWatch(R"({"client":"app-1"})").images.empty());
+  EXPECT_TRUE(afb::parseWatch("nonsense").images.empty());
+  EXPECT_TRUE(afb::parseWatch(R"({"images":"/a"})").images.empty());
+  EXPECT_EQ(afb::parseWatch(R"({"images":["/a/#","a","/","/a/","/a//b",7,"/ok"]})").images,
+            std::vector<std::string>{"/ok"});
+  EXPECT_EQ(afb::parseWatch(R"({"images":["/a","/b","/c","/d","/e","/f"]})").images.size(),
+            afb::kMaxWatchedImages);
+}
+
+TEST(Protocol, EncodeImage)
+{
+  const auto payload = afb::encodeImage(1234, {afb::ImageFormat::Jpeg, 640, 480, "rgb8", "file"});
+  ASSERT_EQ(payload.size(), afb::kImageHeaderBytes + 8);
+  EXPECT_EQ(payload.substr(0, 4), "AXIM");
+  EXPECT_EQ(payload[4], afb::kImageVersion);
+  EXPECT_EQ(payload[5], 1);
+  EXPECT_EQ(i16At(payload, 6), 4);
+  EXPECT_DOUBLE_EQ(f64At(payload, 8), 1234.0);
+  EXPECT_EQ(u32At(payload, 16), 640u);
+  EXPECT_EQ(u32At(payload, 20), 480u);
+  EXPECT_EQ(payload.substr(24), "rgb8file");
+
+  EXPECT_EQ(afb::encode(afb::imageTopicsMessage({{"/a", false}, {"/a/compressed", true}})),
+            R"([{"topic":"/a","type":"raw"},{"topic":"/a/compressed","type":"compressed"}])");
 }
