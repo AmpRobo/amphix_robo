@@ -492,6 +492,8 @@ void PlanningManager::publishCorridor(const Eigen::Vector3d & position)
     msg.right.push_back(static_cast<float>(sample.right));
     msg.up.push_back(static_cast<float>(sample.up));
     msg.down.push_back(static_cast<float>(sample.down));
+    msg.nominal_left.push_back(static_cast<float>(sample.nominal_left));
+    msg.nominal_up.push_back(static_cast<float>(sample.nominal_up));
   }
 
   const rclcpp::Time now = node_->now();
@@ -969,7 +971,7 @@ bool PlanningManager::topoReplan(bool collide, const std::function<bool()> & abo
         return false;
       }
       plan_data_.addTopoPaths(graph, raw_paths, filtered_paths, select_paths);
-      dropPassedKeepOuts(t_now);
+      dropOldKeepOuts(t_now);
 
       /* optimize trajectory using different topo paths */
       SPDLOG_INFO("[Optimize]: ---------");
@@ -1023,6 +1025,7 @@ bool PlanningManager::planDetour(
   if (
     request.side == 0 || request.side >= side_closed_until_.size() || request.guide.size() < 2 ||
     request.keep_out.size() != request.keep_out_radius.size() ||
+    request.keep_out.size() != request.keep_out_until.size() ||
     global_data_.local_traj_.empty()) {
     SPDLOG_WARN("[Detour]: ignoring a malformed request");
     return false;
@@ -1083,7 +1086,9 @@ bool PlanningManager::planDetour(
   keep_outs_.clear();
   for (size_t i = 0; i < request.keep_out.size(); ++i) {
     keep_outs_.push_back(
-      KeepOut{toEigen(request.keep_out[i]), request.keep_out_radius[i], request.keep_out_margin});
+      KeepOut{
+        toEigen(request.keep_out[i]), request.keep_out_radius[i], request.keep_out_margin,
+        rclcpp::Time(request.keep_out_until[i]).seconds()});
   }
 
   plan_data_.clearTopoPaths();
@@ -1122,16 +1127,16 @@ bool PlanningManager::planDetour(
   return true;
 }
 
-void PlanningManager::dropPassedKeepOuts(double t_now)
+void PlanningManager::dropOldKeepOuts(double t_now)
 {
   const Eigen::Vector3d position = global_data_.getPosition(t_now + 1.0e-6);
   const Eigen::Vector3d velocity = global_data_.getVelocity(t_now + 1.0e-6);
-  if (velocity.norm() < 1.0e-6) return;
-  const Eigen::Vector3d heading = velocity.normalized();
+  // The agents keep to the time of the clock, also while the trajectory is held back.
+  const double now = node_->now().seconds();
   keep_outs_.erase(
     std::remove_if(
       keep_outs_.begin(), keep_outs_.end(),
-      [&](const KeepOut & k) { return (k.center - position).dot(heading) < -k.radius; }),
+      [&](const KeepOut & k) { return !stillKeptOut(k, position, velocity, now); }),
     keep_outs_.end());
 }
 

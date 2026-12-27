@@ -76,7 +76,7 @@ that cross without looking out for the robot, over arrival times around the robo
 | --- | --- | --- |
 | constant speed | 16 of 60 | 0 of 60 |
 | speed changing by +-30 % | 11 of 60 | 0 of 60 |
-| speed changing by +-60 % | 16 of 60 | 6 of 60 |
+| speed changing by +-60 % | 16 of 60 | 5 of 60 |
 
 The time to the goal stayed the same (38 s for 13 m). An agent that speeds up a lot once the robot
 has started to cross can still reach the body: the model expects agents to keep their speed, with
@@ -145,22 +145,86 @@ So with `detour.enabled` (and `steering.enabled: false`, which it requires) the 
 - the search plans the **speed** along the path that is really driven, and never counts on a turn;
 - `DetourPlanner` chooses the **side**, ahead of time and over whole manoeuvres.
 
-Every cycle in which an agent slower than `detour.max_agent_speed` stands on the path within
-`detour.lookahead`, it builds a path around it on each of the eight steering sides and rates them
-and the path itself: it simulates the POMDP model (its rewards, agent motion and noise) over
-scenarios from the intention belief for `detour.horizon` seconds, about 1 ms altogether. An agent
-expected to walk off to the left is passed on the right. A side that is worth `value_margin` more
-than staying for `commit_cycles` cycles in a row is requested from the trajectory planner.
+Every cycle in which the robot is going to meet an agent on the path within `detour.lookahead`, it
+builds a path around it on each of the eight steering sides and rates them and the path itself: it
+simulates the POMDP model (its rewards, agent motion and noise) over scenarios from the intention
+belief for `detour.horizon` seconds, about 5 ms altogether and up to 17 ms. An agent expected to walk
+off to the left is passed on the right. When a detour is worth `value_margin` more than staying for
+`commit_cycles` cycles in a row, the best one is requested from the trajectory planner.
+
+**When there is no time.** An agent that turns toward the robot a few metres in front of it leaves one
+or two cycles in which there is still a way around. Stopping does not help against one that keeps
+coming, and with every moment there is less room left to turn. So where the robot is going to meet a
+moving agent less than half the lookahead ahead,
+
+- a detour that is worth it is requested at once, without waiting for `commit_cycles`, and the
+  trajectory planner may bring it closer to the agent than usual before it has to refuse it,
+- and if the robot will probably be run into on its path, and also on the best detour that keeps the
+  collision margin, or there is none, one that only keeps `detour.urgent_margin` (0.05 m beyond the
+  radii, and as much again as its clearance) will do.
+
+In front of an agent that stands still, waiting is safe, and this does not apply.
+
+**Where they meet.** An agent is gone around where it will be when the robot passes, not where it is
+now. For each intention of at least `detour.min_probability` (and the likeliest one), agent and robot
+are moved ahead together, the robot at the speed its trajectory allows. What counts at each moment
+is the part of the path the body lies on then, from tail to nose, give or take
+`detour.timing_margin` seconds:
+
+- An agent on the path that has left by then is no reason for a detour, and one beside the path that
+  is on its way here is.
+- An oncoming agent is passed halfway. It can walk where the tail has just been, so the way around it
+  is no longer than for a standing one plus what it walks beside the body.
+- A slower one going the same way is overtaken, if the robot can get past it within twice the
+  lookahead and the known map. Otherwise it is followed.
+- A crossing agent moves on sideways while the body is there, which mostly takes more room than the
+  corridor has. Then the speed decides, as before. Behind one that is almost across there is room.
+
+**A detour on a detour.** The side offset counts from the path without detours
+(`ReferenceCorridor.nominal_left`, `nominal_up`), and that is where the detour ends. When the agent
+changes its way, the new detour takes the place of the old one. Counted from the present path, the
+two would add up and soon leave the corridor.
+
+The rating differs from the search in one thing: the noise on the speed of a slow agent is at most
+half its speed. Cut off at standing still, the full `agent_speed_noise` makes an agent at 0.05 m/s
+twice as fast on average, and the robot followed it for good.
 
 - A detour stays `detour.clearance` further out than the collision distance and has to fit the
   corridor. Its ramps get shorter where the gentle ones do not fit.
-- Other standing agents up to twice the lookahead ahead are part of it: agents close behind each
-  other are passed in one go.
-- Walking agents are left to the speed.
+- Other agents met up to twice the lookahead ahead are part of it: agents close behind each other are
+  passed in one go.
+- Agents faster than `detour.max_agent_speed` are left to the speed. 0.15 restricts detours to
+  standing agents.
+- The request says until when each place is taken (`DetourRequest.keep_out_until`), so that later
+  replans do not go around an agent that has left.
 - The trajectory planner checks the detour and may refuse it, which closes that side for a while
   (`ReferenceCorridor.closed_sides`). Otherwise the detour becomes the new reference path, on which
   the agent is no longer in the way.
 - Without a corridor for the current path there are no detours. An unknown map is not free space.
+
+Measured in closed loop with ideal tracking and detours taken over as asked for (the program is not
+part of this package), 13 m on a straight path with 1 m of room to each side. The agent looks out for
+nobody:
+
+| agent | robot touched, standing agents only | now | mean time before | now |
+| --- | --- | --- | --- | --- |
+| oncoming, 0.2 to 0.6 m/s, speed changing by up to 30 % | 33 of 60 | 0 of 60 | 52 s | 33 s |
+| same direction, 0.05 to 0.3 m/s | 0 of 18 | 0 of 18, 12 overtaken | 61 s, 3 never arrived | 35 s |
+| crossing, straight or at an angle | 0 of 129 | 0 of 129 | 38 s | 36 s |
+| oncoming, turns toward the robot 4 m in front of it | 13 of 60 | 7 of 60 | 48 s | 36 s |
+
+In the last row the two columns fail in different cases. A robot that waits on its path is run into by
+agents that drift slowly (0.05 m/s, 11 of the 13); one that drifts faster has left the path when it
+gets there. The robot that has moved aside is followed there. 5 of the 7 that are left cannot be
+avoided by a robot at 0.4 m/s and 0.2 rad/s, even if it knew where the agent goes: the agent comes at
+0.6 m/s and drifts at 0.2 m/s. The close passes leave little room, 0.06 m at the least.
+
+In the full simulation, with maps and the trajectory planner, an oncoming agent (0.4 or 0.6 m/s) that
+turned toward the robot at 4 m touched it in 19 of 72 runs, 10 of them with that fastest agent. With
+detours that waited for `commit_cycles` and always kept the collision margin it was 36 of 72.
+
+Where an obstacle leaves no room beside the path the robot stops, as before, and an agent that does
+not stop walks into it.
 
 Agent intentions are indexed in the order the predictor publishes the paths. When the number of
 paths of an object changes, its belief starts again from the prior: confidence-weighted paths,
@@ -199,7 +263,7 @@ Checks outside the POMDP, on the observed state (Context-POMDP `WorldSimulator::
 | `~/input/path` | `nav_msgs/msg/Path` | Reference path. Its frame is the planning frame. Pose stamps, if any, are when its trajectory is there (see [Speed limit](#speed-limit)). Set `path_transient_local: true` for a latched publisher |
 | `~/input/odometry` | `nav_msgs/msg/Odometry` | Robot position; speed = norm of the twist; heading = body +x of the orientation |
 | `~/input/objects` | `autoware_perception_msgs/msg/PredictedObjects` | Agents: pose, twist (object frame), shape, `predicted_paths` with confidences. Optional: without it the road is treated as free |
-| `~/input/corridor` | `asr_sdm_planning_msgs/msg/ReferenceCorridor` | Free space beside the reference path, and sides that are closed. Only with `detour.enabled` |
+| `~/input/corridor` | `asr_sdm_planning_msgs/msg/ReferenceCorridor` | Free space beside the reference path, where the path without detours is, and sides that are closed. Only with `detour.enabled` |
 | `~/output/detour_request` | `asr_sdm_planning_msgs/msg/DetourRequest` | Side, rough shape and keep-out spheres of a detour, every cycle while it is wanted. Only with `detour.enabled` |
 | `~/output/velocity_command` | `asr_sdm_planning_msgs/msg/VelocityCommand` | `target_speed`, `acceleration`, `action`, `steering`, `yaw_rate` / `pitch_rate`, measured and target offsets, `mode`, progress on the path, search statistics |
 | `~/debug/markers` | `visualization_msgs/msg/MarkerArray` | Robot body at its offset (green accelerate, yellow keep, red decelerate), steering arrow (cyan when turning), requested detour (cyan line), agents, intention paths with opacity = probability |
@@ -278,8 +342,10 @@ colcon test --packages-select amphix_behavior_planner && colcon test-result --ve
   collisions at an offset, going first or waiting, rewards, rollout policy (speed and steering),
   bounds, rollouts of several threads at once
 - `test_intention_belief`: priors, Bayes update toward the followed path, reset, timeout, sampling
-- `test_detour_planner`: which side, corridor and closed sides, commitment, shape and clearance,
-  agents beside and behind each other
+- `test_detour_planner`: which side, corridor and closed sides, commitment and urgency, close passes
+  when there is no other way, shape and clearance, agents beside and behind each other; moving
+  agents: which ones are met and where, the whole body clear of them on the way around, overtaking,
+  unlikely intentions, a new detour in place of the old one, end of the keep-out spheres
 - `test_behavior_planner`: full search cycles: accelerate on a free road, brake for an obstacle,
   yield to a crossing agent but not to one walking away, emergency stop, goal; measured pose in
   the path frame; body still on the old path after a new one; closed loop around an agent standing
@@ -297,7 +363,7 @@ include/amphix_behavior_planner/
   velocity_pomdp.hpp     DSPOMDP: state, Step, reward, bounds, rollout policy
   intention_belief.hpp   per-agent intention belief and particle sampling
   behavior_planner.hpp   one planning cycle (ROS-free)
-  detour_planner.hpp     sides to pass standing agents on (ROS-free)
+  detour_planner.hpp     sides to pass agents on, and where (ROS-free)
 src/behavior_planner_node.cpp   ROS 2 node
 scripts/fake_objects_publisher.py   PredictedObjects without perception
 ```
@@ -309,7 +375,8 @@ scripts/fake_objects_publisher.py   PredictedObjects without perception
   planner would. Detours take its place.
 - No detour starts from inside the collision zone: when an agent appears that close, the robot stops
   and waits until it has left. It cannot reverse to make room.
-- The planner does not reckon with agents that change their speed a lot (see [Body](#body)).
+- The planner does not reckon with agents that change their speed a lot (see [Body](#body)), or that
+  turn toward the robot at the last moment (see [Detours](#detours)).
 - The links are taken to follow the head exactly. With the head-following controller and ideal
   kinematics they stray 0.03 m from its track at full speed and up to 0.18 m in the tightest slow
   turns; `robot.radius` leaves 0.05 m for that.

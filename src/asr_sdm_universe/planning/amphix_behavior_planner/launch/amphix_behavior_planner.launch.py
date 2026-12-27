@@ -43,7 +43,7 @@ def generate_launch_description():
             description='Output asr_sdm_planning_msgs/DetourRequest'),
         DeclareLaunchArgument(
             'detour', default_value='false',
-            description='true: request detours around standing agents; needs steering:=false'),
+            description='true: request detours around agents on the path; needs steering:=false'),
         DeclareLaunchArgument(
             'path_transient_local', default_value='false',
             description='true when the path publisher is transient-local (latched)'),

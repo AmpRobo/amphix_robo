@@ -12,5 +12,10 @@ float32[] right
 float32[] up
 float32[] down
 
+# Where the path without detours around agents is from there [m], to the left and up. Zero unless the
+# reference path is on such a detour.
+float32[] nominal_left
+float32[] nominal_up
+
 # Bit VelocityCommand.STEERING_* is set while a detour to that side stays turned down.
 uint16 closed_sides

@@ -43,7 +43,7 @@ ros2 launch planning_simulator planning_simulator.launch.py --show-args
 | `control` | `enable` / `disable` | `enable` | Starts `asr_sdm_control_manager` (kinematic controller) |
 | `teleop` | `enable` / `disable` | `disable` | Starts `asr_sdm_teleop` (joy driver + teleop node) |
 | `planning` | `enable` / `disable` | `disable` | Starts `asr_sdm_planning_manager` (topological replanning) |
-| `behavior` | `enable` / `disable` | `disable` | With `planning`: `amphix_behavior_planner` sets the speed along the trajectory and asks for detours around standing agents (`use_detours:=false`: speed only) |
+| `behavior` | `enable` / `disable` | `disable` | With `planning`: `amphix_behavior_planner` sets the speed along the trajectory and asks for detours around agents on the path (`use_detours:=false`: speed only) |
 | `log_collector` | `enable` / `disable` | `enable` | Starts `asr_sdm_log_collector` (merged rotating logs under `~/log/vehicle`) |
 | `forge_bridge` | `enable` / `disable` | `enable` | Starts `amphix_forge_bridge`: the simulated robot shows up in AmphiX Forge, see below |
 | `broker_username`, `broker_password` | text | `forge_bridge` in `config/planning_simulator.yaml` | MQTT login of the bridge |
@@ -199,7 +199,7 @@ ros2 launch planning_simulator planning_simulator.launch.py --show-args
 | `control` | `enable` / `disable` | `enable` | 启动 `asr_sdm_control_manager`（运动学控制器） |
 | `teleop` | `enable` / `disable` | `disable` | 启动 `asr_sdm_teleop`（手柄驱动 + teleop 节点） |
 | `planning` | `enable` / `disable` | `disable` | 启动 `asr_sdm_planning_manager`（拓扑重规划） |
-| `behavior` | `enable` / `disable` | `disable` | 与 `planning` 一起使用：由 `amphix_behavior_planner` 决定沿轨迹的速度，并请求绕开静止物体（`use_detours:=false`：只控制速度） |
+| `behavior` | `enable` / `disable` | `disable` | 与 `planning` 一起使用：由 `amphix_behavior_planner` 决定沿轨迹的速度，并请求绕开路径上的物体（`use_detours:=false`：只控制速度） |
 | `log_collector` | `enable` / `disable` | `enable` | 启动 `asr_sdm_log_collector`（合并滚动日志，目录 `~/log/vehicle`） |
 | `forge_bridge` | `enable` / `disable` | `enable` | 启动 `amphix_forge_bridge`：在 AmphiX Forge 中显示仿真机器人，见下文 |
 | `broker_username`、`broker_password` | 文本 | `config/planning_simulator.yaml` 的 `forge_bridge` | bridge 的 MQTT 用户名和密码 |

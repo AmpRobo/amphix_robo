@@ -102,6 +102,9 @@ struct CorridorSample
   double right = 0.0;
   double up = 0.0;
   double down = 0.0;
+  // From the path to the nominal one.
+  double nominal_left = 0.0;
+  double nominal_up = 0.0;
 };
 
 struct CorridorLimits
@@ -148,7 +151,8 @@ inline CorridorSample corridorAt(
   };
   return CorridorSample{
     room(frame.left, limits.half_width), room(-frame.left, limits.half_width),
-    room(frame.up, limits.half_height), room(-frame.up, limits.half_height)};
+    room(frame.up, limits.half_height), room(-frame.up, limits.half_height),
+    -moved.dot(frame.left), -moved.dot(frame.up)};
 }
 
 }  // namespace amphix

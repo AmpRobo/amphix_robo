@@ -417,6 +417,19 @@ TEST_F(VelocityPomdpTest, FreeRoadRewardAndGoal)
   EXPECT_LT(reward, -100.0);
 }
 
+TEST_F(VelocityPomdpTest, NoiseOfOneStepIsNotWhatAnAgentGoesOnWith)
+{
+  auto ctx = straightContext(1.0, 0.0);
+  ctx->agents.push_back(
+    agent(Vec3(5, 3, 0), Vec3(0.1, 0, 0), {ReferencePath({Vec3(5, 3, 0), Vec3(9, 3, 0)})}));
+  for (const int intention : {0, 1}) {  // along the path, constant velocity
+    VelocityState s = start(ctx, {intention});
+    model.stepAgent(s.agents[0], 2.0, 0.0);
+    EXPECT_GT(s.agents[0].position.x(), 5.1);
+    EXPECT_NEAR((s.agents[0].velocity - Vec3(0.1, 0, 0)).norm(), 0.0, 1e-9);
+  }
+}
+
 TEST_F(VelocityPomdpTest, AgentIntentions)
 {
   auto ctx = straightContext(0.0, 0.0);
