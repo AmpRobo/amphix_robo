@@ -7,6 +7,7 @@
 /// one BehaviorPlanner at a time.
 
 #include <cstdint>
+#include <deque>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -87,8 +88,10 @@ public:
   BehaviorPlanner(const BehaviorPlanner &) = delete;
   BehaviorPlanner & operator=(const BehaviorPlanner &) = delete;
 
-  /// New reference path; the robot is re-projected onto it at the next plan().
-  void setPath(const std::vector<Vec3> & points);
+  /// New reference path; the robot is re-projected onto it at the next plan(). `times` [s], one per
+  /// point, are those of the trajectory the robot follows: it can be slowed down, not sped up.
+  /// Without them the robot is taken to reach max_speed everywhere.
+  void setPath(const std::vector<Vec3> & points, const std::vector<double> & times = {});
   const ReferencePath & path() const { return path_; }
 
   /// One cycle: update the intention beliefs with `agents` observed at `stamp` [s], search,
@@ -106,6 +109,9 @@ public:
 
 private:
   ReferencePath::Projection projectRobot(const Vec3 & position);
+  /// Remember where the head has been, as far back as the body reaches, and lay the body there
+  /// where it is still behind the start of the path.
+  void updateTrace(const Vec3 & position);
   /// Target speed and steering targets one step ahead of `robot`, the state the command starts
   /// from (null when there is no path to plan on). Remembers the command for the next cycle.
   void finish(Decision & decision, const VelocityState * robot);
@@ -123,6 +129,7 @@ private:
   ReferencePath path_;
   bool has_progress_hint_ = false;
   double progress_hint_ = 0.0;
+  std::deque<Vec3> trace_;  ///< positions of the head, latest first
   PlanningContextConstPtr last_context_;
   PlanningContextConstPtr start_context_;
   /// Command the robot carries out while the next one is searched for. Empty when it follows no

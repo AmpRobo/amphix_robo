@@ -214,7 +214,10 @@ With `use_behavior_planner:=true` (parameter `behavior.enable`, default false), 
 starts `amphix_behavior_planner`, and its `VelocityCommand` sets the speed along the trajectory:
 
 - `planning_manager_node` publishes `/planning/reference_path` (latched), the path to the goal
-  with its detours around obstacles, whenever that path changes shape.
+  with its detours around obstacles, whenever that path changes shape. Each pose is stamped with
+  when the trajectory gets there at its own speed, counted from the stamp of the path. From that the
+  behavior planner knows how fast the robot can be where: the trajectory is slow at both ends and
+  in turns, and no command makes it faster.
 - `traj_server` samples the B-spline on a trajectory clock `T` instead of the wall time, with
   `dT/dt = rate = min(1, target_speed / |v_ref|)`, ramped by `behavior.max_acceleration` and
   `behavior.max_deceleration`. The path is unchanged, and the robot is never faster than the
@@ -354,7 +357,8 @@ knot 状态精确固定。偏航/俯仰角速度在段内采样点上由 \(v, a\
 `amphix_behavior_planner`，由它的 `VelocityCommand` 决定沿轨迹的速度：
 
 - `planning_manager_node` 在路径形状变化时发布 `/planning/reference_path`（latched）：到终点的
-  完整路径，含绕障段。
+  完整路径，含绕障段。每个点的时间戳是轨迹按原速到达该点的时刻，从路径的时间戳算起。行为规划器
+  由此得知机器人在各处最快能有多快：轨迹在起点、终点和转弯处较慢，指令不能让它更快。
 - `traj_server` 按轨迹时钟 `T` 而不是墙钟采样 B-spline，
   `dT/dt = rate = min(1, target_speed / |v_ref|)`，变化率受 `behavior.max_acceleration` /
   `behavior.max_deceleration` 限制。路径不变，也不会比原轨迹更快。逻辑在 `trajectory_clock.hpp`。

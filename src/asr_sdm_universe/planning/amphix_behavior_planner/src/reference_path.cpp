@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <stdexcept>
 
 namespace amphix::behavior_planner
 {
@@ -16,21 +17,75 @@ constexpr double kMergeDistance = 1e-6;
 }  // namespace
 
 ReferencePath::ReferencePath(const std::vector<Vec3> & points)
+: ReferencePath(points, {})
 {
+}
+
+ReferencePath::ReferencePath(const std::vector<Vec3> & points, const std::vector<double> & times)
+{
+  if (!times.empty() && times.size() != points.size()) {
+    throw std::invalid_argument("a reference path needs one time per point, or none");
+  }
   points_.reserve(points.size());
   cumulative_.reserve(points.size());
-  for (const Vec3 & p : points) {
+  double time = 0.0;  // of the last point kept
+  for (std::size_t i = 0; i < points.size(); ++i) {
+    const Vec3 & p = points[i];
     if (!points_.empty()) {
       const double step = (p - points_.back()).norm();
       if (step < kMergeDistance) {
         continue;
       }
       cumulative_.push_back(cumulative_.back() + step);
+      if (!times.empty()) {
+        const double duration = times[i] - time;
+        speed_limits_.push_back(
+          duration > 0.0 ? step / duration : std::numeric_limits<double>::infinity());
+      }
     } else {
       cumulative_.push_back(0.0);
     }
     points_.push_back(p);
+    time = times.empty() ? 0.0 : times[i];
   }
+}
+
+double ReferencePath::speedLimitAt(double s) const
+{
+  return speed_limits_.empty() ? std::numeric_limits<double>::infinity() :
+         speed_limits_[segmentIndex(s)];
+}
+
+void ReferencePath::setHistory(const std::vector<Vec3> & points)
+{
+  history_.clear();
+  history_cumulative_.clear();
+  if (points_.size() < 2) {
+    return;
+  }
+  history_.push_back(points_.front());
+  history_cumulative_.push_back(0.0);
+  for (const Vec3 & p : points) {
+    const double step = (p - history_.back()).norm();
+    if (step < kMergeDistance) {
+      continue;
+    }
+    history_cumulative_.push_back(history_cumulative_.back() + step);
+    history_.push_back(p);
+  }
+  if (history_.size() < 2) {
+    history_.clear();
+    history_cumulative_.clear();
+  }
+}
+
+std::size_t ReferencePath::historyIndex(double s) const
+{
+  const auto it =
+    std::upper_bound(history_cumulative_.begin(), history_cumulative_.end(), -s);
+  const std::size_t i =
+    it == history_cumulative_.begin() ? 0 : std::distance(history_cumulative_.begin(), it) - 1;
+  return std::min(i, history_.size() - 2);
 }
 
 std::size_t ReferencePath::segmentIndex(double s) const
@@ -49,6 +104,12 @@ Vec3 ReferencePath::positionAt(double s) const
   if (points_.size() == 1) {
     return points_.front();
   }
+  if (s < 0.0 && !history_.empty()) {
+    const std::size_t k = historyIndex(s);
+    const double t =
+      (-s - history_cumulative_[k]) / (history_cumulative_[k + 1] - history_cumulative_[k]);
+    return history_[k] + t * (history_[k + 1] - history_[k]);
+  }
   const std::size_t i = segmentIndex(s);
   const double seg_len = cumulative_[i + 1] - cumulative_[i];
   const double t = (s - cumulative_[i]) / seg_len;  // < 0 or > 1 extends the end segments
@@ -59,6 +120,10 @@ Vec3 ReferencePath::tangentAt(double s) const
 {
   if (points_.size() < 2) {
     return Vec3::Zero();
+  }
+  if (s < 0.0 && !history_.empty()) {
+    const std::size_t k = historyIndex(s);
+    return (history_[k] - history_[k + 1]).normalized();
   }
   const std::size_t i = segmentIndex(s);
   return (points_[i + 1] - points_[i]).normalized();

@@ -27,7 +27,7 @@ using avp::VelocityPomdp;
 namespace
 {
 
-constexpr double kRadius = 0.25 + 0.3 + 0.2;  // robot, agent, margin
+constexpr double kRadius = 0.1 + 0.3 + 0.35;  // robot, agent, margin
 
 AgentContext standing(const Vec3 & position, const Vec3 & velocity = Vec3::Zero())
 {
@@ -259,8 +259,10 @@ TEST_F(DetourPlannerTest, NeedsDistanceToTurnAndToComeBack)
 TEST_F(DetourPlannerTest, WaitsForAnAgentThatMayStepAside)
 {
   // It stands still, but is expected to walk off to the left: pass on the right.
-  AgentContext agent = standing(Vec3(5, 0, 0));
-  agent.observation.predicted_paths.emplace_back(std::vector<Vec3>{Vec3(5, 0, 0), Vec3(5, 6, 0)});
+  // Close enough for the wait to cost more than the way around.
+  const double x = 4.5;
+  AgentContext agent = standing(Vec3(x, 0, 0));
+  agent.observation.predicted_paths.emplace_back(std::vector<Vec3>{Vec3(x, 0, 0), Vec3(x, 6, 0)});
   agent.observation.path_confidences = {1.0};
   agent.intentions = IntentionTracker::intentionsOf(agent.observation);
   agent.probabilities = IntentionTracker(ModelParams(), BeliefParams()).prior(agent.observation);

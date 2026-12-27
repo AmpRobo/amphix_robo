@@ -3,7 +3,8 @@
 /// agents (after Context-POMDP), solved on the CPU with HyP-DESPOT.
 ///
 /// Subscribes
-///   ~/input/path       nav_msgs/Path                              reference path; planning frame
+///   ~/input/path       nav_msgs/Path                              reference path; planning frame;
+///                                                    pose stamps: when its trajectory is there
 ///   ~/input/odometry   nav_msgs/Odometry                          pose, speed, heading = body +x
 ///   ~/input/objects    autoware_perception_msgs/PredictedObjects  agents and their predicted paths
 ///   ~/input/corridor   asr_sdm_planning_msgs/ReferenceCorridor   free space beside the path
@@ -110,6 +111,25 @@ double radiusOf(const Shape & shape, double fallback)
       break;
   }
   return r > 0.0 ? r : fallback;
+}
+
+/// When the trajectory passes each pose [s], from the stamps of the poses. Empty when they do not
+/// tell: many publishers leave them unset or give all poses the stamp of the path.
+std::vector<double> timesOf(const nav_msgs::msg::Path & path)
+{
+  std::vector<double> times;
+  times.reserve(path.poses.size());
+  for (const auto & pose : path.poses) {
+    const auto & first = path.poses.front().header.stamp;
+    const auto & stamp = pose.header.stamp;
+    times.push_back(
+      static_cast<double>(stamp.sec) - static_cast<double>(first.sec) +
+      1e-9 * (static_cast<double>(stamp.nanosec) - static_cast<double>(first.nanosec)));
+  }
+  if (times.empty() || !(times.back() > 0.0) || !std::is_sorted(times.begin(), times.end())) {
+    times.clear();
+  }
+  return times;
 }
 
 std_msgs::msg::ColorRGBA color(float r, float g, float b, float a)
@@ -220,6 +240,8 @@ private:
       declare_parameter<double>("model.speed_reward_factor", m.speed_reward_factor);
     m.decel_penalty = declare_parameter<double>("model.decel_penalty", m.decel_penalty);
     m.accel_penalty = declare_parameter<double>("model.accel_penalty", m.accel_penalty);
+    m.proximity_penalty =
+      declare_parameter<double>("model.proximity_penalty", m.proximity_penalty);
     m.collision_margin = declare_parameter<double>("model.collision_margin", m.collision_margin);
     m.stop_at_path_end = declare_parameter<bool>("model.stop_at_path_end", m.stop_at_path_end);
     m.goal_tolerance = declare_parameter<double>("model.goal_tolerance", m.goal_tolerance);
@@ -426,14 +448,18 @@ private:
       for (const auto & pose : path_msg->poses) {
         points.push_back(toVec3(pose.pose.position));
       }
+      std::vector<double> times = timesOf(*path_msg);
       // Publishers often repeat the same path; only a different one resets the progress hint.
-      if (points != path_points_ || path_msg->header.frame_id != frame_id_) {
-        planner_->setPath(points);
+      if (points != path_points_ || times != path_times_ || path_msg->header.frame_id != frame_id_)
+      {
+        planner_->setPath(points, times);
         path_points_ = std::move(points);
+        path_times_ = std::move(times);
         frame_id_ = path_msg->header.frame_id;
         RCLCPP_INFO(
-          get_logger(), "reference path: %zu poses, %.2f m, frame '%s'", path_msg->poses.size(),
-          planner_->path().length(), frame_id_.c_str());
+          get_logger(), "reference path: %zu poses, %.2f m, %s, frame '%s'",
+          path_msg->poses.size(), planner_->path().length(),
+          path_times_.empty() ? "no times" : "with times", frame_id_.c_str());
       }
     }
 
@@ -771,6 +797,7 @@ private:
 
   std::string frame_id_;
   std::vector<Vec3> path_points_;
+  std::vector<double> path_times_;
   double default_agent_radius_ = 0.3;
   double odometry_timeout_ = 0.5;
   double objects_timeout_ = 1.0;

@@ -23,9 +23,10 @@ struct RobotParams
   double max_speed = 0.4;     ///< [m/s] speed limit and reference speed (VEL_MAX)
   double acceleration = 0.3;  ///< [m/s^2] ACCELERATE action (ACC_SPEED)
   double deceleration = 0.4;  ///< [m/s^2] DECELERATE action (ACC_SPEED)
-  double front_length = 0.5;  ///< [m] reference point to front (CAR_FRONT)
-  double rear_length = 0.5;   ///< [m] reference point to rear (CAR_REAR)
-  double radius = 0.25;       ///< [m] half width of the robot body
+  /// The reference point is the odometry frame, in the head. The rest of the body follows it.
+  double front_length = 0.1;  ///< [m] reference point to nose (CAR_FRONT)
+  double rear_length = 1.1;   ///< [m] reference point to tail, along the body (CAR_REAR)
+  double radius = 0.1;        ///< [m] half width of the body, and how far it strays from the path
 };
 
 /// Steering: nine heading-rate actions relative to the reference path (left / center / right yaw
@@ -66,9 +67,12 @@ struct ModelParams
   double speed_reward_factor = 0.5;   ///< weight of the speed term (REWARD_FACTOR_VEL)
   double decel_penalty = 0.1;         ///< cost of a DECELERATE action (ActionPenalty)
   double accel_penalty = 0.0;         ///< cost of an ACCELERATE action
+  /// Per step with an agent right next to the body; falls to 0 at collision_margin. Makes the
+  /// robot wait where the agent will not come close, and pass beside one if it has to.
+  double proximity_penalty = 10.0;
 
   // Collision and path end.
-  double collision_margin = 0.2;      ///< [m] added to robot + agent radii
+  double collision_margin = 0.35;     ///< [m] kept to agents, beyond robot + agent radii
   bool stop_at_path_end = true;       ///< the path end is a stop line (else: a moving horizon)
   double goal_tolerance = 0.2;        ///< [m] stopping this close to the end reaches the goal
   double goal_deceleration = 0.2;     ///< [m/s^2] braking curve of the reference speed near the end
@@ -83,7 +87,7 @@ struct ModelParams
   double obs_speed_resolution = 0.1;
 
   // Rollout (default) policy.
-  double policy_lateral_buffer = 0.3;  ///< [m] extra lateral clearance treated as blocking
+  double policy_lateral_buffer = 0.3;  ///< [m] extra lateral clearance, to steer around agents
   double policy_gap_buffer = 0.5;      ///< [m] gap kept to a blocking agent
 };
 

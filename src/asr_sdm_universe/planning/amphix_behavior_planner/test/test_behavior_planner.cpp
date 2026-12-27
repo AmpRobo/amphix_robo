@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -16,6 +17,7 @@ using avp::AgentObservation;
 using avp::Decision;
 using avp::DecisionMode;
 using avp::PlannerParams;
+using avp::ReferencePath;
 using avp::RobotObservation;
 using avp::Vec3;
 using avp::BehaviorPlanner;
@@ -221,7 +223,7 @@ TEST(BehaviorPlanner, BrakesForObstacleAhead)
   BehaviorPlanner planner(testParams());
   planner.setPath(straightPath(20.0));
   // Clearance 0.25 m at 0.4 m/s: braking now needs 0.2 m, one more step at speed would not stop.
-  const Decision d = planner.plan(robotAt(0.0, 0.4), {standingAgent(1, Vec3(1.5, 0, 0))}, 0.0);
+  const Decision d = planner.plan(robotAt(0.0, 0.4), {standingAgent(1, Vec3(1.1, 0, 0))}, 0.0);
   EXPECT_EQ(d.mode, DecisionMode::kPomdp);
   EXPECT_EQ(d.num_agents, 1);
   EXPECT_EQ(d.action, VelocityPomdp::kDecelerate);
@@ -293,7 +295,7 @@ TEST(BehaviorPlanner, ClosedLoopLetsCrossingAgentPass)
   agent.path_confidences = {1.0};
 
   double min_gap = 1e9;
-  bool stopped = false;
+  double slowest = v;
   for (int k = 0; k < 30; ++k) {
     const Decision d = planner.plan(robotAt(x, v), {agent}, k * dt);
     ASSERT_NE(d.mode, DecisionMode::kEmergencyStop) << "cycle " << k;
@@ -308,11 +310,11 @@ TEST(BehaviorPlanner, ClosedLoopLetsCrossingAgentPass)
         (x - robot_params.rear_length) - agent.position.x(), 0.0});
     const double gap = std::hypot(dx, agent.position.y()) - robot_params.radius - agent.radius;
     min_gap = std::min(min_gap, gap);
-    stopped = stopped || v <= planner.params().model.stop_speed;
+    slowest = std::min(slowest, v);
   }
-  // Waits in front of the crossing (about collision_margin away), then drives through it.
-  EXPECT_GT(min_gap, 0.0);
-  EXPECT_TRUE(stopped);
+  // Holds back in front of the crossing until the agent has passed, then drives through it.
+  EXPECT_GT(min_gap, 0.5 * planner.params().model.collision_margin);
+  EXPECT_LT(slowest, 0.2);
   EXPECT_GT(x, 2.5);
 }
 
@@ -347,7 +349,8 @@ TEST(BehaviorPlanner, ClosedLoopSteersAroundStandingAgent)
   const SimRobot waited = run(speedOnlyParams(), 30, &gap, &offset);
   EXPECT_GT(gap, 0.0);
   EXPECT_DOUBLE_EQ(offset, 0.0);
-  EXPECT_LT(waited.s, blocker.position.x() - 1.0);
+  // The nose stops outside of the margin: 0.35 m, and the radii.
+  EXPECT_LT(waited.s, blocker.position.x() - 0.85);
   EXPECT_LT(waited.v, 0.05);
 
   const SimRobot passed = run(testParams(), 45, &gap, &offset);
@@ -366,7 +369,7 @@ TEST(BehaviorPlanner, CommandsFollowOnFromThePreviousOne)
   const double step = p.model.robot.deceleration * p.model.step_duration;
 
   // The first command has none to follow: the robot keeps its speed until then.
-  const AgentObservation blocker = standingAgent(1, Vec3(1.6, 0, 0));
+  const AgentObservation blocker = standingAgent(1, Vec3(1.2, 0, 0));
   const Decision first = planner.plan(robotAt(0.0, 0.4), {blocker}, 0.0);
   ASSERT_EQ(first.action, VelocityPomdp::kDecelerate);
   EXPECT_NEAR(first.start_speed, 0.4, 1e-9);
@@ -383,12 +386,59 @@ TEST(BehaviorPlanner, CommandsFollowOnFromThePreviousOne)
   EXPECT_NEAR(second.target_speed, first.target_speed - step, 1e-9);
 }
 
+TEST(BehaviorPlanner, DoesNotHoldBackTheTrajectory)
+{
+  // The trajectory speeds up slowly, from 0.1 to 0.3 m/s over 10 m. A target at the present speed
+  // would keep the robot from going along.
+  std::vector<Vec3> points{Vec3::Zero()};
+  std::vector<double> times{0.0};
+  while (points.back().x() < 20.0) {
+    const double v = std::min(0.1 + 0.02 * points.back().x(), 0.3);
+    points.push_back(points.back() + Vec3(0.1, 0.0, 0.0));
+    times.push_back(times.back() + 0.1 / v);
+  }
+  BehaviorPlanner planner(speedOnlyParams());
+  planner.setPath(points, times);
+  const ReferencePath path(points, times);
+  double t = 0.0;
+  for (const double x : {1.0, 4.0, 8.0}) {
+    const Decision d = planner.plan(robotAt(x, path.speedLimitAt(x)), {}, t += 0.33);
+    EXPECT_EQ(d.mode, DecisionMode::kPomdp);
+    EXPECT_GT(d.target_speed, path.speedLimitAt(x + 0.3)) << VelocityPomdp::actionName(d.action);
+    EXPECT_NEAR(d.value, 0.0, 0.1);  // nothing better to be had
+  }
+}
+
+TEST(BehaviorPlanner, SearchThreadsAgreeOnADistantCollision)
+{
+  // The trajectory gets slow behind the crossing at x = 5. The head would be past it long before
+  // the agent, which comes after 10 s, but the tail would not. The robot has to stop now.
+  std::vector<Vec3> points{Vec3(0, 0, 0), Vec3(5, 0, 0), Vec3(5.5, 0, 0), Vec3(20, 0, 0)};
+  std::vector<double> times{0.0, 12.5, 14.5, 14.5 + 14.5 / 0.15};
+  const Vec3 velocity(0.0, 0.4, 0.0);
+  AgentObservation agent = standingAgent(1, Vec3(5, 0, 0) - 10.0 * velocity);
+  agent.velocity = velocity;
+  agent.predicted_paths.emplace_back(
+    std::vector<Vec3>{agent.position, agent.position + 20.0 * velocity});
+  agent.path_confidences = {1.0};
+  for (const int threads : {1, 4}) {
+    PlannerParams p = speedOnlyParams();
+    p.solver.num_threads = threads;
+    p.solver.num_scenarios = 50;
+    BehaviorPlanner planner(p);
+    planner.setPath(points, times);
+    const Decision d = planner.plan(robotAt(3.95, 0.4), {agent}, 0.0);
+    EXPECT_EQ(d.action, VelocityPomdp::kDecelerate) << threads << " threads";
+    EXPECT_LT(d.value, -4.0) << threads << " threads";  // what waiting costs
+  }
+}
+
 TEST(BehaviorPlanner, DoesNotCreepBelowTheStopSpeed)
 {
   BehaviorPlanner planner(speedOnlyParams());
   planner.setPath(straightPath(20.0));
   // 5 cm in front of the collision zone, all but stopped: whatever keeps it there is a stop.
-  const Decision d = planner.plan(robotAt(0.0, 0.01), {standingAgent(1, Vec3(1.3, 0, 0))}, 0.0);
+  const Decision d = planner.plan(robotAt(0.0, 0.01), {standingAgent(1, Vec3(0.9, 0, 0))}, 0.0);
   ASSERT_NE(d.action, VelocityPomdp::kAccelerate);
   EXPECT_DOUBLE_EQ(d.target_speed, 0.0);
 }
@@ -399,8 +449,8 @@ TEST(BehaviorPlanner, BrakesWhenItWillStartInTheCollisionZone)
   p.command_latency = 0.25;
   BehaviorPlanner planner(p);
   planner.setPath(straightPath(20.0));
-  // The zone starts at 1.25 m from the reference point: 5 cm to go, 10 cm travelled until then.
-  Decision d = planner.plan(robotAt(0.0, 0.4), {standingAgent(1, Vec3(1.3, 0, 0))}, 0.0);
+  // The zone starts at 0.85 m from the reference point: 5 cm to go, 10 cm travelled until then.
+  Decision d = planner.plan(robotAt(0.0, 0.4), {standingAgent(1, Vec3(0.9, 0, 0))}, 0.0);
   EXPECT_EQ(d.mode, DecisionMode::kPomdp);
   EXPECT_EQ(d.action, VelocityPomdp::kDecelerate);
   EXPECT_LT(d.target_speed, 0.4);
@@ -472,16 +522,112 @@ TEST(BehaviorPlanner, EmergencyStopAndGoal)
   BehaviorPlanner planner(testParams());
   planner.setPath(straightPath(10.0));
 
-  // Agent already overlapping the robot body.
+  // Agent right in front of the nose.
   Decision d = planner.plan(robotAt(2.0, 0.3), {standingAgent(1, Vec3(2.8, 0, 0))}, 0.0);
   EXPECT_EQ(d.mode, DecisionMode::kEmergencyStop);
   EXPECT_DOUBLE_EQ(d.target_speed, 0.0);
+
+  // Touching the tail, a metre behind the head.
+  d = planner.plan(robotAt(2.0, 0.3), {standingAgent(1, Vec3(1.0, 0.3, 0))}, 0.2);
+  EXPECT_EQ(d.mode, DecisionMode::kEmergencyStop);
+
+  // Close beside the tail: stopping would only keep it there.
+  d = planner.plan(robotAt(2.0, 0.3), {standingAgent(1, Vec3(1.0, 0.65, 0))}, 0.3);
+  EXPECT_EQ(d.mode, DecisionMode::kPomdp);
+  EXPECT_NE(d.action, VelocityPomdp::kDecelerate);
 
   // At the end of the path: brake.
   d = planner.plan(robotAt(9.9, 0.2), {}, 0.4);
   EXPECT_EQ(d.mode, DecisionMode::kGoalReached);
   EXPECT_EQ(d.action, VelocityPomdp::kDecelerate);
   EXPECT_LT(d.target_speed, 0.2);
+}
+
+TEST(BehaviorPlanner, KnowsWhereTheBodyIsOnANewPath)
+{
+  PlannerParams p = speedOnlyParams();
+  p.solver.planning_time = 0.02;
+  BehaviorPlanner planner(p);
+  planner.setPath(straightPath(5.0));
+  const double dt = p.model.step_duration;
+  double t = 0.0;
+  for (double x = 1.0; x < 3.01; x += 0.1, t += dt) {
+    planner.plan(robotAt(x, 0.3), {}, t);
+  }
+  // From here on along +y. The body is still on the old path.
+  planner.setPath({Vec3(3, 0, 0), Vec3(3, 8, 0)});
+  RobotObservation turned = robotAt(3.0, 0.3);
+  turned.position.y() = 0.1;
+  turned.heading = Vec3::UnitY();
+  const Decision behind = planner.plan(turned, {standingAgent(1, Vec3(3, -0.9, 0))}, t);
+  EXPECT_EQ(behind.mode, DecisionMode::kPomdp) << "straight behind the head is nobody's body";
+  const Decision at_tail = planner.plan(turned, {standingAgent(2, Vec3(2.1, -0.3, 0))}, t + dt);
+  EXPECT_EQ(at_tail.mode, DecisionMode::kEmergencyStop);
+
+  // Put elsewhere: the old track means nothing there.
+  RobotObservation moved = robotAt(3.0, 0.0);
+  moved.position.y() = 5.0;
+  moved.heading = Vec3::UnitY();
+  const Decision elsewhere =
+    planner.plan(moved, {standingAgent(3, Vec3(2.1, -0.3, 0))}, t + 2.0 * dt);
+  EXPECT_EQ(elsewhere.mode, DecisionMode::kPomdp);
+}
+
+TEST(BehaviorPlanner, ClosedLoopKeepsTheBodyOutOfACrossing)
+{
+  // An agent crosses at x = 5 at 0.4 m/s, on the path `delay` seconds after the start, and does
+  // not look out for the robot. The nose would be there after 5 s, the tail 3 s later. Whether the
+  // robot goes first or waits, moving or stopped, nothing of its body may be touched. `slow` is
+  // the speed of its trajectory from the crossing on, which no command makes faster.
+  const auto run = [](double delay, double slow, double * time) {
+      PlannerParams params = speedOnlyParams();
+      params.solver.planning_time = 0.1;
+      BehaviorPlanner planner(params);
+      const ReferencePath path(
+        {Vec3(0, 0, 0), Vec3(5, 0, 0), Vec3(20, 0, 0)}, {0.0, 12.5, 12.5 + 15.0 / slow});
+      planner.setPath(path.points(), {0.0, 12.5, 12.5 + 15.0 / slow});
+      const avp::RobotParams & rp = params.model.robot;
+      const double dt = params.model.step_duration;
+      const Vec3 velocity(0.0, 0.4, 0.0);
+      double x = 2.9;
+      double v = 0.4;
+      double min_gap = std::numeric_limits<double>::infinity();
+      int cycle = 0;
+      for (; cycle < 60 && x - rp.rear_length < 5.4; ++cycle) {
+        AgentObservation agent = standingAgent(1, Vec3(5.0, 0.0, 0.0));
+        agent.position += (cycle * dt - delay) * velocity;
+        agent.velocity = velocity;
+        agent.predicted_paths.emplace_back(
+          std::vector<Vec3>{agent.position, agent.position + 10.0 * velocity});
+        agent.path_confidences = {1.0};
+        const Decision d = planner.plan(robotAt(x, v), {agent}, cycle * dt);
+        const double next = std::min(d.target_speed, path.speedLimitAt(x + v * dt));
+        constexpr int kSubsteps = 10;
+        for (int i = 1; i <= kSubsteps; ++i) {
+          const double h = dt * i / kSubsteps;
+          const double nose = x + rp.front_length + h * (v + 0.5 * h / dt * (next - v));
+          const Vec3 at = agent.position + h * velocity;
+          const double beside =
+            std::max({at.x() - nose, nose - rp.front_length - rp.rear_length - at.x(), 0.0});
+          min_gap = std::min(min_gap, std::hypot(beside, at.y()) - rp.radius - agent.radius);
+        }
+        x += 0.5 * (v + next) * dt;
+        v = next;
+      }
+      *time = cycle * dt;
+      return min_gap;
+    };
+  for (const double delay : {3.0, 5.5, 7.0, 8.0, 9.0, 12.0}) {
+    double time = 0.0;
+    const double gap = run(delay, 0.4, &time);
+    EXPECT_GT(gap, 0.05) << "crossing after " << delay << " s";
+    EXPECT_LT(time, 19.0) << "crossing after " << delay << " s";
+  }
+  // Going first would just work out at 0.4 m/s, but not at the speed the robot really has there.
+  for (const double delay : {9.0, 10.0, 11.0}) {
+    double time = 0.0;
+    EXPECT_GT(run(delay, 0.25, &time), 0.05) << "slower, crossing after " << delay << " s";
+  }
 }
 
 TEST(BehaviorPlanner, ConsecutiveCyclesUpdateBelief)
