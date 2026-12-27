@@ -72,6 +72,10 @@ TEST(Corridor, IsMeasuredFromTheNominalPath)
   const CorridorSample c = corridorAt(detour, kStraight, 5.0, limits, noObstacle, everywhere);
   EXPECT_NEAR(c.left, 0.4, 1e-9);
   EXPECT_NEAR(c.right, 1.6, 1e-9);
+  EXPECT_NEAR(c.nominal_left, -0.6, 1e-9);
+  EXPECT_NEAR(c.nominal_up, 0.0, 1e-9);
+  EXPECT_DOUBLE_EQ(
+    corridorAt(kStraight, kStraight, 5.0, limits, noObstacle, everywhere).nominal_left, 0.0);
   // Further out than allowed: only back.
   const ReferenceLine far({Vec3(0, 1.3, 0), Vec3(10, 1.3, 0)});
   EXPECT_DOUBLE_EQ(corridorAt(far, kStraight, 5.0, limits, noObstacle, everywhere).left, 0.0);

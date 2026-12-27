@@ -634,7 +634,9 @@ void VelocityPomdp::moveAgent(
           agent_ctx.observation.predicted_paths[intention.path_index];
         agent.progress += speed * dt;
         agent.position = path.positionAt(agent.progress);
-        agent.velocity = path.tangentAt(agent.progress) * speed;
+        // Not the speed of this step, which is off by noise: the velocity is what the agent is
+        // expected to go on with (freeDistance()).
+        agent.velocity = path.tangentAt(agent.progress) * agent.speed;
         break;
       }
     case IntentionType::kConstantVelocity: {

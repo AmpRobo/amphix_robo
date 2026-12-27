@@ -14,6 +14,7 @@
 #include <asr_sdm_trajectory_optimizer/hermite_optimizer.h>
 #include <bspline/non_uniform_bspline.h>
 
+#include <asr_sdm_planning_manager/keep_out.hpp>
 #include <asr_sdm_planning_manager/reference_corridor.hpp>
 #include <asr_sdm_planning_msgs/msg/detour_request.hpp>
 #include <asr_sdm_planning_msgs/msg/reference_corridor.hpp>
@@ -130,12 +131,6 @@ private:
   void publishReferencePath(double start_t, bool detour = false);
 
   /* detours around agents */
-  struct KeepOut
-  {
-    Eigen::Vector3d center;
-    double radius;  // [m] never closer
-    double margin;  // [m] rather further away than radius by this much
-  };
   // Agents of the last detour. They are not in the map, so a replan around an
   // obstacle has to be told about them too.
   vector<KeepOut> keep_outs_;
@@ -147,7 +142,8 @@ private:
   // Per steering side (VelocityCommand.STEERING_*), until when it is closed.
   std::array<rclcpp::Time, 9> side_closed_until_;
   rclcpp::Publisher<asr_sdm_planning_msgs::msg::ReferenceCorridor>::SharedPtr corridor_pub_;
-  void dropPassedKeepOuts(double t_now);
+  // Those the trajectory has passed at t_now, and those the agent has left.
+  void dropOldKeepOuts(double t_now);
   // No obstacle closer than clearance, as far as the map is known.
   bool clearOfObstacles(fast_planner::NonUniformBspline & traj, double clearance) const;
   // Smallest distance to a keep-out sphere; infinite without any.

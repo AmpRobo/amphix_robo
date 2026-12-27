@@ -138,6 +138,8 @@ if(BUILD_TESTING)
   ament_add_gtest(test_trajectory_clock test/test_trajectory_clock.cpp)
   ament_add_gtest(test_reference_corridor test/test_reference_corridor.cpp)
   target_link_libraries(test_reference_corridor Eigen3::Eigen)
+  ament_add_gtest(test_keep_out test/test_keep_out.cpp)
+  target_link_libraries(test_keep_out Eigen3::Eigen)
 endif()
 
 ament_package()

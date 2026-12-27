@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <vector>
 
@@ -39,6 +40,40 @@ AgentContext standing(const Vec3 & position, const Vec3 & velocity = Vec3::Zero(
   a.intentions = IntentionTracker::intentionsOf(a.observation);
   a.probabilities = IntentionTracker(ModelParams(), BeliefParams()).prior(a.observation);
   return a;
+}
+
+/// Walks at `velocity`, also by the predicted path, which is as likely as BeliefParams make it.
+AgentContext walking(const Vec3 & position, const Vec3 & velocity)
+{
+  AgentContext a = standing(position, velocity);
+  a.observation.predicted_paths.emplace_back(
+    std::vector<Vec3>{position, position + 10.0 * velocity});
+  a.observation.path_confidences = {1.0};
+  a.intentions = IntentionTracker::intentionsOf(a.observation);
+  a.probabilities = IntentionTracker(ModelParams(), BeliefParams()).prior(a.observation);
+  return a;
+}
+
+/// Closest that an agent keeping its velocity comes to the body, without the radii, while the head
+/// drives along the guide, `delay` seconds later than at full speed.
+double closestApproach(const Detour & detour, const AgentContext & agent, double delay = 0.0)
+{
+  std::vector<Vec3> points;
+  const Vec3 first = detour.guide[1] - detour.guide[0];
+  points.push_back(detour.guide.front() - 1.2 * first.normalized());  // the body on the path before
+  points.insert(points.end(), detour.guide.begin(), detour.guide.end());
+  const Vec3 last = points.back() - points[points.size() - 2];
+  points.push_back(points.back() + 10.0 * last.normalized());         // and after
+  const ReferencePath path(points);
+  double closest = std::numeric_limits<double>::infinity();
+  for (double t = 0.0; t < 40.0; t += 0.1) {
+    const double head = 1.2 + 0.4 * std::max(t - delay, 0.0);
+    const Vec3 p = agent.observation.position + t * agent.observation.velocity;
+    for (double s = head - 1.1; s <= head + 0.1; s += 0.05) {
+      closest = std::min(closest, (path.positionAt(s) - p).norm());
+    }
+  }
+  return closest;
 }
 
 /// Robot at x = 1 on a straight path along +x, at full speed.
@@ -91,6 +126,12 @@ TEST_F(DetourPlannerTest, RejectsBadParameters)
   p = DetourParams();
   p.lookahead = 0.0;
   EXPECT_THROW(DetourPlanner(ModelParams(), p, 0.95, 1), std::invalid_argument);
+  p = DetourParams();
+  p.timing_margin = -1.0;
+  EXPECT_THROW(DetourPlanner(ModelParams(), p, 0.95, 1), std::invalid_argument);
+  p = DetourParams();
+  p.urgent_margin = -0.1;
+  EXPECT_THROW(DetourPlanner(ModelParams(), p, 0.95, 1), std::invalid_argument);
 }
 
 TEST_F(DetourPlannerTest, NothingToGoAround)
@@ -102,10 +143,355 @@ TEST_F(DetourPlannerTest, NothingToGoAround)
   EXPECT_EQ(sideFor(contextWith({standing(Vec3(0.2, 0, 0))}), wide), VelocityPomdp::kCenter);
   EXPECT_EQ(sideFor(contextWith({standing(Vec3(8, 0, 0))}), wide), VelocityPomdp::kCenter);
   EXPECT_FALSE(planner.status().blocked);
-  // Walking: left to the speed.
+}
+
+TEST_F(DetourPlannerTest, LeavesAloneAgentsThatWillBeGone)
+{
+  const Corridor wide = corridor(1.0, 1.0);
+  // On the path now, but walking across it, or away faster than the robot follows.
   EXPECT_EQ(
-    sideFor(contextWith({standing(Vec3(5, 0, 0), Vec3(0, 0.4, 0))}), wide),
+    sideFor(contextWith({walking(Vec3(5, 0, 0), Vec3(0, 0.4, 0))}), wide), VelocityPomdp::kCenter);
+  EXPECT_FALSE(planner.status().blocked);
+  EXPECT_EQ(
+    sideFor(contextWith({walking(Vec3(4, 0, 0), Vec3(0.5, 0, 0))}), wide), VelocityPomdp::kCenter);
+  EXPECT_FALSE(planner.status().blocked);
+  // Gets to the path after the tail has left.
+  sideFor(contextWith({walking(Vec3(3, -6, 0), Vec3(0, 0.4, 0))}), wide);
+  EXPECT_FALSE(planner.status().blocked);
+}
+
+TEST_F(DetourPlannerTest, SeesWhereAnAgentIsGoingToBeInTheWay)
+{
+  const Corridor wide = corridor(1.0, 1.0);
+  // Beside the path, or beyond the lookahead, but on its way here.
+  sideFor(contextWith({walking(Vec3(7, 2.4, 0), Vec3(-0.2, -0.24, 0))}), wide);
+  EXPECT_TRUE(planner.status().blocked);
+  sideFor(contextWith({walking(Vec3(9, 0, 0), Vec3(-0.4, 0, 0))}), wide);
+  EXPECT_TRUE(planner.status().blocked);
+  // They would meet more than the lookahead ahead: later.
+  sideFor(contextWith({walking(Vec3(13, 0, 0), Vec3(-0.2, 0, 0))}), wide);
+  EXPECT_FALSE(planner.status().blocked);
+}
+
+TEST_F(DetourPlannerTest, GoesAroundAnOncomingAgentWhereTheyMeet)
+{
+  const AgentContext agent = walking(Vec3(9, 0, 0), Vec3(-0.4, 0, 0));
+  const PlanningContext ctx = contextWith({agent});
+  const auto detour = planner.makeDetour(ctx, corridor(1.0, 1.0), VelocityPomdp::kLeft);
+  ASSERT_TRUE(detour);
+  EXPECT_NEAR(detour->offset, kRadius + params.clearance, 1e-9);
+  // Halfway between them, and back on the path before where the agent is now.
+  const auto widest = std::max_element(
+    detour->guide.begin(), detour->guide.end(),
+    [](const Vec3 & a, const Vec3 & b) {return a.y() < b.y() - 1e-9;});
+  EXPECT_NEAR(widest->x(), 4.5, 0.8);
+  EXPECT_LT(detour->guide.back().x(), 9.0);
+  EXPECT_NE(sideFor(ctx, corridor(1.0, 1.0)), VelocityPomdp::kCenter);
+}
+
+TEST_F(DetourPlannerTest, KeepsTheWholeBodyClearOfMovingAgents)
+{
+  const Vec3 positions[] = {Vec3(9, 0, 0), Vec3(9, 0.4, 0), Vec3(7, 0, 0), Vec3(8, -0.5, 0)};
+  const Vec3 velocities[] = {Vec3(-0.2, 0, 0), Vec3(-0.4, 0, 0), Vec3(-0.6, 0, 0),
+    Vec3(-0.4, 0.05, 0), Vec3(-0.3, -0.05, 0), Vec3(-0.1, 0, 0)};
+  int found = 0;
+  for (const Vec3 & position : positions) {
+    for (const Vec3 & velocity : velocities) {
+      const AgentContext agent = walking(position, velocity);
+      for (const int side : {VelocityPomdp::kLeft, VelocityPomdp::kRight}) {
+        const auto detour =
+          planner.makeDetour(contextWith({agent}), corridor(1.5, 1.5), side);
+        if (!detour) {
+          continue;
+        }
+        ++found;
+        // On time, and late by less than the timing margin.
+        EXPECT_GE(closestApproach(*detour, agent), kRadius - 0.01)
+          << "from " << position.transpose() << " at " << velocity.transpose() << " side " << side;
+        EXPECT_GE(closestApproach(*detour, agent, 0.8), kRadius - 0.01)
+          << "from " << position.transpose() << " at " << velocity.transpose() << " side " << side;
+        // The trajectory planner checks the whole path against each place the agent takes, and
+        // refuses a detour that comes closer.
+        for (std::size_t i = 0; i < detour->keep_out.size(); ++i) {
+          for (const Vec3 & p : detour->guide) {
+            EXPECT_GE((p - detour->keep_out[i]).norm(), detour->keep_out_radius[i])
+              << "from " << position.transpose() << " at " << velocity.transpose() << " side "
+              << side;
+          }
+        }
+      }
+    }
+  }
+  EXPECT_GE(found, 30);
+}
+
+TEST_F(DetourPlannerTest, OvertakesOnlyWhereItCanSeeTheEnd)
+{
+  // At a third of the robot's speed it is left behind within sight, at most of it not.
+  const Corridor wide = corridor(1.0, 1.0);
+  const AgentContext slow = walking(Vec3(3.5, 0, 0), Vec3(0.13, 0, 0));
+  const auto detour = planner.makeDetour(contextWith({slow}), wide, VelocityPomdp::kLeft);
+  ASSERT_TRUE(detour);
+  EXPECT_GE(closestApproach(*detour, slow), kRadius - 0.01);
+  // It is not in the way there when it catches up with the robot at the end of the path.
+  EXPECT_TRUE(planner.makeDetour(contextWith({slow}, 10.0), wide, VelocityPomdp::kLeft));
+  const PlanningContext fast = contextWith({walking(Vec3(2.5, 0, 0), Vec3(0.33, 0, 0))});
+  EXPECT_FALSE(planner.makeDetour(fast, wide, VelocityPomdp::kLeft));
+  EXPECT_EQ(sideFor(fast, wide), VelocityPomdp::kCenter);
+  EXPECT_TRUE(planner.status().blocked);
+}
+
+TEST_F(DetourPlannerTest, DoesNotFollowAnAgentThatHardlyMoves)
+{
+  // Noise on its speed must not make it look as if it were walking on.
+  for (const double speed : {0.05, 0.1}) {
+    EXPECT_NE(
+      sideFor(contextWith({walking(Vec3(4, 0, 0), Vec3(speed, 0, 0))}), corridor(1.0, 1.0)),
+      VelocityPomdp::kCenter) << speed;
+  }
+}
+
+TEST_F(DetourPlannerTest, KeepOutsOfMovingAgentsEnd)
+{
+  const auto still = planner.makeDetour(
+    contextWith({standing(Vec3(5, 0, 0))}), corridor(1.0, 1.0), VelocityPomdp::kLeft);
+  ASSERT_TRUE(still);
+  ASSERT_EQ(still->keep_out_until.size(), 1u);
+  EXPECT_TRUE(std::isinf(still->keep_out_until[0]));
+
+  const AgentContext agent = walking(Vec3(9, 0, 0), Vec3(-0.4, 0, 0));
+  const auto detour =
+    planner.makeDetour(contextWith({agent}), corridor(1.0, 1.0), VelocityPomdp::kLeft);
+  ASSERT_TRUE(detour);
+  ASSERT_GT(detour->keep_out.size(), 2u);
+  ASSERT_EQ(detour->keep_out.size(), detour->keep_out_radius.size());
+  ASSERT_EQ(detour->keep_out.size(), detour->keep_out_until.size());
+  for (std::size_t i = 0; i < detour->keep_out.size(); ++i) {
+    EXPECT_LE(detour->keep_out_radius[i], kRadius + 1e-9);
+    // Not before the agent has been beside the body there: about 10 s from now, and not for long.
+    EXPECT_GT(detour->keep_out_until[i], 6.0);
+    EXPECT_LT(detour->keep_out_until[i], 16.0);
+  }
+}
+
+TEST_F(DetourPlannerTest, LeavesOutUnlikelyIntentions)
+{
+  const Corridor wide = corridor(1.0, 1.0);
+  AgentContext agent = walking(Vec3(5, 3, 0), Vec3(0, 0.3, 0));  // walks away from the path
+  agent.observation.predicted_paths.emplace_back(
+    std::vector<Vec3>{Vec3(5, 3, 0), Vec3(5, 0, 0), Vec3(4, 0, 0)});  // or comes, along it
+  agent.intentions = IntentionTracker::intentionsOf(agent.observation);
+  ASSERT_EQ(agent.intentions.size(), 4u);
+  agent.probabilities = {0.9, 0.05, 0.05, 0.0};
+  sideFor(contextWith({agent}), wide);
+  EXPECT_FALSE(planner.status().blocked);
+  agent.probabilities = {0.7, 0.2, 0.1, 0.0};
+  sideFor(contextWith({agent}), wide);
+  EXPECT_TRUE(planner.status().blocked);
+
+  // The most likely one counts, however many there are.
+  DetourParams strict;
+  strict.min_probability = 0.9;
+  DetourPlanner choosy(ModelParams(), strict, 0.95, 42);
+  choosy.plan(contextWith({walking(Vec3(7, 0, 0), Vec3(-0.4, 0, 0))}), wide, 0);
+  EXPECT_TRUE(choosy.status().blocked);
+}
+
+TEST_F(DetourPlannerTest, LeavesFastAgentsToTheSpeed)
+{
+  DetourParams only_standing;
+  only_standing.max_agent_speed = 0.15;
+  DetourPlanner planner_for_standing(ModelParams(), only_standing, 0.95, 42);
+  const Corridor wide = corridor(1.0, 1.0);
+  planner_for_standing.plan(contextWith({walking(Vec3(7, 0, 0), Vec3(-0.4, 0, 0))}), wide, 0);
+  EXPECT_FALSE(planner_for_standing.status().blocked);
+  planner_for_standing.plan(contextWith({standing(Vec3(5, 0, 0))}), wide, 0);
+  EXPECT_TRUE(planner_for_standing.status().blocked);
+}
+
+TEST_F(DetourPlannerTest, AgentsBeyondTheEndOfThePathAreNotOnIt)
+{
+  sideFor(contextWith({standing(Vec3(5, 0, 0))}, 4.0), corridor(1.0, 1.0));
+  EXPECT_FALSE(planner.status().blocked);
+}
+
+TEST_F(DetourPlannerTest, KnowsThatStandingInTheWayIsNoWayOut)
+{
+  // It walks into the waiting robot. That used to be free.
+  PlanningContext ctx = contextWith({walking(Vec3(6, 0, 0), Vec3(-0.4, 0, 0))});
+  ctx.robot_speed = 0.0;
+  sideFor(ctx, corridor(1.0, 1.0));
+  EXPECT_LT(planner.status().stay_value, -90.0);
+  EXPECT_GT(planner.status().best_value, -10.0);
+}
+
+TEST_F(DetourPlannerTest, AsksAtOnceWhenItIsUrgent)
+{
+  const Corridor wide = corridor(1.0, 1.0);
+  const auto now = planner.plan(
+    contextWith({walking(Vec3(5.5, 0.2, 0), Vec3(-0.4, 0, 0))}), wide, 0);
+  EXPECT_TRUE(planner.status().urgent);
+  EXPECT_TRUE(now);
+  // Time enough to make sure.
+  planner.reset();
+  EXPECT_FALSE(
+    planner.plan(contextWith({walking(Vec3(9, 0.2, 0), Vec3(-0.4, 0, 0))}), wide, 0));
+  EXPECT_FALSE(planner.status().urgent);
+  // An agent that stands still does not run into the robot.
+  planner.reset();
+  EXPECT_FALSE(planner.plan(contextWith({standing(Vec3(3.2, 0.4, 0))}), wide, 0));
+  EXPECT_FALSE(planner.status().urgent);
+}
+
+TEST_F(DetourPlannerTest, DoesNotWaitWhenAMovingAgentIsClose)
+{
+  // It would pass in front of the waiting robot, so staying is not urgent, only worth less.
+  const Corridor wide = corridor(1.0, 1.0);
+  const PlanningContext crossing = contextWith({walking(Vec3(3.2, 0.1, 0), Vec3(0, 0.08, 0))});
+  EXPECT_TRUE(planner.plan(crossing, wide, 0));
+  EXPECT_FALSE(planner.status().urgent);
+  EXPECT_EQ(planner.status().cycles, 1);
+  // One that stands there is not going anywhere, and one further away leaves time to make sure.
+  planner.reset();
+  EXPECT_FALSE(planner.plan(contextWith({standing(Vec3(3.2, 0.1, 0))}), wide, 0));
+  EXPECT_EQ(planner.status().cycles, 1);
+  planner.reset();
+  EXPECT_FALSE(planner.plan(contextWith({walking(Vec3(8.5, 0, 0), Vec3(-0.3, 0, 0))}), wide, 0));
+  EXPECT_EQ(planner.status().cycles, 1);
+}
+
+TEST_F(DetourPlannerTest, PassesCloselyRatherThanBeingRunInto)
+{
+  // Room to pass the agent without touching it, but not with the margin.
+  const Corridor narrow = corridor(0.55, 0.55, 0.0, 0.0);
+  const double contact = 0.1 + 0.3;
+  const AgentContext agent = walking(Vec3(5.5, 0, 0), Vec3(-0.4, 0, 0));
+  EXPECT_FALSE(planner.makeDetour(contextWith({agent}), narrow, VelocityPomdp::kLeft));
+  const auto detour = planner.plan(contextWith({agent}), narrow, 0);
+  ASSERT_TRUE(detour);
+  EXPECT_TRUE(planner.status().urgent);
+  EXPECT_TRUE(planner.status().tight);
+  EXPECT_NEAR(detour->offset, contact + 2.0 * params.urgent_margin, 1e-9);
+  EXPECT_GE(closestApproach(*detour, agent), contact + params.urgent_margin - 0.01);
+  for (const double radius : detour->keep_out_radius) {
+    EXPECT_LE(radius, contact + params.urgent_margin + 1e-9);
+  }
+
+  // With enough room it keeps the margin.
+  planner.reset();
+  const auto wide = planner.plan(contextWith({agent}), corridor(1.0, 1.0), 0);
+  ASSERT_TRUE(wide);
+  EXPECT_TRUE(planner.status().urgent);
+  EXPECT_FALSE(planner.status().tight);
+  EXPECT_NEAR(wide->offset, kRadius + params.clearance, 1e-9);
+}
+
+TEST_F(DetourPlannerTest, IsNotRefusedForACentimetreWhenThereIsNoTime)
+{
+  // The trajectory planner aims for radius + margin, and refuses what comes closer than the radius.
+  const Corridor wide = corridor(1.0, 1.0);
+  const double contact = 0.1 + 0.3;
+  const auto close = planner.plan(
+    contextWith({walking(Vec3(5.5, 0, 0), Vec3(-0.4, 0, 0))}), wide, 0);
+  ASSERT_TRUE(close);
+  ASSERT_FALSE(close->keep_out.empty());
+  ASSERT_EQ(close->keep_out.size(), close->keep_out_radius.size());
+  ASSERT_EQ(close->keep_out.size(), close->keep_out_until.size());
+  const auto most = std::max_element(close->keep_out_radius.begin(), close->keep_out_radius.end());
+  EXPECT_NEAR(*most, contact + params.urgent_margin, 1e-9);
+  EXPECT_NEAR(*most + close->keep_out_margin, kRadius + params.clearance, 1e-9);
+  // Nothing is left of the moments in which the agent is further away than that already.
+  for (double x = 5.2; x < 5.8; x += 0.05) {
+    planner.reset();
+    const auto detour = planner.plan(
+      contextWith({walking(Vec3(x, 0, 0), Vec3(-0.4, 0, 0))}), wide, 0);
+    ASSERT_TRUE(detour);
+    for (const double radius : detour->keep_out_radius) {
+      EXPECT_GT(radius, 0.0);
+    }
+  }
+
+  // With time for another try, or around one that stands still, the usual distance has to be kept.
+  std::optional<Detour> usual;
+  for (const AgentContext & agent :
+    {walking(Vec3(9, 0, 0), Vec3(-0.4, 0, 0)), standing(Vec3(4, 0.2, 0))})
+  {
+    planner.reset();
+    for (int k = 0; k < params.commit_cycles; ++k) {
+      usual = planner.plan(contextWith({agent}), wide, 0);
+    }
+    ASSERT_TRUE(usual);
+    EXPECT_NEAR(
+      *std::max_element(usual->keep_out_radius.begin(), usual->keep_out_radius.end()), kRadius,
+      1e-9);
+    EXPECT_NEAR(usual->keep_out_margin, params.clearance, 1e-9);
+  }
+}
+
+TEST_F(DetourPlannerTest, PassesCloselyOnlyWhenItIsUrgent)
+{
+  const Corridor narrow = corridor(0.55, 0.55, 0.0, 0.0);
+  // Still far away: there may be more room further on.
+  EXPECT_EQ(
+    sideFor(contextWith({walking(Vec3(9, 0, 0), Vec3(-0.4, 0, 0))}), narrow),
     VelocityPomdp::kCenter);
+  EXPECT_TRUE(planner.status().blocked);
+  EXPECT_FALSE(planner.status().urgent);
+  // In front of one that stands still, or walks across, waiting is fine.
+  EXPECT_EQ(sideFor(contextWith({standing(Vec3(3.4, 0, 0))}), narrow), VelocityPomdp::kCenter);
+  EXPECT_TRUE(planner.status().blocked);
+  EXPECT_FALSE(planner.status().urgent);
+  EXPECT_EQ(
+    sideFor(contextWith({walking(Vec3(4, -1.5, 0), Vec3(0, 0.2, 0))}), narrow),
+    VelocityPomdp::kCenter);
+  EXPECT_FALSE(planner.status().urgent);
+}
+
+TEST_F(DetourPlannerTest, ANewDetourTakesThePlaceOfTheOldOne)
+{
+  // On a detour 0.8 m to the right, and the agent has come over to that side.
+  PlanningContext ctx = contextWith({walking(Vec3(9, -0.6, 0), Vec3(-0.3, 0, 0))});
+  std::vector<Vec3> points;
+  Corridor c;
+  c.start = 1.0;
+  c.spacing = 0.25;
+  const auto side = [](double x) {
+      const auto ramp = [](double t) {return 0.5 * (1.0 - std::cos(M_PI * std::clamp(t, 0.0, 1.0)));};
+      return -0.8 * std::min(ramp(x / 2.0), ramp((10.0 - x) / 2.0));
+    };
+  for (double x = 0.0; x <= 30.0; x += 0.1) {
+    points.emplace_back(x, side(x), 0.0);
+  }
+  ctx.path = ReferencePath(points);
+  for (int i = 0; i <= 44; ++i) {
+    const double s = c.start + i * c.spacing;
+    const double y = ctx.path.positionAt(s).y();
+    c.bounds.push_back(Corridor::Bounds{1.0 - y, 1.0 + y, 0.5, 0.5});
+    const ReferencePath::Frame frame = ctx.path.frameAt(s);
+    c.nominal.push_back(Corridor::Offset{-y * frame.left.y(), 0.0});
+  }
+  const auto detour = planner.makeDetour(ctx, c, VelocityPomdp::kLeft);
+  ASSERT_TRUE(detour);
+  // Counted from the path without detours: just enough to pass the agent.
+  EXPECT_NEAR(detour->offset, kRadius + params.clearance - 0.6, 0.02);
+  double highest = -1.0;
+  for (const Vec3 & p : detour->guide) {
+    highest = std::max(highest, p.y());
+  }
+  EXPECT_NEAR(highest, detour->offset, 0.05);
+  EXPECT_NEAR(detour->guide.front().y(), ctx.path.positionAt(1.0).y(), 1e-9);
+  EXPECT_NEAR(detour->guide.back().y(), 0.0, 0.06);
+  EXPECT_GE(closestApproach(*detour, ctx.agents.front()), kRadius - 0.01);
+
+  // Where the path does not come back in sight, the detour comes back to it.
+  for (Corridor::Offset & offset : c.nominal) {
+    offset.left = 0.8;
+  }
+  const auto to_path = planner.makeDetour(ctx, c, VelocityPomdp::kLeft);
+  if (to_path) {
+    const ReferencePath::Projection end = ctx.path.project(to_path->guide.back());
+    EXPECT_LT(end.distance, 0.01);
+  }
 }
 
 TEST_F(DetourPlannerTest, PassesOnTheShorterSide)
@@ -260,7 +646,7 @@ TEST_F(DetourPlannerTest, WaitsForAnAgentThatMayStepAside)
 {
   // It stands still, but is expected to walk off to the left: pass on the right.
   // Close enough for the wait to cost more than the way around.
-  const double x = 4.5;
+  const double x = 4.0;
   AgentContext agent = standing(Vec3(x, 0, 0));
   agent.observation.predicted_paths.emplace_back(std::vector<Vec3>{Vec3(x, 0, 0), Vec3(x, 6, 0)});
   agent.observation.path_confidences = {1.0};
@@ -284,4 +670,20 @@ TEST(Corridor, InterpolatesConservatively)
   EXPECT_TRUE(c.fits(9.0, -0.8, 0.3));
   EXPECT_FALSE(c.fits(9.0, 0.7, 0.0));
   EXPECT_FALSE(c.fits(9.0, 0.0, -0.25));
+}
+
+TEST(Corridor, KnowsWhereTheNominalPathIs)
+{
+  Corridor c;
+  EXPECT_DOUBLE_EQ(c.nominalAt(3.0).left, 0.0);
+  EXPECT_DOUBLE_EQ(c.end(), 0.0);
+  c.start = 2.0;
+  c.spacing = 0.5;
+  c.bounds.resize(3);
+  c.nominal = {{0.0, 0.0}, {0.4, -0.2}, {0.8, -0.2}};
+  EXPECT_DOUBLE_EQ(c.end(), 3.0);
+  EXPECT_DOUBLE_EQ(c.nominalAt(1.0).left, 0.0);
+  EXPECT_NEAR(c.nominalAt(2.25).left, 0.2, 1e-12);
+  EXPECT_NEAR(c.nominalAt(2.25).up, -0.1, 1e-12);
+  EXPECT_DOUBLE_EQ(c.nominalAt(9.0).left, 0.8);
 }

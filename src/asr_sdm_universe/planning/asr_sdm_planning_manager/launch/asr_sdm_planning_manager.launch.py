@@ -42,7 +42,7 @@ def generate_launch_description():
         description="autoware_perception_msgs/PredictedObjects for the behavior planner")
     use_detours_arg = DeclareLaunchArgument(
         "use_detours", default_value="true",
-        description="With use_behavior_planner: go around agents standing on the path")
+        description="With use_behavior_planner: go around agents on the path")
     use_behavior_planner = LaunchConfiguration("use_behavior_planner")
     behavior_enable = {
         "behavior.enable": ParameterValue(use_behavior_planner, value_type=bool)}

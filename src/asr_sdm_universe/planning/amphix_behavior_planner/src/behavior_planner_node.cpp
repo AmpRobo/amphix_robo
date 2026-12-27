@@ -343,16 +343,20 @@ private:
     const bool enabled = declare_parameter<bool>("detour.enabled", false);
     d.lookahead = declare_parameter<double>("detour.lookahead", d.lookahead);
     d.max_agent_speed = declare_parameter<double>("detour.max_agent_speed", d.max_agent_speed);
+    d.min_probability = declare_parameter<double>("detour.min_probability", d.min_probability);
+    d.timing_margin = declare_parameter<double>("detour.timing_margin", d.timing_margin);
     d.clearance = declare_parameter<double>("detour.clearance", d.clearance);
     d.min_turn_radius = declare_parameter<double>("detour.min_turn_radius", d.min_turn_radius);
     d.value_margin = declare_parameter<double>("detour.value_margin", d.value_margin);
     d.commit_cycles =
       static_cast<int>(declare_parameter<int64_t>("detour.commit_cycles", d.commit_cycles));
+    d.urgent_margin = declare_parameter<double>("detour.urgent_margin", d.urgent_margin);
+    d.urgent_timing_margin =
+      declare_parameter<double>("detour.urgent_timing_margin", d.urgent_timing_margin);
     d.horizon = declare_parameter<double>("detour.horizon", d.horizon);
     d.num_scenarios =
       static_cast<int>(declare_parameter<int64_t>("detour.num_scenarios", d.num_scenarios));
     corridor_timeout_ = declare_parameter<double>("detour.corridor_timeout", 1.0);
-    detour_clearance_ = d.clearance;
     if (!enabled) {
       return;
     }
@@ -587,15 +591,19 @@ private:
           std::min<double>(msg->up[i], sp.max_vertical_offset),
           std::min<double>(msg->down[i], sp.max_vertical_offset)});
     }
+    for (std::size_t i = 0; i < std::min(msg->nominal_left.size(), msg->nominal_up.size()); ++i) {
+      corridor.nominal.push_back(Corridor::Offset{msg->nominal_left[i], msg->nominal_up[i]});
+    }
     detour_ = detour_planner_->plan(*start, corridor, msg->closed_sides);
 
     const DetourPlanner::Status & status = detour_planner_->status();
     if (status.blocked) {
       RCLCPP_INFO_THROTTLE(
         get_logger(), *get_clock(), 1000,
-        "path blocked: stay %.2f, best detour %s %.2f (%d cycles)", status.stay_value,
+        "path blocked: stay %.2f, best detour %s %.2f (%d cycles%s%s)", status.stay_value,
         status.best_side == VelocityPomdp::kCenter ? "none" :
-        VelocityPomdp::steeringName(status.best_side), status.best_value, status.cycles);
+        VelocityPomdp::steeringName(status.best_side), status.best_value, status.cycles,
+        status.urgent ? ", urgent" : "", status.tight ? ", tight" : "");
     }
     if (!detour_) {
       return;
@@ -613,7 +621,15 @@ private:
       request.keep_out.push_back(toPoint(p));
     }
     request.keep_out_radius = detour_->keep_out_radius;
-    request.keep_out_margin = detour_clearance_;
+    // The detour counts from when the command of this cycle takes effect.
+    const rclcpp::Time from = stamp + rclcpp::Duration::from_seconds(start->agent_lead_time);
+    for (const double until : detour_->keep_out_until) {
+      request.keep_out_until.push_back(
+        std::isfinite(until) ?
+        static_cast<builtin_interfaces::msg::Time>(from + rclcpp::Duration::from_seconds(until)) :
+        builtin_interfaces::msg::Time());
+    }
+    request.keep_out_margin = detour_->keep_out_margin;
     detour_pub_->publish(request);
   }
 
@@ -802,7 +818,6 @@ private:
   double odometry_timeout_ = 0.5;
   double objects_timeout_ = 1.0;
   double corridor_timeout_ = 1.0;
-  double detour_clearance_ = 0.1;
   bool publish_markers_ = true;
   std::uint8_t last_mode_ = 255;
 };
