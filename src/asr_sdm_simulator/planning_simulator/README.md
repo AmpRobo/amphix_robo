@@ -46,7 +46,7 @@ ros2 launch planning_simulator planning_simulator.launch.py --show-args
 | `behavior` | `enable` / `disable` | `disable` | With `planning`: `amphix_behavior_planner` sets the speed along the trajectory and asks for detours around standing agents (`use_detours:=false`: speed only) |
 | `log_collector` | `enable` / `disable` | `enable` | Starts `asr_sdm_log_collector` (merged rotating logs under `~/log/vehicle`) |
 | `forge_bridge` | `enable` / `disable` | `enable` | Starts `amphix_forge_bridge`: the simulated robot shows up in AmphiX Forge, see below |
-| `broker_username`, `broker_password` | text | set in the launch file | MQTT login of the bridge |
+| `broker_username`, `broker_password` | text | `forge_bridge` in `config/planning_simulator.yaml` | MQTT login of the bridge |
 
 Common combinations:
 
@@ -82,7 +82,7 @@ ros2 launch planning_simulator planning_simulator.launch.py control:=disable
 
 The bridge publishes the robot's 3D model and joint angles to an MQTT broker; AmphiX Forge shows it under **Robots → 3D environment** in the same pose as RViz. The arguments of `amphix_forge_bridge.launch.py` work here as well: `broker_url` (default `mqtt://localhost:1883`), `robot_id` (default: the host name), `robot_name`, `topic_prefix`.
 
-The MQTT login has defaults in `planning_simulator.launch.py`. On another computer or broker, give your own; the user name must be the `robot_id` (see `amphix_forge_bridge/README.md`), and the `AMPHIX_FORGE_MQTT_PASSWORD` environment variable works in place of `broker_password`:
+The MQTT login is set under `forge_bridge` in `config/planning_simulator.yaml`. On another computer or broker, change it there or pass it as launch arguments; the user name must be the `robot_id` (see `amphix_forge_bridge/README.md`), and the `AMPHIX_FORGE_MQTT_PASSWORD` environment variable works in place of `broker_password`:
 
 ```bash
 ros2 launch planning_simulator planning_simulator.launch.py broker_username:="$(hostname)" broker_password:=...
@@ -202,7 +202,7 @@ ros2 launch planning_simulator planning_simulator.launch.py --show-args
 | `behavior` | `enable` / `disable` | `disable` | 与 `planning` 一起使用：由 `amphix_behavior_planner` 决定沿轨迹的速度，并请求绕开静止物体（`use_detours:=false`：只控制速度） |
 | `log_collector` | `enable` / `disable` | `enable` | 启动 `asr_sdm_log_collector`（合并滚动日志，目录 `~/log/vehicle`） |
 | `forge_bridge` | `enable` / `disable` | `enable` | 启动 `amphix_forge_bridge`：在 AmphiX Forge 中显示仿真机器人，见下文 |
-| `broker_username`、`broker_password` | 文本 | 写在 launch 文件中 | bridge 的 MQTT 用户名和密码 |
+| `broker_username`、`broker_password` | 文本 | `config/planning_simulator.yaml` 的 `forge_bridge` | bridge 的 MQTT 用户名和密码 |
 
 常用组合：
 
@@ -238,7 +238,7 @@ ros2 launch planning_simulator planning_simulator.launch.py control:=disable
 
 bridge 把机器人的三维模型和关节角发布到 MQTT broker，AmphiX Forge 在 **Robots → 3D environment** 中以与 RViz 相同的姿态显示它。`amphix_forge_bridge.launch.py` 的参数在这里同样可用：`broker_url`（默认 `mqtt://localhost:1883`）、`robot_id`（默认主机名）、`robot_name`、`topic_prefix`。
 
-MQTT 用户名和密码的默认值写在 `planning_simulator.launch.py` 中。换电脑或换 broker 时请改用自己的值：用户名必须与 `robot_id` 相同（见 `amphix_forge_bridge/README.md`），密码也可以用环境变量 `AMPHIX_FORGE_MQTT_PASSWORD` 提供：
+MQTT 用户名和密码写在 `config/planning_simulator.yaml` 的 `forge_bridge` 中。换电脑或换 broker 时请在那里修改，或用启动参数传入：用户名必须与 `robot_id` 相同（见 `amphix_forge_bridge/README.md`），密码也可以用环境变量 `AMPHIX_FORGE_MQTT_PASSWORD` 提供：
 
 ```bash
 ros2 launch planning_simulator planning_simulator.launch.py broker_username:="$(hostname)" broker_password:=...

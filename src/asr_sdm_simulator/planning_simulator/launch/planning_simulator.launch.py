@@ -11,6 +11,8 @@ Node parameters live in config/planning_simulator.yaml.
 
 import os
 
+import yaml
+
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
@@ -26,8 +28,15 @@ def _enabled(flag: LaunchConfiguration) -> IfCondition:
     return IfCondition(PythonExpression(["'", flag, "' == 'enable'"]))
 
 
+def _load_params(path: str) -> dict:
+    with open(path, encoding="utf-8") as f:
+        return yaml.safe_load(f)["/**"]["ros__parameters"]
+
+
 def generate_launch_description():
     pkg_share = get_package_share_directory("planning_simulator")
+    forge_bridge_params = _load_params(
+        os.path.join(pkg_share, "config", "planning_simulator.yaml"))["forge_bridge"]
     rviz_config = os.path.join(pkg_share, "config", "rviz.rviz")
     map_generator_config = os.path.join(
         get_package_share_directory("asr_sdm_map_generator"),
@@ -91,13 +100,17 @@ def generate_launch_description():
                     "an MQTT broker (see its broker_url / broker_username / broker_password)")
     broker_username_arg = DeclareLaunchArgument(
         "broker_username",
-        default_value="michael-rog",
+        default_value=str(forge_bridge_params["broker_username"]),
         description="MQTT user of amphix_forge_bridge; must equal its robot_id (default: the host "
-                    "name), which the broker's access rules are based on")
+                    "name), which the broker's access rules are based on. Default set in "
+                    "config/planning_simulator.yaml")
     broker_password_arg = DeclareLaunchArgument(
         "broker_password",
-        default_value=EnvironmentVariable("AMPHIX_FORGE_MQTT_PASSWORD", default_value="wang"),
-        description="MQTT password of amphix_forge_bridge")
+        default_value=EnvironmentVariable(
+            "AMPHIX_FORGE_MQTT_PASSWORD",
+            default_value=str(forge_bridge_params["broker_password"])),
+        description="MQTT password of amphix_forge_bridge (else AMPHIX_FORGE_MQTT_PASSWORD, else "
+                    "config/planning_simulator.yaml)")
     map_type_arg = DeclareLaunchArgument(
         "map_type",
         default_value="random_forest",

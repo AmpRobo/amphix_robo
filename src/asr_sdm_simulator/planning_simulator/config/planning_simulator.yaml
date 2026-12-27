@@ -36,3 +36,11 @@
       child_frame: base
       use_sim_time: false
       model_xacro: urdf/asr_sdm_wrapper.urdf.xacro
+
+    forge_bridge:
+      # MQTT login of amphix_forge_bridge, read by planning_simulator.launch.py. The launch
+      # arguments of the same name override it.
+      # Must equal the bridge's robot_id (default: the host name of this computer).
+      broker_username: "ThinkPad-X1"
+      # The AMPHIX_FORGE_MQTT_PASSWORD environment variable, when set, is used instead.
+      broker_password: "wang"
