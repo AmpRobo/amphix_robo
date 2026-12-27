@@ -26,16 +26,30 @@ public:
   ReferencePath() = default;
   /// Consecutive points closer than 1e-6 m are merged.
   explicit ReferencePath(const std::vector<Vec3> & points);
+  /// The path of a trajectory that passes the points at `times` [s], one per point. It can be
+  /// driven more slowly, but not faster.
+  ReferencePath(const std::vector<Vec3> & points, const std::vector<double> & times);
+
+  /// Where the robot came from before the start of the path, latest point first. The body still
+  /// lies there when the path has just been replaced. Without it, the path extends straight
+  /// backwards.
+  void setHistory(const std::vector<Vec3> & points);
 
   bool empty() const { return points_.empty(); }
   std::size_t size() const { return points_.size(); }
   double length() const { return cumulative_.empty() ? 0.0 : cumulative_.back(); }
   const std::vector<Vec3> & points() const { return points_; }
 
-  /// Position at arc length s. Outside [0, length()] the first / last segment is extended.
+  /// Position at arc length s. Past length() the last segment is extended; before 0 it is on the
+  /// history, and the first segment (of the path, or the oldest of the history) is extended.
   Vec3 positionAt(double s) const;
-  /// Unit tangent at arc length s. Zero for a path with fewer than two points.
+  /// Unit tangent at arc length s, forward also on the history. Zero for a path with fewer than
+  /// two points.
   Vec3 tangentAt(double s) const;
+
+  /// [m/s] Speed of the trajectory at arc length s, between the points around it. Infinite without
+  /// times. Outside [0, length()] that of the first / last segment.
+  double speedLimitAt(double s) const;
 
   /// Right-handed frame of the path at arc length s: tangent, left (horizontal, world up x tangent)
   /// and up (tangent x left). A vertical segment takes world +y as its left.
@@ -59,8 +73,14 @@ private:
   /// Index i of the segment [points_[i], points_[i + 1]] that contains s (clamped).
   std::size_t segmentIndex(double s) const;
 
+  /// The same for the history, i being the later end: [history_[i + 1], history_[i]], s < 0.
+  std::size_t historyIndex(double s) const;
+
   std::vector<Vec3> points_;
   std::vector<double> cumulative_;
+  std::vector<double> speed_limits_;        ///< [m/s] per segment; empty without times
+  std::vector<Vec3> history_;               ///< from the start of the path backwards
+  std::vector<double> history_cumulative_;  ///< [m] distance back from the start of the path
 };
 
 }  // namespace amphix::behavior_planner

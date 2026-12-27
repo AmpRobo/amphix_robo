@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <stdexcept>
 
 #include "amphix_behavior_planner/reference_path.hpp"
 
@@ -41,6 +42,53 @@ TEST(ReferencePath, ExtendsEndSegments)
   expectNear(path.positionAt(4.0), Vec3(1, 3, 0));
   expectNear(path.tangentAt(-1.0), Vec3(1, 0, 0));
   expectNear(path.tangentAt(10.0), Vec3(0, 1, 0));
+}
+
+TEST(ReferencePath, SpeedLimitFromTimes)
+{
+  EXPECT_TRUE(std::isinf(lShape().speedLimitAt(0.5)));
+
+  // 1 m in 5 s, 1 m in 2.5 s; the third point is a copy and changes nothing.
+  const ReferencePath path(
+    {Vec3(0, 0, 0), Vec3(1, 0, 0), Vec3(1, 0, 0), Vec3(1, 1, 0)}, {3.0, 8.0, 8.0, 10.5});
+  EXPECT_EQ(path.size(), 3u);
+  EXPECT_NEAR(path.speedLimitAt(0.0), 0.2, 1e-12);
+  EXPECT_NEAR(path.speedLimitAt(0.9), 0.2, 1e-12);
+  EXPECT_NEAR(path.speedLimitAt(1.1), 0.4, 1e-12);
+  EXPECT_NEAR(path.speedLimitAt(-1.0), 0.2, 1e-12);
+  EXPECT_NEAR(path.speedLimitAt(5.0), 0.4, 1e-12);
+
+  // No time passes: no limit. A time per point is needed.
+  EXPECT_TRUE(
+    std::isinf(ReferencePath({Vec3(0, 0, 0), Vec3(1, 0, 0)}, {1.0, 1.0}).speedLimitAt(0.5)));
+  EXPECT_THROW(ReferencePath({Vec3(0, 0, 0), Vec3(1, 0, 0)}, {1.0}), std::invalid_argument);
+}
+
+TEST(ReferencePath, HistoryBeforeTheStart)
+{
+  // Came along +y, then the path turns off along +x.
+  ReferencePath path({Vec3(0, 0, 0), Vec3(2, 0, 0)});
+  path.setHistory({Vec3(0, 0, 0), Vec3(0, -0.5, 0), Vec3(0, -1, 0)});
+  expectNear(path.positionAt(-0.3), Vec3(0, -0.3, 0));
+  expectNear(path.positionAt(-0.8), Vec3(0, -0.8, 0));
+  expectNear(path.tangentAt(-0.3), Vec3(0, 1, 0));
+  // Past the oldest point it goes on straight.
+  expectNear(path.positionAt(-1.7), Vec3(0, -1.7, 0));
+
+  // The path itself is the same.
+  EXPECT_DOUBLE_EQ(path.length(), 2.0);
+  EXPECT_EQ(path.size(), 2u);
+  expectNear(path.positionAt(0.0), Vec3(0, 0, 0));
+  expectNear(path.positionAt(0.5), Vec3(0.5, 0, 0));
+  expectNear(path.tangentAt(0.0), Vec3(1, 0, 0));
+  EXPECT_NEAR(path.project(Vec3(0, -0.8, 0)).s, 0.0, 1e-9);
+
+  // A history that starts a bit before the path is joined to it; an empty one is none.
+  path.setHistory({Vec3(0, -0.2, 0), Vec3(-1, -0.2, 0)});
+  expectNear(path.positionAt(-0.1), Vec3(0, -0.1, 0));
+  expectNear(path.positionAt(-0.7), Vec3(-0.5, -0.2, 0));
+  path.setHistory({});
+  expectNear(path.positionAt(-0.5), Vec3(-0.5, 0, 0));
 }
 
 TEST(ReferencePath, Projection)

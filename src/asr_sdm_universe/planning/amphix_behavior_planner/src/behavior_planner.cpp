@@ -80,6 +80,10 @@ void validate(const PlannerParams & p)
   require(p.model.robot.max_speed > 0.0, "robot.max_speed must be > 0");
   require(p.model.robot.acceleration > 0.0, "robot.acceleration must be > 0");
   require(p.model.robot.deceleration > 0.0, "robot.deceleration must be > 0");
+  require(
+    p.model.robot.front_length >= 0.0 && p.model.robot.rear_length >= 0.0,
+    "robot.front_length and rear_length must be >= 0");
+  require(p.model.proximity_penalty >= 0.0, "model.proximity_penalty must be >= 0");
   require(p.model.goal_deceleration > 0.0, "model.goal_deceleration must be > 0");
   require(p.model.agent_speed_noise > 0.0, "model.agent_speed_noise must be > 0");
   require(p.model.agent_heading_noise > 0.0, "model.agent_heading_noise must be > 0");
@@ -180,9 +184,9 @@ BehaviorPlanner::~BehaviorPlanner()
   g_planner_alive = false;
 }
 
-void BehaviorPlanner::setPath(const std::vector<Vec3> & points)
+void BehaviorPlanner::setPath(const std::vector<Vec3> & points, const std::vector<double> & times)
 {
-  path_ = ReferencePath(points);
+  path_ = ReferencePath(points, times);
   has_progress_hint_ = false;
 }
 
@@ -204,6 +208,44 @@ ReferencePath::Projection BehaviorPlanner::projectRobot(const Vec3 & position)
   return best;
 }
 
+void BehaviorPlanner::updateTrace(const Vec3 & position)
+{
+  constexpr double kSpacing = 0.05;  // [m] above the noise of a standing robot's odometry
+  constexpr double kJump = 1.0;      // [m] between two cycles: the robot has been put elsewhere
+  if (!trace_.empty() && (position - trace_.front()).norm() > kJump) {
+    trace_.clear();
+  }
+  if (trace_.empty() || (position - trace_.front()).norm() > kSpacing) {
+    trace_.push_front(position);
+  }
+  // Longer than the body: the path may start behind the head, by what it has driven since.
+  const double needed = 2.0 * params_.model.robot.rear_length + kJump;
+  double length = 0.0;
+  for (std::size_t i = 1; i < trace_.size(); ++i) {
+    length += (trace_[i] - trace_[i - 1]).norm();
+    if (length > needed) {
+      trace_.resize(i + 1);
+    }
+  }
+  if (path_.size() < 2) {
+    return;
+  }
+
+  // The part of it before the start of the path: from the closest point on, but none in front.
+  const Vec3 & start = path_.points().front();
+  const Vec3 tangent = path_.tangentAt(0.0);
+  std::size_t first = 0;
+  for (std::size_t i = 1; i < trace_.size(); ++i) {
+    if ((trace_[i] - start).squaredNorm() < (trace_[first] - start).squaredNorm()) {
+      first = i;
+    }
+  }
+  while (first < trace_.size() && (trace_[first] - start).dot(tangent) > 0.0) {
+    ++first;
+  }
+  path_.setHistory(std::vector<Vec3>(trace_.begin() + first, trace_.end()));
+}
+
 void BehaviorPlanner::finish(Decision & decision, const VelocityState * robot)
 {
   const RobotParams & rp = params_.model.robot;
@@ -212,6 +254,12 @@ void BehaviorPlanner::finish(Decision & decision, const VelocityState * robot)
   decision.acceleration = model_->acceleration(decision.action);
   decision.target_speed = std::clamp(
     decision.start_speed + decision.acceleration * dt, 0.0, rp.max_speed);
+  // A trajectory that is getting faster would be held back by a target at the present speed.
+  if (robot != nullptr && decision.action == VelocityPomdp::kKeep &&
+    model_->followsTrajectory(*robot))
+  {
+    decision.target_speed = std::min(decision.start_speed + rp.acceleration * dt, rp.max_speed);
+  }
   // The model counts such a speed as stopped, which cannot crash. Commanded as it is, the robot
   // would creep into the agent it stopped for.
   if (decision.target_speed <= params_.model.stop_speed) {
@@ -270,7 +318,7 @@ bool BehaviorPlanner::startsInCollision(const VelocityState & robot) const
       intentions[i] = static_cast<int>(k);
       VelocityState state;
       model_->initState(state, intentions);
-      if (model_->clearance(state, static_cast<int>(i)) < 0.0) {
+      if (model_->proximity(state, static_cast<int>(i)) >= Proximity::kInFront) {
         return true;
       }
     }
@@ -289,6 +337,7 @@ Decision BehaviorPlanner::plan(
 
   // Keep the beliefs current even when the robot cannot move.
   tracker_.update(agents, stamp);
+  updateTrace(robot.position);
 
   if (path_.size() < 2) {
     decision.mode = DecisionMode::kNoPath;

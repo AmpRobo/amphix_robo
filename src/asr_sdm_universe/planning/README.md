@@ -90,7 +90,7 @@ Launch also remaps the in-process ESDF map inputs (`/esdf_map/odom`,
 | `/planning/replan` | `std_msgs/msg/Empty` | Replan trigger; tells `traj_server` to truncate the current trajectory |
 | `/planning/new` | `std_msgs/msg/Empty` | New trajectory is ready |
 | `/planning/stop` | `std_msgs/msg/Empty` | After a pose reset: halt execution and allow the next B-spline |
-| `/planning/reference_path` | `nav_msgs/msg/Path` | Path to the goal, for `amphix_behavior_planner`. Latched; only with `use_behavior_planner:=true` |
+| `/planning/reference_path` | `nav_msgs/msg/Path` | Path to the goal, for `amphix_behavior_planner`. The pose stamps tell when the trajectory is there at its own speed. Latched; only with `use_behavior_planner:=true` |
 | `/planning/reference_corridor` | `asr_sdm_planning_msgs/msg/ReferenceCorridor` | Free space beside that path and refused detour sides, 5 Hz; only with `use_behavior_planner:=true` |
 
 Visualization is published through `asr_sdm_trajectory_visualizer`:
@@ -302,7 +302,7 @@ launch 同时 remap 进程内 ESDF 地图输入（`/esdf_map/odom`、`/esdf_map/
 | `/planning/replan` | `std_msgs/msg/Empty` | 触发重规划，通知 `traj_server` 截断当前轨迹 |
 | `/planning/new` | `std_msgs/msg/Empty` | 新轨迹生成完成 |
 | `/planning/stop` | `std_msgs/msg/Empty` | 位姿复位后：停止执行，并允许下一条 B-spline |
-| `/planning/reference_path` | `nav_msgs/msg/Path` | 到终点的路径，供 `amphix_behavior_planner` 使用。latched；仅在 `use_behavior_planner:=true` 时发布 |
+| `/planning/reference_path` | `nav_msgs/msg/Path` | 到终点的路径，供 `amphix_behavior_planner` 使用。各点的时间戳是轨迹按原速经过该点的时刻。latched；仅在 `use_behavior_planner:=true` 时发布 |
 | `/planning/reference_corridor` | `asr_sdm_planning_msgs/msg/ReferenceCorridor` | 该路径两侧的可行空间，以及被否决的绕行侧，5 Hz；仅在 `use_behavior_planner:=true` 时发布 |
 
 可视化通过库 `asr_sdm_trajectory_visualizer` 发出：

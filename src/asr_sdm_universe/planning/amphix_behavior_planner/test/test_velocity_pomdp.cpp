@@ -1,10 +1,14 @@
 #include <gtest/gtest.h>
 
 #include <despot/core/globals.h>
+#include <despot/core/history.h>
+#include <despot/random_streams.h>
 
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <random>
+#include <thread>
 #include <vector>
 
 #include "amphix_behavior_planner/intention_belief.hpp"
@@ -15,6 +19,7 @@ using avp::AgentContext;
 using avp::IntentionTracker;
 using avp::ModelParams;
 using avp::PlanningContext;
+using avp::Proximity;
 using avp::ReferencePath;
 using avp::SteeringParams;
 using avp::Vec3;
@@ -89,6 +94,53 @@ TEST_F(VelocityPomdpTest, RobotSpeedFollowsActionAndLimits)
   model.stepRobot(s, VelocityPomdp::kDecelerate);
   EXPECT_DOUBLE_EQ(s.speed, 0.0);
   EXPECT_NEAR(s.progress - before, 0.1 * 0.1 / (2.0 * params.robot.deceleration), 1e-12);
+}
+
+TEST_F(VelocityPomdpTest, GoesNoFasterThanTheTrajectory)
+{
+  // 5 m at 0.2 m/s, then 15 m at 0.5 m/s, which is more than the robot can do.
+  auto ctx = straightContext(1.0, 0.2);
+  ctx->path = ReferencePath({Vec3(0, 0, 0), Vec3(5, 0, 0), Vec3(20, 0, 0)}, {0.0, 25.0, 55.0});
+  VelocityState s = start(ctx);
+  const double dt = params.step_duration;
+  EXPECT_NEAR(model.speedLimit(1.0), 0.2, 1e-12);
+  EXPECT_DOUBLE_EQ(model.speedLimit(6.0), params.robot.max_speed);
+  EXPECT_NEAR(model.referenceSpeed(1.0), 0.2, 1e-12);
+  EXPECT_NEAR(model.speedReward(s), 0.0, 1e-12);  // as fast as it can be here
+  model.stepRobot(s, VelocityPomdp::kAccelerate);
+  EXPECT_NEAR(s.speed, 0.2, 1e-12);
+  EXPECT_NEAR(s.progress, 1.0 + 0.2 * dt, 1e-12);
+  model.stepRobot(s, VelocityPomdp::kDecelerate);
+  EXPECT_NEAR(s.speed, 0.2 - params.robot.deceleration * dt, 1e-12);
+  // Held back, KEEP keeps that speed.
+  EXPECT_FALSE(model.followsTrajectory(s));
+  model.stepRobot(s, VelocityPomdp::kKeep);
+  EXPECT_NEAR(s.speed, 0.2 - params.robot.deceleration * dt, 1e-12);
+
+  // At the speed of the trajectory, KEEP goes along when that gets faster.
+  ctx->robot_progress = 5.01;
+  ctx->path = ReferencePath({Vec3(0, 0, 0), Vec3(5.05, 0, 0), Vec3(20, 0, 0)}, {0.0, 25.25, 55.0});
+  s = start(ctx);
+  EXPECT_TRUE(model.followsTrajectory(s));
+  model.stepRobot(s, VelocityPomdp::kKeep);
+  EXPECT_NEAR(s.speed, 0.2 + params.robot.acceleration * dt, 1e-12);
+  // It does not start a stopped robot, and without times it keeps the speed.
+  ctx->robot_speed = 0.0;
+  s = start(ctx);
+  model.stepRobot(s, VelocityPomdp::kKeep);
+  EXPECT_DOUBLE_EQ(s.speed, 0.0);
+  s = start(straightContext(1.0, 0.38));
+  EXPECT_FALSE(model.followsTrajectory(s));
+  model.stepRobot(s, VelocityPomdp::kKeep);
+  EXPECT_DOUBLE_EQ(s.speed, 0.38);
+
+  // Where the trajectory slows down, so does the robot, whatever the command.
+  ctx->path = ReferencePath({Vec3(0, 0, 0), Vec3(5, 0, 0), Vec3(20, 0, 0)}, {0.0, 12.5, 87.5});
+  ctx->robot_progress = 4.9;
+  ctx->robot_speed = 0.4;
+  s = start(ctx);
+  model.continueCommand(s, 0.4, VelocityPomdp::kCenter, 0.5);
+  EXPECT_NEAR(s.speed, 0.2, 1e-9);
 }
 
 TEST_F(VelocityPomdpTest, ContinuesACommandAlreadyGiven)
@@ -168,25 +220,67 @@ TEST_F(VelocityPomdpTest, ReferenceSpeedBrakesIntoPathEnd)
 TEST_F(VelocityPomdpTest, CollisionGeometry)
 {
   auto ctx = straightContext(5.0, 0.3);
-  // Reach of the body along x from the reference point: front 0.5, rear 0.5;
-  // collision distance 0.25 + 0.3 + 0.2 = 0.75.
-  ctx->agents.push_back(agent(Vec3(6.2, 0.0, 0.0), Vec3::Zero()));   // 0.7 from the front
+  // Reach of the body along x from the reference point in the head: nose 0.1, tail 1.1.
+  // Contact at 0.1 + 0.3 = 0.4, with the margin of 0.35 at 0.75.
   ctx->agents.push_back(agent(Vec3(5.0, 0.8, 0.0), Vec3::Zero()));   // 0.8 to the side
   ctx->agents.push_back(agent(Vec3(5.0, 0.0, 1.0), Vec3::Zero()));   // 1 m above
-  VelocityState s = start(ctx, {0, 0, 0});
+  ctx->agents.push_back(agent(Vec3(3.9, 0.6, 0.0), Vec3::Zero()));   // 0.6 beside the tail
+  ctx->agents.push_back(agent(Vec3(5.8, 0.0, 0.0), Vec3::Zero()));   // 0.7 from the nose
+  ctx->agents.push_back(agent(Vec3(3.6, 0.0, 0.0), Vec3::Zero()));   // 0.3 behind the tail
+  VelocityState s = start(ctx, {0, 0, 0, 0, 0});
 
-  EXPECT_NEAR(model.clearance(s, 0), -0.05, 1e-9);
-  EXPECT_NEAR(model.clearance(s, 1), 0.05, 1e-9);
-  EXPECT_NEAR(model.clearance(s, 2), 0.25, 1e-9);
+  EXPECT_NEAR(model.clearance(s, 0), 0.05, 1e-9);
+  EXPECT_NEAR(model.clearance(s, 1), 0.25, 1e-9);
+  EXPECT_NEAR(model.clearance(s, 2), -0.15, 1e-9);
+  EXPECT_NEAR(model.clearance(s, 3), -0.05, 1e-9);
+  EXPECT_NEAR(model.clearance(s, 4), -0.45, 1e-9);
+  EXPECT_EQ(model.proximity(s, 0), Proximity::kClear);
+  EXPECT_EQ(model.proximity(s, 1), Proximity::kClear);
+  EXPECT_EQ(model.proximity(s, 2), Proximity::kBeside);
+  EXPECT_EQ(model.proximity(s, 3), Proximity::kInFront);
+  EXPECT_EQ(model.proximity(s, 4), Proximity::kContact);
   int hit = -1;
   EXPECT_TRUE(model.inCollision(s, &hit));
-  EXPECT_EQ(hit, 0);
+  EXPECT_EQ(hit, 3);  // not the one beside the tail
+
+  // Ahead of the nose, but far enough to the side to drive past.
+  auto passing = straightContext(5.0, 0.3);
+  passing->agents.push_back(agent(Vec3(5.4, 0.45, 0.0), Vec3::Zero()));
+  s = start(passing, {0});
+  EXPECT_EQ(model.proximity(s, 0), Proximity::kBeside);
+  EXPECT_FALSE(model.inCollision(s));
+}
+
+TEST_F(VelocityPomdpTest, BodyBendsWithThePath)
+{
+  // 5 m along +x, then along +y. The head is 0.5 m past the corner, the tail 0.6 m before it.
+  auto ctx = std::make_shared<PlanningContext>();
+  ctx->path = ReferencePath({Vec3(0, 0, 0), Vec3(5, 0, 0), Vec3(5, 5, 0)});
+  ctx->robot_progress = 5.5;
+  ctx->robot_speed = 0.3;
+  ctx->agents.push_back(agent(Vec3(4.4, 0.0, 0.0), Vec3::Zero()));   // where the tail is
+  ctx->agents.push_back(agent(Vec3(5.0, -0.8, 0.0), Vec3::Zero()));  // straight behind the head
+  VelocityState s = start(ctx, {0, 0});
+  EXPECT_EQ(model.proximity(s, 0), Proximity::kContact);
+  EXPECT_EQ(model.proximity(s, 1), Proximity::kClear);
+
+  // The path has just been replaced by one that starts at the head: the body has not moved.
+  auto replaced = std::make_shared<PlanningContext>(*ctx);
+  replaced->path = ReferencePath({Vec3(5, 0.5, 0), Vec3(5, 5, 0)});
+  replaced->robot_progress = 0.0;
+  s = start(replaced, {0, 0});
+  EXPECT_NE(model.proximity(s, 0), Proximity::kContact);  // unknown: taken as straight
+  EXPECT_EQ(model.proximity(s, 1), Proximity::kContact);
+  replaced->path.setHistory({Vec3(5, 0, 0), Vec3(4, 0, 0)});
+  s = start(replaced, {0, 0});
+  EXPECT_EQ(model.proximity(s, 0), Proximity::kContact);
+  EXPECT_EQ(model.proximity(s, 1), Proximity::kClear);
 }
 
 TEST_F(VelocityPomdpTest, StepIntoAgentIsTerminalCrash)
 {
   auto ctx = straightContext(5.0, 0.4);
-  ctx->agents.push_back(agent(Vec3(6.3, 0.0, 0.0), Vec3::Zero()));  // clearance 0.05
+  ctx->agents.push_back(agent(Vec3(5.9, 0.0, 0.0), Vec3::Zero()));  // clearance 0.05
   VelocityState s = start(ctx, {1});  // constant velocity, standing still
   double reward = 0.0;
   despot::OBS_TYPE obs = 0;
@@ -194,16 +288,115 @@ TEST_F(VelocityPomdpTest, StepIntoAgentIsTerminalCrash)
   EXPECT_LT(reward, model.crashPenalty(0.4) + 1e-9);
 }
 
-TEST_F(VelocityPomdpTest, StoppedRobotDoesNotCrash)
+TEST_F(VelocityPomdpTest, StoppedRobotIsHitToo)
 {
+  // Close to a stopped robot, in front of it or beside the tail: no crash.
   auto ctx = straightContext(5.0, 0.0);
-  // Walks into the robot.
-  ctx->agents.push_back(agent(Vec3(6.4, 0.0, 0.0), Vec3(-1.0, 0.0, 0.0)));
-  VelocityState s = start(ctx, {0});
+  ctx->agents.push_back(agent(Vec3(5.6, 0.0, 0.0), Vec3::Zero()));
+  ctx->agents.push_back(agent(Vec3(4.0, 0.5, 0.0), Vec3::Zero()));
+  VelocityState s = start(ctx, {1, 1});
   double reward = 0.0;
   despot::OBS_TYPE obs = 0;
   EXPECT_FALSE(model.Step(s, 0.5, VelocityPomdp::kKeep, reward, obs));
-  EXPECT_GT(reward, -1.0);
+  EXPECT_GT(reward, -1.0 - 2.0 * params.proximity_penalty);
+
+  // Walking into its body is a crash all the same, a milder one than at speed.
+  bool crash = false;
+  ctx->agents = {agent(Vec3(4.0, 0.39, 0.0), Vec3(0.0, -0.3, 0.0))};
+  s = start(ctx, {0});
+  EXPECT_DOUBLE_EQ(model.agentReward(s, 0.0, crash), model.crashPenalty(0.0));
+  EXPECT_TRUE(crash);
+  EXPECT_LT(model.agentReward(s, 0.4, crash), model.crashPenalty(0.0));
+  EXPECT_TRUE(crash);
+  EXPECT_TRUE(model.Step(s, 0.5, VelocityPomdp::kKeep, reward, obs));
+  EXPECT_LT(reward, -100.0);
+}
+
+TEST_F(VelocityPomdpTest, BeingCloseToAnAgentCostsLittle)
+{
+  // The head is past the agent, which is beside the tail in half the margin.
+  auto ctx = straightContext(5.0, 0.4);
+  ctx->agents.push_back(
+    agent(Vec3(4.0, 0.4 + 0.5 * params.collision_margin, 0.0), Vec3::Zero()));
+  VelocityState s = start(ctx, {1});
+  bool crash = true;
+  EXPECT_NEAR(model.agentReward(s, 0.4, crash), -0.5 * params.proximity_penalty, 1e-9);
+  EXPECT_FALSE(crash);
+
+  // Outside of the margin nothing.
+  ctx->agents = {agent(Vec3(4.0, 0.8, 0.0), Vec3::Zero())};
+  EXPECT_DOUBLE_EQ(model.agentReward(start(ctx, {1}), 0.4, crash), 0.0);
+  // In front at that distance the same for a stopped robot, so that it waits further away, and a
+  // crash for one that drives on.
+  ctx->agents = {agent(Vec3(5.1 + 0.4 + 0.5 * params.collision_margin, 0.0, 0.0), Vec3::Zero())};
+  s = start(ctx, {1});
+  EXPECT_NEAR(model.agentReward(s, 0.0, crash), -0.5 * params.proximity_penalty, 1e-9);
+  EXPECT_FALSE(crash);
+  EXPECT_LT(model.agentReward(s, 0.4, crash), -100.0);
+  EXPECT_TRUE(crash);
+}
+
+TEST_F(VelocityPomdpTest, FreeDistanceCountsTheWholeBody)
+{
+  constexpr double kSpacing = 0.15;  // resolution of the search along the path
+  const auto free = [&](std::shared_ptr<PlanningContext> ctx) {
+      return model.freeDistance(start(ctx, std::vector<int>(ctx->agents.size(), 0)), 4.0);
+    };
+  EXPECT_TRUE(std::isinf(free(straightContext(5.0, 0.4))));
+
+  // Standing 2 m in front of the nose: up to its zone, not beyond.
+  auto ctx = straightContext(5.0, 0.4);
+  ctx->agents = {agent(Vec3(7.1, 0.0, 0.0), Vec3::Zero())};
+  EXPECT_LE(free(ctx), 2.0 - 0.75 + 1e-9);
+  EXPECT_GT(free(ctx), 2.0 - 0.75 - 2.0 * kSpacing);
+  // Beside the path.
+  ctx->agents = {agent(Vec3(7.1, 0.8, 0.0), Vec3::Zero())};
+  EXPECT_TRUE(std::isinf(free(ctx)));
+
+  // Crossing 2 m in front of the nose, which is there in 5 s, the tail 3 s later. `delay` is
+  // when the agent is on the path.
+  const auto crossing = [&](double delay) {
+      ctx->agents = {agent(Vec3(7.1, -0.5 * delay, 0.0), Vec3(0.0, 0.5, 0.0))};
+      return free(ctx);
+    };
+  EXPECT_TRUE(std::isinf(crossing(1.0)));    // gone before the nose gets there
+  EXPECT_TRUE(std::isinf(crossing(12.0)));   // comes when the tail has left
+  EXPECT_LT(crossing(5.0), 2.0);             // meets the head
+  EXPECT_LT(crossing(8.0), 2.0);             // the head is past it, the body is not
+  ModelParams head_only = params;
+  head_only.robot.rear_length = 0.0;
+  VelocityPomdp head(head_only);
+  crossing(8.0);
+  head.setContext(ctx);
+  VelocityState s;
+  head.initState(s, {0});
+  EXPECT_TRUE(std::isinf(head.freeDistance(s, 4.0)));
+
+  // On a trajectory that gets slower on the way, the tail leaves later than at full speed.
+  EXPECT_TRUE(std::isinf(crossing(12.0)));
+  ctx->path = ReferencePath({Vec3(0, 0, 0), Vec3(6, 0, 0), Vec3(20, 0, 0)}, {0.0, 15.0, 85.0});
+  EXPECT_LT(free(ctx), 2.0);
+  ctx->path = ReferencePath({Vec3(0, 0, 0), Vec3(20, 0, 0)});
+
+  // Yielding, the robot also waits for the one it would be faster than, but not for one that has
+  // crossed already.
+  crossing(12.0);
+  EXPECT_LT(model.freeDistance(start(ctx, {0}), 4.0, true), 2.0);
+  crossing(-2.0);
+  EXPECT_TRUE(std::isinf(model.freeDistance(start(ctx, {0}), 4.0, true)));
+
+  // The nose is through already and the agent heads for the body. It would get there with the
+  // robot stopped, not with the robot driving on.
+  ctx->agents = {agent(Vec3(4.5, -1.6, 0.0), Vec3(0.0, 0.4, 0.0))};
+  EXPECT_TRUE(std::isinf(free(ctx)));
+  // One it can still stop for, further on, is not forgotten over that.
+  ctx->agents.push_back(agent(Vec3(6.6, 0.0, 0.0), Vec3::Zero()));
+  EXPECT_LT(free(ctx), 1.0);
+
+  // Stopped with the nose at the edge of its way, close but not to be hit: wait there.
+  ctx = straightContext(5.0, 0.0);
+  ctx->agents = {agent(Vec3(5.6, -1.0, 0.0), Vec3(0.0, 0.3, 0.0))};
+  EXPECT_DOUBLE_EQ(free(ctx), 0.0);
 }
 
 TEST_F(VelocityPomdpTest, FreeRoadRewardAndGoal)
@@ -281,6 +474,21 @@ TEST_F(VelocityPomdpTest, RolloutPolicy)
   auto ctx = straightContext(0.0, 0.4);
   ctx->agents.push_back(agent(Vec3(1.5, 0.2, 0.0), Vec3::Zero()));
   EXPECT_EQ(model.rolloutAction(start(ctx, {1})), VelocityPomdp::kDecelerate);
+
+  // Crosses 0.8 m in front of the nose while the body would be there: wait for it, although the
+  // head would be past in time. Speed up again once it is through.
+  auto crossing = straightContext(5.0, 0.4);
+  crossing->agents.push_back(agent(Vec3(6.7, -2.0, 0.0), Vec3(0.0, 0.5, 0.0)));
+  crossing->robot_progress = 5.8;
+  EXPECT_EQ(model.rolloutAction(start(crossing, {0})), VelocityPomdp::kDecelerate);
+  crossing->robot_speed = 0.0;
+  EXPECT_EQ(model.rolloutAction(start(crossing, {0})), VelocityPomdp::kKeep);
+  crossing->agents = {agent(Vec3(6.7, 0.8, 0.0), Vec3(0.0, 0.5, 0.0))};
+  EXPECT_EQ(model.rolloutAction(start(crossing, {0})), VelocityPomdp::kAccelerate);
+  // The head is past its way and the body in it: out of there, no braking.
+  auto through = straightContext(5.0, 0.4);
+  through->agents.push_back(agent(Vec3(4.5, -1.6, 0.0), Vec3(0.0, 0.4, 0.0)));
+  EXPECT_EQ(model.rolloutAction(start(through, {0})), VelocityPomdp::kKeep);
 
   // Same agent well to the side: ignored.
   auto side = straightContext(0.0, 0.0);
@@ -567,7 +775,7 @@ TEST_F(VelocityPomdpTest, Bounds)
 
   // Agent close ahead: braking does not avoid it, the lower bound is the crash.
   auto ctx = straightContext(0.0, 0.4);
-  ctx->agents.push_back(agent(Vec3(1.3, 0.0, 0.0), Vec3(-0.5, 0.0, 0.0)));
+  ctx->agents.push_back(agent(Vec3(0.9, 0.0, 0.0), Vec3(-0.5, 0.0, 0.0)));
   VelocityState blocked = start(ctx, {1});
   const auto lowerValue = [&](VelocityState state) {
       state.weight = 1.0;
@@ -578,6 +786,20 @@ TEST_F(VelocityPomdpTest, Bounds)
   EXPECT_EQ(lb.action, VelocityPomdp::kDecelerate);
   EXPECT_LT(lb.value, -100.0);
   EXPECT_LE(lb.value, upper->Value(blocked));
+
+  // Coming for the body behind the head: stopping would let it, so the bound drives on.
+  auto through = straightContext(5.0, 0.4);
+  through->agents.push_back(agent(Vec3(4.5, -1.6, 0.0), Vec3(0.0, 0.4, 0.0)));
+  const despot::ValuedAction through_lb = lowerValue(start(through, {0}));
+  EXPECT_EQ(through_lb.action, VelocityPomdp::kKeep);
+  EXPECT_GT(through_lb.value, -50.0);
+
+  // On a slow trajectory the body lies in the way of an agent for long. The head is through, and
+  // the agent gets there in 10 s, before the tail has left: neither driving on nor stopping helps.
+  auto slow = straightContext(5.4, 0.1);
+  slow->path = ReferencePath({Vec3(0, 0, 0), Vec3(20, 0, 0)}, {0.0, 200.0});
+  slow->agents.push_back(agent(Vec3(5.0, -4.0, 0.0), Vec3(0.0, 0.4, 0.0)));
+  EXPECT_LT(lowerValue(start(slow, {0})).value, -50.0);
 
   // Nothing to brake for: cruise on (open path end, so the end is no threat either).
   ModelParams horizon = params;
@@ -620,3 +842,91 @@ TEST_F(VelocityPomdpTest, Bounds)
   EXPECT_LT(end_lb.value, 0.0);
 }
 
+TEST_F(VelocityPomdpTest, LowerBoundStaysBelowUpperBound)
+{
+  despot::Globals::config.discount = 0.95;
+  despot::Globals::config.max_policy_sim_len = 20;
+  std::unique_ptr<despot::ParticleUpperBound> upper(model.CreateParticleUpperBound("DEFAULT"));
+  std::unique_ptr<despot::ParticleLowerBound> lower(model.CreateParticleLowerBound("DEFAULT"));
+  std::mt19937 rng(7);
+  const auto draw = [&rng](double a, double b) {
+      return std::uniform_real_distribution<double>(a, b)(rng);
+    };
+  for (int k = 0; k < 500; ++k) {
+    auto ctx = straightContext(draw(0.0, 19.9), draw(0.0, params.robot.max_speed));
+    if (k % 2 == 1) {  // on a trajectory with its own speeds
+      std::vector<Vec3> points{Vec3::Zero()};
+      std::vector<double> times{0.0};
+      while (points.back().x() < 20.0) {
+        points.push_back(points.back() + Vec3(0.5, 0.0, 0.0));
+        times.push_back(times.back() + 0.5 / draw(0.1, 0.5));
+      }
+      ctx->path = ReferencePath(points, times);
+      ctx->robot_speed = std::min(ctx->robot_speed, ctx->path.speedLimitAt(ctx->robot_progress));
+    }
+    for (int i = 0; i < 3; ++i) {
+      ctx->agents.push_back(
+        agent(
+          Vec3(ctx->robot_progress + draw(-2.0, 4.0), draw(-3.0, 3.0), draw(-0.5, 0.5)),
+          Vec3(draw(-0.5, 0.5), draw(-0.5, 0.5), 0.0)));
+    }
+    VelocityState s = start(ctx, {0, 0, 0});
+    s.weight = 1.0;
+    std::vector<despot::State *> particles{&s};
+    const despot::ValuedAction lb = lower->Value(particles);
+    ASSERT_TRUE(std::isfinite(lb.value));
+    ASSERT_GE(lb.action, 0);
+    ASSERT_LT(lb.action, VelocityPomdp::kNumSpeedActions);
+    EXPECT_LE(lb.value, upper->Value(s) + 1e-9) << s.text();
+  }
+}
+
+TEST_F(VelocityPomdpTest, RolloutsOfSeveralThreadsDoNotDisturbEachOther)
+{
+  // The search threads share one rollout bound and start from different depths of the tree. What
+  // one is doing must not change the values of the others.
+  despot::Globals::config.discount = 0.95;
+  despot::Globals::config.max_policy_sim_len = 20;
+  constexpr int kDepth = 12;
+  auto ctx = straightContext(5.0, 0.4);
+  ctx->agents.push_back(agent(Vec3(7.5, -2.5, 0.0), Vec3(0.0, 0.4, 0.0)));
+  VelocityState s = start(ctx, {0});
+  s.weight = 1.0;
+  s.scenario_id = 0;
+  std::unique_ptr<despot::ParticleLowerBound> leaf(model.CreateParticleLowerBound("DEFAULT"));
+  std::unique_ptr<despot::ScenarioLowerBound> bound(model.CreateRolloutPolicy(leaf.get()));
+  const despot::RandomStreams streams(1, kDepth);
+  const auto valueFrom = [&](int depth) {
+      despot::RandomStreams own(streams);
+      own.position(depth);
+      despot::History history;
+      for (int i = 0; i < depth; ++i) {
+        history.Add(VelocityPomdp::kKeep, 0);
+      }
+      const std::vector<despot::State *> particles{&s};
+      return bound->Value(particles, own, history).value;
+    };
+  const std::vector<int> depths{0, 3, 7, 11};
+  std::vector<double> alone;
+  for (const int depth : depths) {
+    alone.push_back(valueFrom(depth));
+  }
+  EXPECT_NE(alone.front(), alone.back());
+
+  std::vector<int> differing(depths.size(), 0);
+  std::vector<std::thread> threads;
+  for (std::size_t i = 0; i < depths.size(); ++i) {
+    threads.emplace_back(
+      [&, i]() {
+        for (int k = 0; k < 2000; ++k) {
+          differing[i] += valueFrom(depths[i]) != alone[i] ? 1 : 0;
+        }
+      });
+  }
+  for (std::thread & thread : threads) {
+    thread.join();
+  }
+  for (std::size_t i = 0; i < depths.size(); ++i) {
+    EXPECT_EQ(differing[i], 0) << "from depth " << depths[i];
+  }
+}

@@ -424,9 +424,15 @@ void PlanningManager::publishReferencePath(double start_t, bool detour)
   path.header.stamp = node_->now();
   path.header.frame_id = "world";
 
-  const auto append = [&path](const Eigen::Vector3d & p) {
+  // At its own pace the trajectory is at p at time t. The behavior planner reads
+  // from these stamps how fast it can go: it may slow the trajectory down, but
+  // traj_server never runs it faster.
+  const rclcpp::Time stamp = path.header.stamp;
+  const double first_t = start_t;
+  const auto append = [&path, stamp, first_t](const Eigen::Vector3d & p, double t) {
     geometry_msgs::msg::PoseStamped pose;
     pose.header = path.header;
+    pose.header.stamp = stamp + rclcpp::Duration::from_seconds(t - first_t);
     pose.pose.position.x = p(0);
     pose.pose.position.y = p(1);
     pose.pose.position.z = p(2);
@@ -439,14 +445,14 @@ void PlanningManager::publishReferencePath(double start_t, bool detour)
   // which is not where the robot is when it was already on a detour.
   start_t += 1.0e-6;
   Eigen::Vector3d last = global_data_.getPosition(start_t);
-  append(last);
+  append(last, start_t);
   for (double t = start_t + kTimeStep; t < end_t; t += kTimeStep) {
     const Eigen::Vector3d p = global_data_.getPosition(t);
     if ((p - last).norm() < kSpacing) continue;
-    append(p);
+    append(p, t);
     last = p;
   }
-  append(global_data_.getPosition(end_t));
+  append(global_data_.getPosition(end_t), end_t);
 
   vector<Eigen::Vector3d> points;
   points.reserve(path.poses.size());

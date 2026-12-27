@@ -26,7 +26,8 @@ Each control period (default 3 Hz, as in Context-POMDP) the node:
 3. publishes the best action, the speed to reach by the end of the period
    `target_speed = clamp(start_speed + a * period, 0, max_speed)`
    (Context-POMDP `WorldSimulator::UpdateCmds`; `start_speed` is the speed at the start of that
-   period, and a target the model counts as stopped, up to `stop_speed`, is sent as 0), and the
+   period, a target the model counts as stopped, up to `stop_speed`, is sent as 0, and `KEEP` does
+   not hold back a trajectory that is getting faster, see [Speed limit](#speed-limit)), and the
    heading rate of the steering with the offsets and heading it leads to by the end of the period,
 4. with `detour.enabled`, compares going around agents that stand on the path with staying on it, and
    requests the detour that is worth it (see [Detours](#detours)).
@@ -39,12 +40,61 @@ Each control period (default 3 Hz, as in Context-POMDP) the node:
 | Actions | 3 accelerations x 15 steering angles | `KEEP`, `ACCELERATE`, `DECELERATE` x 9 steerings = 27 (3 with `steering.enabled: false`) |
 | Agents | up to 20 nearest; intentions = lane / sidewalk paths from the map | up to `belief.max_agents` (<= 20) nearest; intentions = the object's **predicted paths**, plus "keep current velocity" and "stop" |
 | Agent motion | GAMMA (reactive) or path following, with noise | path following at the observed speed / constant velocity / stop, with speed and heading noise; agents do not react to the robot |
-| Collision | car bounding box vs. agent boxes, only while the car moves | capsule along the heading at the robot's offset (`rear_length`, `front_length`, `radius`) vs. agent bounding spheres, only while the robot moves; 3D distance |
-| Reward | crash `-1000 (v^2 + 0.5)`, terminal; `-0.1` for decelerating; `0.5 (v - v_max) / v_max` | same crash and deceleration terms; speed term `-0.5 abs(v - v_ref(s)) / v_max`; offset `-0.3 abs(d) / d_max` per axis; `-0.05` per turning axis |
+| Collision | car bounding box vs. agent boxes, only while the car moves | four links behind the head, bent along the path (see [Body](#body)), vs. agent bounding spheres, also while the robot stands; 3D distance |
+| Reward | crash `-1000 (v^2 + 0.5)`, terminal; `-0.1` for decelerating; `0.5 (v - v_max) / v_max` | same crash and deceleration terms; up to `-10` per step for an agent within `collision_margin`; speed term `-0.5 abs(v - v_ref(s)) / v_max`; offset `-0.3 abs(d) / d_max` per axis; `-0.05` per turning axis |
 | Goal | travel a fixed distance | `stop_at_path_end`: `v_ref` brakes into the path end (`goal_deceleration`); driving past it counts as a crash. Set it to `false` when the path is a moving horizon |
 | Observation | discretized positions and speed | same: `s`, `v`, offsets, heading offsets and agent positions, binned by `obs_*_resolution` |
-| Bounds | brake-until-stop lower bound, rule-based rollouts, time-to-goal upper bound | cruise-then-brake lower bound, rule-based rollouts (`policy_*` params), free-road upper bound |
+| Bounds | brake-until-stop lower bound, rule-based rollouts, time-to-goal upper bound | best of stopping, driving on, and stopping for the next agent; the better of two rule-based rollouts, passing in time or yielding (`policy_*` params); free-road upper bound |
 | Belief update | per agent and intention: heading / distance likelihood of the observed move | same (`TransitionLikelihood`), mixed with the predictor's confidences (`belief.smoothing`) |
+
+### Body
+
+The odometry frame is in the head. From there the body reaches 0.1 m forward and 1.1 m back, and its
+links follow the head along the path. So the head can be past an agent whose way the body still
+blocks, for another 3 s at full speed.
+
+- **Shape.** Four links along the path, from `rear_length` behind the reference point to
+  `front_length` in front of it. A new reference path starts at the head; behind its start the links
+  lie where the head has been, which the planner remembers from the odometry. With `steering`, the
+  links are taken as straight along the heading.
+- **Contact** with an agent is a crash, also when the robot stands. Context-POMDP only charges a
+  moving car. Here that made it safe to stop in the middle of an agent's way and be walked into.
+- **Within `collision_margin`** of an agent, `proximity_penalty` makes the robot wait further back.
+  Driving toward one in front at that distance is still a crash. Driving on with one beside the body
+  is not: it gets the body out of the way, and stopping would keep it there.
+- **Going first or waiting.** The rollouts and bounds compare when an agent is near a point of the
+  path with when the body lies on it, from the nose arriving to the tail leaving
+  (`freeDistance()`). They wait in front of the first point where the two overlap. If an agent would
+  run into the body when it stops, and not when it drives on, they drive on. A second rollout lets
+  every crossing agent go first. Without it, one that may just fail to pass in time makes every
+  action look bad, and the robot decides too late.
+
+Measured in closed loop with ideal tracking (the program is not part of this package), against agents
+that cross without looking out for the robot, over arrival times around the robot's own:
+
+| crossing agent | robot touched, before | now |
+| --- | --- | --- |
+| constant speed | 16 of 60 | 0 of 60 |
+| speed changing by +-30 % | 11 of 60 | 0 of 60 |
+| speed changing by +-60 % | 16 of 60 | 6 of 60 |
+
+The time to the goal stayed the same (38 s for 13 m). An agent that speeds up a lot once the robot
+has started to cross can still reach the body: the model expects agents to keep their speed, with
+noise.
+
+### Speed limit
+
+The robot follows a trajectory that a command can slow down but not speed up, and that is slower than
+`max_speed` at both ends and in turns. When the poses of `~/input/path` are stamped with when the
+trajectory gets there, their differences give its speed between them. The model then takes the lower
+of that and `max_speed`
+
+- as the fastest the robot can go there, whatever the action,
+- as the reference speed `v_ref(s)`, so that being that slow costs nothing,
+- for how long the body lies on a point ahead of it, which decides about going first.
+
+At the speed of the trajectory, `KEEP` means going along with it, also when it gets faster, and the
+command then leaves it room to. Stamps that are missing, all the same, or not in order are ignored.
 
 ### Steering
 
@@ -71,10 +121,9 @@ to the reference path (`VelocityCommand.STEERING_*`). Actions are searched joint
   back to the path. It does not start a swerve itself, so that turning now is worth more than
   waiting a step. A swerve that will clear the agent does not brake for it, since turning needs
   speed.
-- The leaf lower bound keeps the current speed and heading until it has to brake for the
-  nearest threat (an agent in its line, one that could walk into it, or the path end). Context-POMDP's
-  "brake now and stay" bound would value every leaf as stopped for good, and a swerve would never
-  look better than waiting.
+- The leaf lower bound keeps the heading and drives on until it has to stop for an agent or the path
+  end. Context-POMDP's "brake now and stay" bound would value every leaf as stopped for good, and a
+  swerve would never look better than waiting.
 
 The command carries the measured offsets and heading offsets (`lateral_offset`, ...), the heading
 rate of the action (`yaw_rate`, `pitch_rate`) and where it leads by the end of the period
@@ -127,8 +176,8 @@ A command takes effect about one search after the observation it is based on, an
   keeps turning if the command steers;
 - each agent moves on under the intention the particle has drawn for it.
 
-In simulation, without this the robot stopped up to 0.04 m inside the collision zone of a standing
-agent, mostly by `MODE_EMERGENCY_STOP`; with it, 0.02 to 0.03 m outside. Set `command_latency`
+In the closed-loop test, without this the robot stops 0.08 m inside the collision zone of a standing
+agent, by `MODE_EMERGENCY_STOP`; with it, 0.03 m outside. Set `command_latency`
 higher when the objects arrive late, by their age. 0 turns it off.
 
 When the robot will be in a collision zone by then, still moving, there is nothing left to search:
@@ -137,7 +186,8 @@ a NaN `value`.
 
 Checks outside the POMDP, on the observed state (Context-POMDP `WorldSimulator::ExecuteAction`):
 
-- agent already inside the collision zone: `MODE_EMERGENCY_STOP`, target speed 0
+- agent touching the body, or in front of the nose within `collision_margin`: `MODE_EMERGENCY_STOP`,
+  target speed 0. One beside the body is left to the search.
 - within `goal_tolerance` of the path end: `MODE_GOAL_REACHED`, decelerate
 - no path, robot more than `max_path_deviation` from it, or odometry older than
   `odometry_timeout`: target speed 0
@@ -146,7 +196,7 @@ Checks outside the POMDP, on the observed state (Context-POMDP `WorldSimulator::
 
 | Topic | Type | |
 | --- | --- | --- |
-| `~/input/path` | `nav_msgs/msg/Path` | Reference path. Its frame is the planning frame. Set `path_transient_local: true` for a latched publisher |
+| `~/input/path` | `nav_msgs/msg/Path` | Reference path. Its frame is the planning frame. Pose stamps, if any, are when its trajectory is there (see [Speed limit](#speed-limit)). Set `path_transient_local: true` for a latched publisher |
 | `~/input/odometry` | `nav_msgs/msg/Odometry` | Robot position; speed = norm of the twist; heading = body +x of the orientation |
 | `~/input/objects` | `autoware_perception_msgs/msg/PredictedObjects` | Agents: pose, twist (object frame), shape, `predicted_paths` with confidences. Optional: without it the road is treated as free |
 | `~/input/corridor` | `asr_sdm_planning_msgs/msg/ReferenceCorridor` | Free space beside the reference path, and sides that are closed. Only with `detour.enabled` |
@@ -208,23 +258,35 @@ device-linked, which needs `nvcc`; `CMakeLists.txt` handles that from `hyp_despo
 
 HyP-DESPOT keeps its configuration in globals, so one process holds one `BehaviorPlanner`.
 
+Its search threads share the lower bound, and `despot::DefaultPolicy` is not made for that: it keeps
+the depth a rollout started from in a member, and a thread that changes it cuts the rollouts of the
+others short. With 4 threads the search then valued driving into a collision 10 s ahead at almost 0,
+where one thread saw it. `BestRollout` in `velocity_pomdp.cpp` therefore makes its policies for each
+call. Do the same with any other policy handed to the solver.
+
 ## Tests
 
 ```bash
 colcon test --packages-select amphix_behavior_planner && colcon test-result --verbose
 ```
 
-- `test_reference_path`: arc-length path, projection, extension past the ends, path frame
+- `test_reference_path`: arc-length path, history before the start, speed limit from times,
+  projection, extension past the ends, path frame
 - `test_velocity_pomdp`: robot and agent transitions, moving ahead by the latency, action encoding,
-  steering kinematics and limits, collisions at an offset, rewards, rollout policy (speed and
-  steering), bounds
+  steering kinematics and limits, no faster than the trajectory, body on a bend and on a new path,
+  contact when moving and stopped,
+  collisions at an offset, going first or waiting, rewards, rollout policy (speed and steering),
+  bounds, rollouts of several threads at once
 - `test_intention_belief`: priors, Bayes update toward the followed path, reset, timeout, sampling
 - `test_detour_planner`: which side, corridor and closed sides, commitment, shape and clearance,
   agents beside and behind each other
 - `test_behavior_planner`: full search cycles: accelerate on a free road, brake for an obstacle,
   yield to a crossing agent but not to one walking away, emergency stop, goal; measured pose in
-  the path frame; closed loop around an agent standing on the path (waits without steering, goes
-  around and back with it); closed loop with commands that act 0.25 s late
+  the path frame; body still on the old path after a new one; closed loop around an agent standing
+  on the path (waits without steering, goes around and back with it); closed loop with an agent
+  crossing at different times, also where the trajectory is slow, which must not touch the body; a
+  trajectory that speeds up is not held back; one and four search threads see the same distant
+  collision; closed loop with commands that act 0.25 s late
 
 ## Layout
 
@@ -247,8 +309,10 @@ scripts/fake_objects_publisher.py   PredictedObjects without perception
   planner would. Detours take its place.
 - No detour starts from inside the collision zone: when an agent appears that close, the robot stops
   and waits until it has left. It cannot reverse to make room.
-- An agent may walk into the collision margin of a robot that has stopped for it: only a moving
-  robot is charged for a collision, so where it stops leaves no extra room.
+- The planner does not reckon with agents that change their speed a lot (see [Body](#body)).
+- The links are taken to follow the head exactly. With the head-following controller and ideal
+  kinematics they stray 0.03 m from its track at full speed and up to 0.18 m in the tightest slow
+  turns; `robot.radius` leaves 0.05 m for that.
 - The corridor of the search's own steering (`max_lateral_offset`, ...) does not know the map. Detours
   use the one from the trajectory planner.
 - No GPU (`Dvc_*`) model, so `Globals::config.useGPU` stays off.

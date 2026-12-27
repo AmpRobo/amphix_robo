@@ -11,8 +11,11 @@
 ///         times steering (CENTER and the eight directions UP_LEFT ... DOWN_RIGHT):
 ///         27 actions, or the 3 speed actions alone when steering is disabled.
 ///         Action index = steering * 3 + speed, so 0..2 are the speed actions going straight.
-/// Reward: crash penalty (terminal), speed term pulling toward the reference speed,
-///         small penalty on decelerating, offset from the path, and turning.
+/// Body:   links that follow the head along the path, from the nose to the tail about a metre
+///         behind it. The head can be past an agent whose way the body still blocks.
+/// Reward: crash penalty (terminal), penalty on being close to an agent, speed term pulling
+///         toward the reference speed, small penalty on decelerating, offset from the path, and
+///         turning.
 /// Observation: discretized robot progress / speed / offsets / heading and agent positions.
 ///
 /// The model is CPU only. Step() may run on several search threads at once: it only reads
@@ -24,6 +27,7 @@
 #include <despot/interface/upper_bound.h>
 #include <despot/util/memorypool.h>
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -41,6 +45,15 @@ struct AgentState
   double radius;
   int context_index;     ///< into PlanningContext::agents
   int intention;         ///< into AgentContext::intentions
+};
+
+/// Where an agent is relative to the robot body.
+enum class Proximity : std::uint8_t
+{
+  kClear = 0,    ///< further away than collision_margin
+  kBeside = 1,   ///< closer, but not in the robot's way: driving on leads past it
+  kInFront = 2,  ///< closer, and in the robot's way: driving on leads into it
+  kContact = 3,  ///< touching the body
 };
 
 class VelocityState : public despot::State
@@ -80,6 +93,8 @@ public:
     kDownRight = 8,
   };
   static constexpr int kNumSteerings = 9;
+  /// Links of the robot body between nose and tail.
+  static constexpr int kNumLinks = 4;
 
   static int speedOf(despot::ACT_TYPE action) { return action % kNumSpeedActions; }
   static int steeringOf(despot::ACT_TYPE action) { return action / kNumSpeedActions; }
@@ -115,7 +130,12 @@ public:
   /// [rad/s] largest yaw / pitch rate at `speed`: the rate limit, or max_curvature * speed.
   double maxYawRate(double speed) const;
   double maxPitchRate(double speed) const;
-  /// Speed the reward pulls toward: max_speed, or the braking curve into the path end.
+  /// Speed the robot can reach there: max_speed, or that of the trajectory it follows.
+  double speedLimit(double progress) const;
+  /// The robot goes as fast as its trajectory does here. It is not held back, so KEEP goes along
+  /// with the trajectory.
+  bool followsTrajectory(const VelocityState & state) const;
+  /// Speed the reward pulls toward: the speed limit, or the braking curve into the path end.
   double referenceSpeed(double progress) const;
   /// One step of speed and steering. The robot moves along its heading (yaw / pitch offset
   /// relative to the path), turning at most maxYawRate / maxPitchRate; the offsets stay inside
@@ -130,9 +150,19 @@ public:
   Vec3 robotHeading(const VelocityState & state) const;
   /// `speed_noise` and `heading_noise` are standard normal draws.
   void stepAgent(AgentState & agent, double speed_noise, double heading_noise) const;
-  /// Distance between the robot body and agent i, minus radii and margin (< 0: collision).
+  /// Distance between the robot body and agent i, minus radii and margin.
   double clearance(const VelocityState & state, int agent_index) const;
+  Proximity proximity(const VelocityState & state, int agent_index) const;
+  /// An agent touches the body, or is in front of it closer than the margin. Driving is a crash.
+  /// One beside the body is not: stopping would only keep the robot in its way.
   bool inCollision(const VelocityState & state, int * agent_index = nullptr) const;
+  /// How far the nose can still drive, up to `range`, and stop out of the way of every agent.
+  /// Infinite if nothing has to be waited for: at the reference speed, as it is along the way, the
+  /// whole body passes in time, or an agent would run into the body if it stopped now and does not
+  /// if it drives on.
+  /// Agents keep their velocity. With `yield` the robot does not count on being faster: it waits
+  /// for every agent that is going to cross its path.
+  double freeDistance(const VelocityState & state, double range, bool yield = false) const;
   bool reachedGoal(const VelocityState & state) const;
   bool overshotPathEnd(const VelocityState & state) const;
   double speedReward(const VelocityState & state) const;
@@ -140,10 +170,14 @@ public:
   double offsetReward(const VelocityState & state) const;
   double actionPenalty(int action) const;
   double crashPenalty(double speed) const;
-  /// Rule-based policy used for rollouts (Context-POMDP WorldModel::DefaultStatePolicy):
-  /// brakes for agents in the corridor, swerves away from them when steering is enabled,
+  /// Cost of the agents around the body (<= 0) after a step driven at up to `speed`. `crash` is
+  /// set when it includes the crash penalty: a contact, also of a stopped robot, or driving
+  /// toward an agent in front.
+  double agentReward(const VelocityState & state, double speed, bool & crash) const;
+  /// Rule-based policy used for rollouts (Context-POMDP WorldModel::DefaultStatePolicy): stops
+  /// where freeDistance() ends, swerves away from agents in the corridor when steering is enabled,
   /// and otherwise heads back to the path.
-  int rolloutAction(const VelocityState & state) const;
+  int rolloutAction(const VelocityState & state, bool yield = false) const;
   despot::OBS_TYPE observe(const VelocityState & state) const;
 
   // --- DSPOMDP --------------------------------------------------------------------------------
@@ -165,7 +199,8 @@ public:
   despot::ScenarioUpperBound * CreateScenarioUpperBound(
     std::string name, std::string particle_bound_name) const override;
   despot::ParticleLowerBound * CreateParticleLowerBound(std::string name) const override;
-  /// Rollouts with rolloutAction(). The returned policy does not own its particle lower bound:
+  /// Rollouts with rolloutAction(), the better of passing in time and yielding. The returned
+  /// policy does not own its particle lower bound:
   /// pass one from CreateParticleLowerBound() and delete both.
   despot::ScenarioLowerBound * CreateScenarioLowerBound(
     std::string name, std::string particle_bound_name) const override;
@@ -216,9 +251,16 @@ private:
   /// Move an agent under its intention for `dt`, its heading off by `heading_error` [rad]
   /// (constant velocity only).
   void moveAgent(AgentState & agent, double speed, double heading_error, double dt) const;
-  /// Robot body as a polyline rear -> reference point -> front. Along the heading, in the path
-  /// frame, so a robot on the path with zero heading offset bends with the path.
-  void robotBody(const VelocityState & state, Vec3 (&body)[3]) const;
+  /// Point of the body axis, `distance` in front of the reference point (< 0: behind), or beyond
+  /// the nose, where the heading leads. Along the heading, in the path frame, so a robot on the
+  /// path with zero heading offset bends with the path, as the links do behind the head.
+  Vec3 bodyPoint(const VelocityState & state, double distance) const;
+  /// Ends of the links, tail first.
+  void robotBody(const VelocityState & state, Vec3 (&body)[kNumLinks + 1]) const;
+  /// Proximity from the links, and the distance to the agent without the radii.
+  Proximity proximity(
+    const VelocityState & state, const AgentState & agent, const Vec3 (&body)[kNumLinks + 1],
+    double & gap) const;
   /// Steering direction (-1, 0, +1) that turns `offset` toward `target` this step.
   int turnToward(double offset, double target, double rate) const;
 

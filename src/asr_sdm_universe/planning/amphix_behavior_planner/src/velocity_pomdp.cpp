@@ -79,15 +79,16 @@ double distanceToSegment(const Vec3 & p, const Vec3 & a, const Vec3 & b)
 // Bounds (Context-POMDP: ContextPomdpParticleLowerBound, ContextPomdpSmartScenarioLowerBound,
 // ContextPomdpSmartParticleUpperBound).
 
-/// Keep the current speed and heading until the robot has to brake for the closest threat
-/// (an agent in its way, one that could walk into it, or the end of the path), then brake to a
-/// stop and stay there. Context-POMDP's car brakes at once (ContextPomdpParticleLowerBound); that
-/// values every leaf as "stopped for good", which erases what a swerve gains: the robot that went
-/// around would drive on, the one that waited would still wait.
-class BrakingLowerBound : public despot::ParticleLowerBound
+/// The best of three plans, keeping the heading: stop now and stay, drive on, or drive on up to
+/// where the robot has to stop for an agent and stay there. Context-POMDP's car brakes at once
+/// (ContextPomdpParticleLowerBound); that values every leaf as "stopped for good", which erases
+/// what a swerve gains: the robot that went around would drive on, the one that waited would still
+/// wait. And braking is not always the safe choice here. With the head past an agent's way and the
+/// body still in it, it is driving on.
+class PlanLowerBound : public despot::ParticleLowerBound
 {
 public:
-  explicit BrakingLowerBound(const VelocityPomdp * model)
+  explicit PlanLowerBound(const VelocityPomdp * model)
   : despot::ParticleLowerBound(model), model_(model)
   {
   }
@@ -95,86 +96,122 @@ public:
   ValuedAction Value(const std::vector<State *> & particles) const override
   {
     const auto & state = static_cast<const VelocityState &>(*particles[0]);
-    const ModelParams & p = model_->params();
-    const double gamma = despot::Globals::Discount();
-    const double dt = p.step_duration;
-    const double v = state.speed;
-
-    // Steps until the closest threat could reach the robot. The robot goes straight on, keeping
-    // its heading: an agent in that line closes at both speeds, one beside it has to walk into
-    // the line first.
-    const Vec3 center = model_->robotPosition(state);
-    const Vec3 heading = model_->robotHeading(state);
-    double contact_steps = std::numeric_limits<double>::infinity();
-    for (int i = 0; i < state.num_agents; ++i) {
-      const AgentState & agent = state.agents[i];
-      const Vec3 rel = agent.position - center;
-      const double along = rel.dot(heading);
-      if (along <= 0.0) {
-        continue;  // behind the robot
-      }
-      const double collision_distance = p.robot.radius + agent.radius + p.collision_margin;
-      const double lateral = (rel - along * heading).norm();
-      double gap = 0.0;
-      double closing_speed = 0.0;
-      if (lateral < collision_distance) {
-        gap = std::max(model_->clearance(state, i), 0.0);
-        closing_speed = agent.speed + v;
-      } else {
-        gap = lateral - collision_distance;
-        closing_speed = agent.speed;
-      }
-      if (closing_speed > 1e-5) {
-        contact_steps = std::min(contact_steps, gap / (closing_speed * dt));
+    constexpr double kForGood = std::numeric_limits<double>::infinity();
+    const double free = model_->freeDistance(state, kLookahead);
+    ValuedAction best = value(state, free);
+    const auto consider = [&](double stop_after) {
+        const ValuedAction plan = value(state, stop_after);
+        if (plan.value > best.value) {
+          best = plan;
+        }
+      };
+    // Stopping now for good costs almost this much, so it cannot beat a plan that costs little.
+    const double stay = model_->params().speed_reward_factor / (1.0 - despot::Globals::Discount());
+    if (best.value < -0.5 * stay) {
+      consider(-kForGood);
+      if (free < kThrough) {
+        consider(kForGood);  // may still get through before the agent, at some cost
       }
     }
-    if (p.stop_at_path_end && v > p.stop_speed) {
-      const double remaining =
-        std::max(model_->context().path.length() + p.goal_tolerance - state.progress, 0.0);
-      contact_steps = std::min(contact_steps, remaining / (v * dt));
-    }
-
-    const int dec_step = static_cast<int>(std::round(v / p.robot.deceleration / dt));
-    const double cruise_steps =
-      std::isinf(contact_steps) ? 0.0 : std::max(std::floor(contact_steps) - dec_step, 0.0);
-
-    // Rewards once stopped, where cruising and braking leave the robot (at the path end, the goal).
-    VelocityState stopped = state;
-    stopped.speed = 0.0;
-    if (!std::isinf(contact_steps) && contact_steps >= dec_step) {
-      const double travel = v * dt * cruise_steps + 0.5 * v * v / p.robot.deceleration;
-      stopped.progress += travel * std::cos(state.yaw_offset) * std::cos(state.pitch_offset);
-    }
-    const double stay_reward = model_->reachedGoal(stopped) ? 0.0 :
-      model_->speedReward(stopped) + model_->offsetReward(stopped);
-    const double brake_reward = model_->actionPenalty(VelocityPomdp::kDecelerate) + stay_reward;
-
-    if (contact_steps < dec_step) {
-      // Cannot stop in time: brake into the crash.
-      double value = model_->crashPenalty(v);
-      for (int step = 0, n = static_cast<int>(std::ceil(contact_steps)); step < n; ++step) {
-        value = brake_reward + gamma * value;
-      }
-      return ValuedAction(VelocityPomdp::kDecelerate, State::Weight(particles) * value);
-    }
-
-    const double cruise_reward = model_->speedReward(state) + model_->offsetReward(state);
-    if (std::isinf(contact_steps)) {
-      // Nothing to brake for.
-      return ValuedAction(
-        VelocityPomdp::kKeep, State::Weight(particles) * cruise_reward / (1.0 - gamma));
-    }
-    double tail = stay_reward / (1.0 - gamma);
-    for (int step = 0; step < dec_step; ++step) {
-      tail = brake_reward + gamma * tail;
-    }
-    const double gamma_n = std::pow(gamma, cruise_steps);
-    const double value = cruise_reward * (1.0 - gamma_n) / (1.0 - gamma) + gamma_n * tail;
-    const int action = cruise_steps > 0.0 ? VelocityPomdp::kKeep : VelocityPomdp::kDecelerate;
-    return ValuedAction(action, State::Weight(particles) * value);
+    best.value *= State::Weight(particles);
+    return best;
   }
 
 private:
+  static constexpr double kLookahead = 6.0;  // [m] agents further ahead do not matter yet
+  static constexpr int kSteps = 20;          // simulated, about 7 s,
+  static constexpr int kMaxSteps = 45;       // or 15 s while an agent is still on its way here
+  static constexpr double kThrough = 1.0;    // [m] the whole body gets past this within kSteps
+
+  /// Value of driving on and stopping within `stop_after` metres, for one particle whose agents
+  /// follow their intentions without noise.
+  ValuedAction value(const VelocityState & start, double stop_after) const
+  {
+    const ModelParams & p = model_->params();
+    const double gamma = despot::Globals::Discount();
+    const double dt = p.step_duration;
+    const double tolerance = 0.5 * p.robot.acceleration * dt;
+    const double stop_at = start.progress + stop_after;
+
+    VelocityState state = start;
+    ValuedAction result(VelocityPomdp::kKeep, 0.0);
+    double discount = 1.0;
+    for (int step = 0; step < kSteps || (step < kMaxSteps && agentApproaches(state)); ++step) {
+      if (model_->reachedGoal(state)) {
+        return result;
+      }
+      const double v = state.speed;
+      const double v_ref = model_->referenceSpeed(state.progress);
+      const auto stopsInTime = [&](double next) {
+          return state.progress + 0.5 * (v + next) * dt + 0.5 * next * next / p.robot.deceleration <=
+                 stop_at;
+        };
+      int action = VelocityPomdp::kKeep;
+      if (v > v_ref + 1e-6 || !stopsInTime(v)) {
+        action = v > p.stop_speed ? VelocityPomdp::kDecelerate : VelocityPomdp::kKeep;
+      } else if (v < v_ref - tolerance && stopsInTime(v + p.robot.acceleration * dt)) {
+        action = VelocityPomdp::kAccelerate;
+      }
+      if (step == 0) {
+        result.action = action;
+      }
+      result.value += discount *
+        (model_->actionPenalty(action) + model_->speedReward(state) + model_->offsetReward(state));
+      model_->stepRobot(state, action);
+      for (int i = 0; i < state.num_agents; ++i) {
+        model_->stepAgent(state.agents[i], 0.0, 0.0);
+      }
+      bool crash = false;
+      const double speed = std::max(v, state.speed);
+      result.value += discount * model_->agentReward(state, speed, crash);
+      if (crash) {
+        return result;
+      }
+      if (speed > p.stop_speed && model_->overshotPathEnd(state)) {
+        result.value += discount * model_->crashPenalty(speed);
+        return result;
+      }
+      discount *= gamma;
+    }
+
+    // From here on as at the end: driving, or stopped. A stop still ahead is reached first.
+    const double reward = model_->speedReward(state) + model_->offsetReward(state);
+    double ahead = 0.0;  // steps until the stop
+    if (std::isfinite(stop_at) && state.speed > p.stop_speed) {
+      ahead = std::max(std::floor((stop_at - state.progress) / (state.speed * dt)), 0.0);
+      state.speed = 0.0;
+    }
+    const double until = std::pow(gamma, ahead);
+    bool crash = false;
+    const double stopped = model_->speedReward(state) + model_->offsetReward(state) +
+      (state.speed > p.stop_speed ? 0.0 : model_->agentReward(state, 0.0, crash));
+    result.value += discount * ((1.0 - until) * reward + until * stopped) / (1.0 - gamma);
+    return result;
+  }
+
+  /// Whether an agent is going to come near any of the body, both keeping their velocity.
+  bool agentApproaches(const VelocityState & state) const
+  {
+    const ModelParams & p = model_->params();
+    const Vec3 position = model_->robotPosition(state);
+    const Vec3 velocity = state.speed * model_->robotHeading(state);
+    const double body = std::max(p.robot.front_length, p.robot.rear_length) + p.robot.radius;
+    for (int i = 0; i < state.num_agents; ++i) {
+      const AgentState & agent = state.agents[i];
+      const Vec3 rel = agent.position - position;
+      const Vec3 closing = agent.velocity - velocity;
+      const double speed_sq = closing.squaredNorm();
+      if (speed_sq < 1e-9 || rel.dot(closing) >= 0.0) {
+        continue;
+      }
+      const Vec3 closest = rel - rel.dot(closing) / speed_sq * closing;
+      if (closest.norm() < body + agent.radius + p.collision_margin) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   const VelocityPomdp * model_;
 };
 
@@ -230,8 +267,9 @@ private:
 class RolloutPolicy : public despot::DefaultPolicy
 {
 public:
-  RolloutPolicy(const VelocityPomdp * model, despot::ParticleLowerBound * leaf_bound)
-  : despot::DefaultPolicy(model, leaf_bound), model_(model)
+  RolloutPolicy(
+    const VelocityPomdp * model, despot::ParticleLowerBound * leaf_bound, bool yield)
+  : despot::DefaultPolicy(model, leaf_bound), model_(model), yield_(yield)
   {
   }
 
@@ -239,11 +277,45 @@ public:
     const std::vector<State *> & particles, despot::RandomStreams &,
     despot::History &) const override
   {
-    return model_->rolloutAction(static_cast<const VelocityState &>(*particles[0]));
+    return model_->rolloutAction(static_cast<const VelocityState &>(*particles[0]), yield_);
   }
 
 private:
   const VelocityPomdp * model_;
+  bool yield_;
+};
+
+/// The better of two rollouts: passing in time where that works out, or letting everybody go
+/// first. With the first alone, a crossing that may just fail makes every action look bad, and
+/// the search is not deep enough to find out by itself that it could still stop and wait.
+class BestRollout : public despot::ScenarioLowerBound
+{
+public:
+  BestRollout(const VelocityPomdp * model, despot::ParticleLowerBound * leaf_bound)
+  : despot::ScenarioLowerBound(model), model_(model), leaf_bound_(leaf_bound)
+  {
+  }
+
+  ValuedAction Value(
+    const std::vector<State *> & particles, despot::RandomStreams & streams,
+    despot::History & history) const override
+  {
+    // The policies are made for each call. DefaultPolicy keeps the depth it started from in a
+    // member, and the search threads share this bound: one would cut the rollouts of the others
+    // short, and leaves too early in the scenario do not see a collision that is still far off.
+    const ValuedAction in_time =
+      RolloutPolicy(model_, leaf_bound_, false).Value(particles, streams, history);
+    if (static_cast<const VelocityState &>(*particles[0]).num_agents == 0) {
+      return in_time;
+    }
+    const ValuedAction yielding =
+      RolloutPolicy(model_, leaf_bound_, true).Value(particles, streams, history);
+    return yielding.value > in_time.value ? yielding : in_time;
+  }
+
+private:
+  const VelocityPomdp * model_;
+  despot::ParticleLowerBound * leaf_bound_;
 };
 
 }  // namespace
@@ -407,13 +479,26 @@ double VelocityPomdp::acceleration(int action) const
   }
 }
 
+double VelocityPomdp::speedLimit(double progress) const
+{
+  return std::min(params_.robot.max_speed, context_->path.speedLimitAt(progress));
+}
+
+bool VelocityPomdp::followsTrajectory(const VelocityState & state) const
+{
+  const double tolerance = 0.5 * params_.robot.acceleration * params_.step_duration;
+  return std::isfinite(context_->path.speedLimitAt(state.progress)) &&
+         state.speed > params_.stop_speed &&
+         state.speed >= speedLimit(state.progress) - tolerance;
+}
+
 double VelocityPomdp::referenceSpeed(double progress) const
 {
   if (!params_.stop_at_path_end) {
-    return params_.robot.max_speed;
+    return speedLimit(progress);
   }
   const double remaining = std::max(context_->path.length() - progress, 0.0);
-  return std::min(params_.robot.max_speed, std::sqrt(2.0 * params_.goal_deceleration * remaining));
+  return std::min(speedLimit(progress), std::sqrt(2.0 * params_.goal_deceleration * remaining));
 }
 
 double VelocityPomdp::maxYawRate(double speed) const
@@ -432,13 +517,16 @@ void VelocityPomdp::stepRobot(VelocityState & state, int action) const
   const double a = acceleration(action);
   const double v0 = state.speed;
   double v1 = v0 + a * dt;
+  if (a == 0.0 && followsTrajectory(state)) {
+    v1 = v0 + params_.robot.acceleration * dt;
+  }
   double distance = 0.0;
   if (v1 <= 0.0) {
     // Stops within the step.
     distance = a < 0.0 ? 0.5 * v0 * v0 / -a : 0.0;
     v1 = 0.0;
   } else {
-    v1 = std::min(v1, params_.robot.max_speed);
+    v1 = std::min(v1, speedLimit(state.progress + v0 * dt));
     distance = 0.5 * (v0 + v1) * dt;
   }
   state.speed = v1;
@@ -452,7 +540,7 @@ void VelocityPomdp::continueCommand(
     return;
   }
   const double v0 = state.speed;
-  const double v1 = std::clamp(target_speed, 0.0, params_.robot.max_speed);
+  const double v1 = std::clamp(target_speed, 0.0, speedLimit(state.progress + v0 * duration));
   const double rate = v1 < v0 ? params_.robot.deceleration : params_.robot.acceleration;
   const double ramp = std::min(std::abs(v1 - v0) / rate, duration);
   state.speed = v1 < v0 ? std::max(v0 - rate * ramp, v1) : std::min(v0 + rate * ramp, v1);
@@ -568,31 +656,72 @@ void VelocityPomdp::moveAgent(
   }
 }
 
-void VelocityPomdp::robotBody(const VelocityState & state, Vec3 (&body)[3]) const
+Vec3 VelocityPomdp::bodyPoint(const VelocityState & state, double distance) const
 {
-  const ReferencePath & path = context_->path;
-  const double along = std::cos(state.yaw_offset) * std::cos(state.pitch_offset);
-  const double left = std::sin(state.yaw_offset) * std::cos(state.pitch_offset);
-  const double up = std::sin(state.pitch_offset);
-  const auto at = [&](double l) {
-      return path.offsetPoint(
-        state.progress + l * along, state.lateral_offset + l * left,
-        state.vertical_offset + l * up);
-    };
-  body[0] = at(-params_.robot.rear_length);
-  body[1] = at(0.0);
-  body[2] = at(params_.robot.front_length);
+  if (state.yaw_offset == 0.0 && state.pitch_offset == 0.0) {
+    return context_->path.offsetPoint(
+      state.progress + distance, state.lateral_offset, state.vertical_offset);
+  }
+  const SteeringParams & sp = params_.steering;
+  const double cp = std::cos(state.pitch_offset);
+  double lateral = state.lateral_offset + distance * std::sin(state.yaw_offset) * cp;
+  double vertical = state.vertical_offset + distance * std::sin(state.pitch_offset);
+  if (distance > params_.robot.front_length) {
+    // At the edge of the corridor the heading is turned back along the path (moveRobot()).
+    lateral = std::clamp(lateral, -sp.max_lateral_offset, sp.max_lateral_offset);
+    vertical = std::clamp(vertical, -sp.max_vertical_offset, sp.max_vertical_offset);
+  }
+  return context_->path.offsetPoint(
+    state.progress + distance * std::cos(state.yaw_offset) * cp, lateral, vertical);
+}
+
+void VelocityPomdp::robotBody(const VelocityState & state, Vec3 (&body)[kNumLinks + 1]) const
+{
+  const RobotParams & rp = params_.robot;
+  const double link = (rp.rear_length + rp.front_length) / kNumLinks;
+  for (int k = 0; k <= kNumLinks; ++k) {
+    body[k] = bodyPoint(state, k * link - rp.rear_length);
+  }
+}
+
+Proximity VelocityPomdp::proximity(
+  const VelocityState & state, const AgentState & agent, const Vec3 (&body)[kNumLinks + 1],
+  double & gap) const
+{
+  double distance = std::numeric_limits<double>::infinity();
+  for (int k = 0; k < kNumLinks; ++k) {
+    distance = std::min(distance, distanceToSegment(agent.position, body[k], body[k + 1]));
+  }
+  const double contact = params_.robot.radius + agent.radius;
+  gap = distance - contact;
+  if (gap < 0.0) {
+    return Proximity::kContact;
+  }
+  if (gap >= params_.collision_margin) {
+    return Proximity::kClear;
+  }
+  const Vec3 rel = agent.position - body[kNumLinks];
+  const Vec3 heading = robotHeading(state);
+  const double along = rel.dot(heading);
+  return along > 0.0 && (rel - along * heading).squaredNorm() < contact * contact ?
+         Proximity::kInFront : Proximity::kBeside;
+}
+
+Proximity VelocityPomdp::proximity(const VelocityState & state, int agent_index) const
+{
+  Vec3 body[kNumLinks + 1];
+  robotBody(state, body);
+  double gap = 0.0;
+  return proximity(state, state.agents[agent_index], body, gap);
 }
 
 double VelocityPomdp::clearance(const VelocityState & state, int agent_index) const
 {
-  Vec3 body[3];
+  Vec3 body[kNumLinks + 1];
   robotBody(state, body);
-  const AgentState & agent = state.agents[agent_index];
-  const double d = std::min(
-    distanceToSegment(agent.position, body[0], body[1]),
-    distanceToSegment(agent.position, body[1], body[2]));
-  return d - params_.robot.radius - agent.radius - params_.collision_margin;
+  double gap = 0.0;
+  proximity(state, state.agents[agent_index], body, gap);
+  return gap - params_.collision_margin;
 }
 
 bool VelocityPomdp::inCollision(const VelocityState & state, int * agent_index) const
@@ -600,14 +729,11 @@ bool VelocityPomdp::inCollision(const VelocityState & state, int * agent_index) 
   if (state.num_agents == 0) {
     return false;
   }
-  Vec3 body[3];
+  Vec3 body[kNumLinks + 1];
   robotBody(state, body);
   for (int i = 0; i < state.num_agents; ++i) {
-    const AgentState & agent = state.agents[i];
-    const double d = std::min(
-      distanceToSegment(agent.position, body[0], body[1]),
-      distanceToSegment(agent.position, body[1], body[2]));
-    if (d < params_.robot.radius + agent.radius + params_.collision_margin) {
+    double gap = 0.0;
+    if (proximity(state, state.agents[i], body, gap) >= Proximity::kInFront) {
       if (agent_index != nullptr) {
         *agent_index = i;
       }
@@ -615,6 +741,85 @@ bool VelocityPomdp::inCollision(const VelocityState & state, int * agent_index) 
     }
   }
   return false;
+}
+
+double VelocityPomdp::freeDistance(
+  const VelocityState & state, double range, bool yield) const
+{
+  constexpr double kFree = std::numeric_limits<double>::infinity();
+  if (state.num_agents == 0) {
+    return kFree;
+  }
+  const RobotParams & rp = params_.robot;
+  const double length = rp.front_length + rp.rear_length;
+  const double stopping = 0.5 * state.speed * state.speed / rp.deceleration;
+
+  // Points of the way of the body, from the tail to `range` in front of the nose.
+  constexpr double kSpacing = 0.15;  // [m] well below the collision distance
+  constexpr double kMinSpeed = 0.05;  // [m/s] of a robot that is under way
+  constexpr int kMaxSamples = 128;
+  const int behind =
+    std::min(static_cast<int>(std::ceil(length / kSpacing - 1e-9)), kMaxSamples / 2);
+  const int ahead = std::min(static_cast<int>(range / kSpacing), kMaxSamples / 2 - 1);
+  const int num_samples = behind + ahead + 1;
+
+  // Time until the robot has moved on by k * kSpacing: speeding up to the reference speed, which
+  // is not the same everywhere.
+  double time_after[kMaxSamples];
+  time_after[0] = 0.0;
+  double v = state.speed;
+  for (int k = 1; k < num_samples; ++k) {
+    const double v_ref = std::max(referenceSpeed(state.progress + k * kSpacing), kMinSpeed);
+    const double next = std::min(std::sqrt(v * v + 2.0 * rp.acceleration * kSpacing), v_ref);
+    time_after[k] = time_after[k - 1] + 2.0 * kSpacing / (v + next);
+    v = next;
+  }
+
+  // The body lies on a point from the nose getting there to the tail leaving.
+  struct Sample
+  {
+    Vec3 position;
+    double distance, from, to;
+  };
+  Sample way[kMaxSamples];
+  for (int k = 0; k < num_samples; ++k) {
+    const double d = (k - behind) * kSpacing;
+    way[k] =
+      Sample{bodyPoint(state, rp.front_length + d), d, time_after[std::max(k - behind, 0)],
+        time_after[k]};
+  }
+
+  double free = kFree;
+  for (int i = 0; i < state.num_agents; ++i) {
+    const AgentState & agent = state.agents[i];
+    const double contact = rp.radius + agent.radius;
+    const double zone = contact + params_.collision_margin;
+    const double speed_sq = agent.velocity.squaredNorm();
+    double blocked = kFree;      // where the agent comes too close first
+    bool touches_going = false;  // it runs into the body when the robot drives on
+    bool touches_there = false;  // it runs into the body when the robot stops now
+    for (int k = 0; k < num_samples; ++k) {
+      const Sample & point = way[k];
+      const Vec3 rel = agent.position - point.position;
+      const double closest = speed_sq < 1e-9 ? 0.0 : -rel.dot(agent.velocity) / speed_sq;
+      const auto distanceSq = [&](double t) { return (rel + t * agent.velocity).squaredNorm(); };
+      const double distance_sq = distanceSq(std::clamp(closest, point.from, point.to));
+      touches_going = touches_going || distance_sq < contact * contact;
+      if (point.distance <= stopping && point.distance >= stopping - length) {
+        touches_there =
+          touches_there || distanceSq(std::max(closest, 0.0)) < contact * contact;
+      }
+      const double pass_sq = yield ? distanceSq(std::max(closest, 0.0)) : distance_sq;
+      if (point.distance >= 0.0 && pass_sq < zone * zone) {
+        blocked = std::min(blocked, std::max(point.distance - kSpacing, 0.0));
+      }
+    }
+    // Too late to stay away from it: stop all the same, unless it is safe only to get through.
+    if (blocked > stopping || touches_going || !touches_there) {
+      free = std::min(free, blocked);
+    }
+  }
+  return free;
 }
 
 bool VelocityPomdp::reachedGoal(const VelocityState & state) const
@@ -677,6 +882,36 @@ double VelocityPomdp::crashPenalty(double speed) const
   return params_.crash_penalty * (speed * speed + params_.crash_base_speed_sq);
 }
 
+double VelocityPomdp::agentReward(
+  const VelocityState & state, double speed, bool & crash) const
+{
+  crash = false;
+  if (state.num_agents == 0) {
+    return 0.0;
+  }
+  Vec3 body[kNumLinks + 1];
+  robotBody(state, body);
+  const bool moving = speed > params_.stop_speed;
+  double reward = 0.0;
+  for (int i = 0; i < state.num_agents; ++i) {
+    double gap = 0.0;
+    switch (proximity(state, state.agents[i], body, gap)) {
+      case Proximity::kContact:
+        crash = true;
+        break;
+      case Proximity::kInFront:
+        crash = crash || moving;
+        [[fallthrough]];
+      case Proximity::kBeside:
+        reward -= params_.proximity_penalty * (1.0 - gap / params_.collision_margin);
+        break;
+      case Proximity::kClear:
+        break;
+    }
+  }
+  return crash ? reward + crashPenalty(moving ? speed : 0.0) : reward;
+}
+
 int VelocityPomdp::turnToward(double offset, double target, double rate) const
 {
   const double step = rate * params_.step_duration;
@@ -687,7 +922,7 @@ int VelocityPomdp::turnToward(double offset, double target, double rate) const
   return std::abs(diff) > 0.5 * step ? sign(diff) : 0;
 }
 
-int VelocityPomdp::rolloutAction(const VelocityState & state) const
+int VelocityPomdp::rolloutAction(const VelocityState & state, bool yield) const
 {
   const ModelParams & p = params_;
   const SteeringParams & sp = p.steering;
@@ -695,54 +930,25 @@ int VelocityPomdp::rolloutAction(const VelocityState & state) const
   const ReferencePath::Frame frame = context_->path.frameAt(state.progress);
   const Vec3 & tangent = frame.tangent;
 
-  // Lateral / vertical velocity of the current heading, and the robot's point on the path.
   const double v = state.speed;
-  const double lateral_speed = v * std::sin(state.yaw_offset) * std::cos(state.pitch_offset);
-  const double vertical_speed = v * std::sin(state.pitch_offset);
-  const Vec3 on_path = context_->path.positionAt(state.progress);
 
-  // Smallest gap along the path to an agent that blocks the robot's corridor, and where the
-  // nearest agent in the corridor is across the path from the robot. With steering, an agent
-  // the current heading carries the robot clear of by the time it gets there does not block
-  // the speed: braking would only take away the speed the robot needs to turn.
-  double gap = std::numeric_limits<double>::infinity();
+  // Where the nearest agent close to the path is across it from the robot.
   double blocking_along = std::numeric_limits<double>::infinity();
   Vec3 blocking_across = Vec3::Zero();
   double blocking_distance = 0.0;
-  for (int i = 0; i < state.num_agents; ++i) {
+  for (int i = 0; sp.enabled && i < state.num_agents; ++i) {
     const AgentState & agent = state.agents[i];
     const Vec3 rel = agent.position - center;
     const double along = rel.dot(tangent);
-    if (along <= 0.0) {
-      continue;
-    }
     const Vec3 across = rel - along * tangent;
     const double collision_distance = p.robot.radius + agent.radius + p.collision_margin;
-    if (across.norm() >= collision_distance + p.policy_lateral_buffer) {
-      continue;
-    }
-    if (along < blocking_along) {
+    if (along > 0.0 && along < blocking_along &&
+      across.norm() < collision_distance + p.policy_lateral_buffer)
+    {
       blocking_along = along;
       blocking_across = across;
       blocking_distance = collision_distance;
     }
-    const double agent_gap = along - p.robot.front_length - agent.radius;
-    if (sp.enabled && v > p.stop_speed) {
-      const double time = std::max(agent_gap, 0.0) / v;
-      const Vec3 agent_rel = agent.position - on_path;
-      const double lateral = std::clamp(
-        state.lateral_offset + lateral_speed * time, -sp.max_lateral_offset,
-        sp.max_lateral_offset);
-      const double vertical = std::clamp(
-        state.vertical_offset + vertical_speed * time, -sp.max_vertical_offset,
-        sp.max_vertical_offset);
-      if (std::hypot(agent_rel.dot(frame.left) - lateral, agent_rel.dot(frame.up) - vertical) >=
-        collision_distance)
-      {
-        continue;
-      }
-    }
-    gap = std::min(gap, agent_gap);
   }
 
   const double stopping = v * v / (2.0 * p.robot.deceleration) + v * p.step_duration;
@@ -750,6 +956,10 @@ int VelocityPomdp::rolloutAction(const VelocityState & state) const
   double target = v_ref;
   int speed = kKeep;
   const double tolerance = 0.5 * p.robot.acceleration * p.step_duration;
+  // Gap between the nose and an agent to wait for. With steering, one that the current heading
+  // carries the robot clear of is none: braking would only take away the speed it needs to turn.
+  const double gap = freeDistance(state, 2.0 * (stopping + p.policy_gap_buffer), yield) +
+    p.robot.radius + p.collision_margin;
   if (gap < stopping + p.policy_gap_buffer) {
     speed = v > p.stop_speed ? kDecelerate : kKeep;
   } else {
@@ -849,10 +1059,16 @@ bool VelocityPomdp::Step(
   }
   obs = observe(state);
 
-  // Only a moving robot causes a collision (Context-POMDP: car.vel > 0.001).
-  const double impact_speed = std::max(speed_before, state.speed);
-  if (impact_speed > params_.stop_speed && (inCollision(state) || overshotPathEnd(state))) {
-    reward += crashPenalty(impact_speed);
+  // Context-POMDP's car causes no collision while it stands. Here that would make it safe to stop
+  // in an agent's way, and the body is long enough to be hit there.
+  const double speed = std::max(speed_before, state.speed);
+  bool crash = false;
+  reward += agentReward(state, speed, crash);
+  if (crash) {
+    return true;
+  }
+  if (speed > params_.stop_speed && overshotPathEnd(state)) {
+    reward += crashPenalty(speed);
     return true;
   }
   return reachedGoal(state);
@@ -895,7 +1111,7 @@ despot::ScenarioUpperBound * VelocityPomdp::CreateScenarioUpperBound(
 
 despot::ParticleLowerBound * VelocityPomdp::CreateParticleLowerBound(std::string) const
 {
-  return new BrakingLowerBound(this);
+  return new PlanLowerBound(this);
 }
 
 despot::ScenarioLowerBound * VelocityPomdp::CreateScenarioLowerBound(
@@ -907,7 +1123,7 @@ despot::ScenarioLowerBound * VelocityPomdp::CreateScenarioLowerBound(
 despot::ScenarioLowerBound * VelocityPomdp::CreateRolloutPolicy(
   despot::ParticleLowerBound * leaf_bound) const
 {
-  return new RolloutPolicy(this, leaf_bound);
+  return new BestRollout(this, leaf_bound);
 }
 
 void VelocityPomdp::PrintState(const State & state, std::ostream & out) const

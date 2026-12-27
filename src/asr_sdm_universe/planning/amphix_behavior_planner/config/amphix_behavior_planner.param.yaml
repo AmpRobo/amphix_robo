@@ -12,9 +12,10 @@
       max_speed: 0.4                # [m/s] (VEL_MAX); planning_manager uses max_vel 0.4
       acceleration: 0.3             # [m/s^2] ACCELERATE action (ACC_SPEED)
       deceleration: 0.4             # [m/s^2] DECELERATE action (ACC_SPEED)
-      front_length: 0.5             # [m] reference point to front (CAR_FRONT)
-      rear_length: 0.5              # [m] reference point to rear (CAR_REAR)
-      radius: 0.25                  # [m] half width of the body
+      # The reference point is the odometry frame, in the head. The links follow it.
+      front_length: 0.1             # [m] reference point to nose (CAR_FRONT)
+      rear_length: 1.1              # [m] reference point to tail, along the body (CAR_REAR)
+      radius: 0.1                   # [m] half width (0.05), and how far the links stray from the path
 
     model:
       crash_penalty: -1000.0        # times (v^2 + crash_base_speed_sq) (CRASH_PENALTY)
@@ -22,7 +23,8 @@
       speed_reward_factor: 0.5      # (REWARD_FACTOR_VEL)
       decel_penalty: 0.1            # cost of DECELERATE (ActionPenalty)
       accel_penalty: 0.0
-      collision_margin: 0.2         # [m] added to the robot and agent radii
+      proximity_penalty: 10.0       # per step with an agent right next to the body, 0 at the margin
+      collision_margin: 0.35        # [m] kept to agents, beyond the robot and agent radii
       stop_at_path_end: true        # false: the path end is only a planning horizon
       goal_tolerance: 0.2           # [m]
       goal_deceleration: 0.2        # [m/s^2] braking curve of the reference speed into the end
@@ -31,7 +33,7 @@
       agent_heading_noise: 0.314    # [rad] (NOISE_GOAL_ANGLE)
       obs_position_resolution: 0.4  # [m] (POS_RLN)
       obs_speed_resolution: 0.1     # [m/s] (VEL_RLN)
-      policy_lateral_buffer: 0.3    # [m] rollout policy: extra corridor half width
+      policy_lateral_buffer: 0.3    # [m] rollout policy: extra corridor half width, for steering
       policy_gap_buffer: 0.5        # [m] rollout policy: gap kept to a blocking agent
 
     # Nine steering options (CENTER, UP_LEFT, UP, UP_RIGHT, LEFT, RIGHT, DOWN_LEFT, DOWN,
