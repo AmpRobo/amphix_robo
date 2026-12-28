@@ -969,14 +969,9 @@ bool PlanningManager::topoReplan(bool collide, const std::function<bool()> & abo
   Eigen::MatrixXd ctrl_pts =
     reparamLocalTraj(t_now, pp_.local_traj_len_, local_traj_dt, local_traj_duration);
   fast_planner::NonUniformBspline init_traj(ctrl_pts, 3, local_traj_dt);
-  const rclcpp::Time previous_start_time = local_data_.start_time_;
-  local_data_.start_time_ = time_now;
 
   if (!collide) {  // simply truncate the segment and do nothing
-    if (planningAborted(aborted)) {
-      local_data_.start_time_ = previous_start_time;
-      return false;
-    }
+    if (planningAborted(aborted)) return false;
     // refineTraj(init_traj, time_inc);
     extendWindowToLocalEnd(t_now, init_traj, local_traj_dt, local_traj_duration);
     local_data_.position_traj_ = init_traj;
@@ -988,10 +983,7 @@ bool PlanningManager::topoReplan(bool collide, const std::function<bool()> & abo
     vector<Eigen::Vector3d> colli_start, colli_end, start_pts, end_pts;
     findCollisionRange(colli_start, colli_end, start_pts, end_pts);
 
-    if (planningAborted(aborted)) {
-      local_data_.start_time_ = previous_start_time;
-      return false;
-    }
+    if (planningAborted(aborted)) return false;
 
     if (colli_start.empty()) {
       // The collision that triggered this replan is no longer in the window,
@@ -1018,10 +1010,7 @@ bool PlanningManager::topoReplan(bool collide, const std::function<bool()> & abo
         colli_start.front(), colli_end.back(), start_pts, end_pts, graph, raw_paths, filtered_paths,
         select_paths);
 
-      if (planningAborted(aborted)) {
-        local_data_.start_time_ = previous_start_time;
-        return false;
-      }
+      if (planningAborted(aborted)) return false;
       if (select_paths.size() == 0) {
         SPDLOG_WARN("No path.");
         return false;
@@ -1045,10 +1034,7 @@ bool PlanningManager::topoReplan(bool collide, const std::function<bool()> & abo
       }
       for (size_t i = 0; i < select_paths.size(); ++i) optimize_threads[i].join();
 
-      if (planningAborted(aborted)) {
-        local_data_.start_time_ = previous_start_time;
-        return false;
-      }
+      if (planningAborted(aborted)) return false;
 
       double t_opt = (node_->now() - t1).seconds();
       SPDLOG_INFO("[planner]: optimization time: {}", t_opt);
@@ -1070,6 +1056,9 @@ bool PlanningManager::topoReplan(bool collide, const std::function<bool()> & abo
       publishReferencePath(t_now);
     }
   }
+  // Not before there is a new trajectory: the one kept without it, for instance
+  // when there is no path, would start over from its beginning.
+  local_data_.start_time_ = time_now;
   updateTrajInfo();
   return true;
 }
