@@ -10,7 +10,7 @@ This page covers what this package actually optimizes.
 /goal_pose (or waypoints) + odom
   -> TopoReplanFSM / PlanningManager
        global min-snap polynomial
-       local B-spline: TopologyPRM → L-BFGS → lowest-jerk pick
+       local B-spline: TopologyPRM → L-BFGS → pick by time and jerk
        refine: stretch duration, re-optimize
        yaw / pitch from the position tangent
   -> /planning/bspline
@@ -143,7 +143,7 @@ These are used by the manager but are not `lambda*` terms:
 | Stage | What is minimized |
 |---|---|
 | Global reference | Closed-form **minimum snap** (`minSnapTraj`) through densified waypoints |
-| Candidate pick | `getJerk() * headingRateRatio()`; lowest wins. The ratio is the peak tangent yaw / pitch rate over the matching limit (1.0 if already feasible). Candidates that still collide with the map come last, those too close to an agent of a detour before them. |
+| Candidate pick | `(w_time * duration + w_smooth * getJerk()) * headingRateRatio()` with the weights `hermite.w_time` and `hermite.w_smooth`; lowest wins (`candidate_rating.hpp`). The time has to be in it: the integral of the squared jerk falls with the fifth power of the duration, so by the jerk alone a slow loop beats the direct way. The ratio is the peak tangent yaw / pitch rate over the matching limit (1.0 if already feasible). Candidates that still collide with the map come last, those too close to an agent of a detour before them. |
 | Refine timing | `max(checkRatio(), headingRateRatio())`, then duration stretch capped by `max_time_lengthen_ratio` |
 
 ### Default weights (`topo_replan.yaml`)
@@ -373,7 +373,9 @@ knot 状态精确固定。偏航/俯仰角速度在段内采样点上由 \(v, a\
 ### L-BFGS 之外
 
 - 全局参考：闭式 **minimum snap**
-- 多条拓扑候选：选 `getJerk() * headingRateRatio()` 最小的一条；优化后仍与地图碰撞的排最后，
+- 多条拓扑候选：选 `(w_time * 时长 + w_smooth * getJerk()) * headingRateRatio()` 最小的一条
+  （`candidate_rating.hpp`，权重取 `hermite.w_time`、`hermite.w_smooth`）。必须计入时长：jerk 平方积分
+  随时长的五次方下降，只看 jerk 时，缓慢绕圈的轨迹会胜过直接的轨迹。优化后仍与地图碰撞的排最后，
   离绕行物体过近的排在它们之前
 - 精修：按速度/加速度/航向角速度超限比拉长时间，再优化间隙
 
