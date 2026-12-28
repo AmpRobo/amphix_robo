@@ -75,6 +75,9 @@ struct Corridor
   Offset nominalAt(double s) const;
   /// Arc length of the last sample.
   double end() const;
+  /// No further than this from the nominal path. On a detour there is less room further out, and
+  /// more on the way back.
+  void limitTo(double lateral, double vertical);
 };
 
 struct Detour

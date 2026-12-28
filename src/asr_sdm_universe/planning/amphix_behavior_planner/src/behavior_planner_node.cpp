@@ -652,15 +652,12 @@ private:
       {msg->left.size(), msg->right.size(), msg->up.size(), msg->down.size()});
     for (std::size_t i = 0; i < n; ++i) {
       corridor.bounds.push_back(
-        Corridor::Bounds{
-          std::min<double>(msg->left[i], sp.max_lateral_offset),
-          std::min<double>(msg->right[i], sp.max_lateral_offset),
-          std::min<double>(msg->up[i], sp.max_vertical_offset),
-          std::min<double>(msg->down[i], sp.max_vertical_offset)});
+        Corridor::Bounds{msg->left[i], msg->right[i], msg->up[i], msg->down[i]});
     }
     for (std::size_t i = 0; i < std::min(msg->nominal_left.size(), msg->nominal_up.size()); ++i) {
       corridor.nominal.push_back(Corridor::Offset{msg->nominal_left[i], msg->nominal_up[i]});
     }
+    corridor.limitTo(sp.max_lateral_offset, sp.max_vertical_offset);
     detour_ = detour_planner_->plan(*start, corridor, msg->closed_sides);
 
     const DetourPlanner::Status & status = detour_planner_->status();

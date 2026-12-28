@@ -755,3 +755,24 @@ TEST(Corridor, KnowsWhereTheNominalPathIs)
   EXPECT_NEAR(c.nominalAt(2.25).up, -0.1, 1e-12);
   EXPECT_DOUBLE_EQ(c.nominalAt(9.0).left, 0.8);
 }
+
+TEST(Corridor, IsLimitedFromTheNominalPath)
+{
+  // Going around to the left, 0.9 m from it: the way back, and past it to the other side, is free.
+  Corridor c;
+  c.spacing = 1.0;
+  c.bounds.assign(3, Corridor::Bounds{0.4, 1.9, 0.7, 0.2});
+  c.nominal = {Corridor::Offset{-0.9, 0.1}, Corridor::Offset{-1.2, 0.0}};
+  c.limitTo(1.0, 0.5);
+  EXPECT_NEAR(c.bounds[0].left, 0.1, 1e-9);
+  EXPECT_NEAR(c.bounds[0].right, 1.9, 1e-9);
+  EXPECT_NEAR(c.bounds[0].up, 0.6, 1e-9);
+  EXPECT_NEAR(c.bounds[0].down, 0.2, 1e-9);
+  // Further out than allowed: only back.
+  EXPECT_DOUBLE_EQ(c.bounds[1].left, 0.0);
+  EXPECT_NEAR(c.bounds[1].right, 1.9, 1e-9);
+  // Without a nominal path, from the path itself.
+  EXPECT_NEAR(c.bounds[2].left, 0.4, 1e-9);
+  EXPECT_NEAR(c.bounds[2].right, 1.0, 1e-9);
+  EXPECT_NEAR(c.bounds[2].up, 0.5, 1e-9);
+}
