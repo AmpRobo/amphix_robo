@@ -102,6 +102,18 @@ Corridor::Offset Corridor::nominalAt(double s) const
   return Offset{a.left + t * (b.left - a.left), a.up + t * (b.up - a.up)};
 }
 
+void Corridor::limitTo(double lateral, double vertical)
+{
+  for (std::size_t i = 0; i < bounds.size(); ++i) {
+    const Offset to_nominal = i < nominal.size() ? nominal[i] : Offset{};
+    Bounds & b = bounds[i];
+    b.left = std::clamp(lateral + to_nominal.left, 0.0, std::max(b.left, 0.0));
+    b.right = std::clamp(lateral - to_nominal.left, 0.0, std::max(b.right, 0.0));
+    b.up = std::clamp(vertical + to_nominal.up, 0.0, std::max(b.up, 0.0));
+    b.down = std::clamp(vertical - to_nominal.up, 0.0, std::max(b.down, 0.0));
+  }
+}
+
 double Corridor::end() const
 {
   return bounds.empty() ? start : start + spacing * static_cast<double>(bounds.size() - 1);
