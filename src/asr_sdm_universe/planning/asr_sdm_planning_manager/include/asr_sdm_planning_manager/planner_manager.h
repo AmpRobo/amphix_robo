@@ -16,6 +16,7 @@
 
 #include <asr_sdm_body_model/body_model.hpp>
 #include <asr_sdm_planning_manager/body_clearance.hpp>
+#include <asr_sdm_planning_manager/candidate_rating.hpp>
 #include <asr_sdm_planning_manager/keep_out.hpp>
 #include <asr_sdm_planning_manager/reference_corridor.hpp>
 #include <asr_sdm_planning_msgs/msg/detour_request.hpp>

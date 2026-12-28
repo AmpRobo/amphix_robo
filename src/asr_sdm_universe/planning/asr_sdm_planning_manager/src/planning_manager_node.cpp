@@ -1412,20 +1412,15 @@ double PlanningManager::keepOutClearance(fast_planner::NonUniformBspline & traj)
   return clearance;
 }
 
-/* Pick the candidate of least jerk, scaled by how far its tangent exceeds the
- * yaw / pitch rate limits. A taut detour can have a smaller jerk and still be
- * untrackable; the ratio keeps those knife-edge corners from winning. The
- * optimizer weighs clearance against the rest, so a candidate may still collide:
- * those come last, after the ones where only the body behind the head comes too
- * close to the map and the ones that only come too close to an agent. The
- * candidates share their index with plan_data_.topo_select_paths_ and are
- * searched in place rather than sorted. */
+/* Pick the candidate of least time and jerk (see candidate_rating.hpp). The
+ * optimizer weighs clearance against the rest, so a candidate may still collide
+ * or come too close to an agent: those come after the ones without such a
+ * problem. The candidates share their index with
+ * plan_data_.topo_select_paths_ and are searched in place rather than sorted. */
 int PlanningManager::selectBestTraj(fast_planner::NonUniformBspline & traj)
 {
   vector<fast_planner::NonUniformBspline> & trajs = plan_data_.topo_traj_pos2_;
 
-  int best = 0;
-  std::pair<int, double> best_score{std::numeric_limits<int>::max(), 0.0};
   const std::optional<body_model::JointAngles> angles = jointAngles();
   const auto bodyTouches = [&](fast_planner::NonUniformBspline & candidate) {
     if (!angles) return false;
@@ -1434,22 +1429,31 @@ int PlanningManager::selectBestTraj(fast_planner::NonUniformBspline & traj)
     vector<Eigen::Vector3d> way;
     return !bodyConflictsOn(candidate, t0, false, body_clearance_, *angles, way).empty();
   };
+  vector<CandidateRating> ratings;
   for (size_t i = 0; i < trajs.size(); ++i) {
-    const int problem = !clearOfObstacles(trajs[i], pp_.clearance_) ? 3
-                        : bodyTouches(trajs[i])                      ? 2
-                        : keepOutClearance(trajs[i]) < 0.0          ? 1
-                                                                    : 0;
-    const std::pair<int, double> score{problem, trajs[i].getJerk() * headingRateRatio(trajs[i])};
-    if (score < best_score) {
-      best_score = score;
-      best = static_cast<int>(i);
-    }
+    CandidateRating rating;
+    rating.problem = !clearOfObstacles(trajs[i], pp_.clearance_) ? CandidateProblem::CollidesWithMap
+                     : bodyTouches(trajs[i])            ? CandidateProblem::BodyTooCloseToMap
+                     : keepOutClearance(trajs[i]) < 0.0 ? CandidateProblem::TooCloseToAgent
+                                                        : CandidateProblem::None;
+    rating.duration = trajs[i].getTimeSum();
+    rating.jerk = trajs[i].getJerk();
+    rating.heading_rate_ratio = headingRateRatio(trajs[i]);
+    SPDLOG_INFO(
+      "[planner]: candidate {}: problem {}, {:.2f} s, jerk {:.4f}, heading rate ratio {:.2f}, "
+      "cost {:.2f}",
+      i, static_cast<int>(rating.problem), rating.duration, rating.jerk, rating.heading_rate_ratio,
+      candidateCost(rating, hermite_params_.w_time, hermite_params_.w_smooth));
+    ratings.push_back(rating);
   }
-  if (best_score.first == 3) SPDLOG_WARN("[Topo]: every candidate collides with the map");
+  const size_t best = bestCandidate(ratings, hermite_params_.w_time, hermite_params_.w_smooth);
+  if (ratings[best].problem == CandidateProblem::CollidesWithMap) {
+    SPDLOG_WARN("[Topo]: every candidate collides with the map");
+  }
 
   traj = trajs[best];
-  plan_data_.best_topo_idx_ = best;
-  return best;
+  plan_data_.best_topo_idx_ = static_cast<int>(best);
+  return plan_data_.best_topo_idx_;
 }
 
 /* On a nonholonomic robot the heading is not an independent degree of freedom,
