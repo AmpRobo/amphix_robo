@@ -10,6 +10,7 @@
 #include <memory>
 #include <vector>
 
+#include "amphix_behavior_planner/body_prediction.hpp"
 #include "amphix_behavior_planner/reference_path.hpp"
 
 namespace amphix::behavior_planner
@@ -26,7 +27,10 @@ struct RobotParams
   /// The reference point is the odometry frame, in the head. The rest of the body follows it.
   double front_length = 0.1;  ///< [m] reference point to nose (CAR_FRONT)
   double rear_length = 1.1;   ///< [m] reference point to tail, along the body (CAR_REAR)
-  double radius = 0.1;        ///< [m] half width of the body, and how far it strays from the path
+  /// [m] half width of the body (0.05), and what its axis may be off by. With the joint angles
+  /// known that is up to 0.025 in the simulation, by the prediction and the tracking of the head;
+  /// the rest is for slip. Without them, a body that strays further from the path is not covered.
+  double radius = 0.1;
 };
 
 /// Steering: nine heading-rate actions relative to the reference path (left / center / right yaw
@@ -56,6 +60,8 @@ struct SteeringParams
 struct ModelParams
 {
   RobotParams robot;
+  /// Joints of the robot, and how they follow the head.
+  body_model::BodyModelParams body;
   SteeringParams steering;
 
   /// [s] duration of one POMDP step and of one planning cycle (1 / CONTROL_FREQ).
@@ -125,6 +131,9 @@ struct RobotObservation
   double speed = 0.0;  ///< [m/s] speed along the path (>= 0)
   /// Body +x axis in the planning frame; zero when unknown (then taken along the path).
   Vec3 heading = Vec3::Zero();
+  /// [rad] Yaw and pitch of each joint, from the head backwards (body_model::JointAngles). Empty
+  /// when unknown: then the body is taken to lie on the track of the head.
+  body_model::JointAngles joint_angles;
 };
 
 struct AgentObservation
@@ -171,6 +180,9 @@ struct PlanningContext
   /// [s] how long after the observation of the agents the robot state above is. Every start
   /// state moves its agents ahead by this much, each under its own intention.
   double agent_lead_time = 0.0;
+  /// Shapes of the body along the path, by arc length of the head. Null: the body lies on the path,
+  /// and on the track the head came on. Not used with steering, which leaves the path.
+  PredictedBodyConstPtr body;
 };
 
 using PlanningContextConstPtr = std::shared_ptr<const PlanningContext>;

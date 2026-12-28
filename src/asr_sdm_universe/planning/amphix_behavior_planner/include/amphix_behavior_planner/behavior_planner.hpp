@@ -73,6 +73,7 @@ struct Decision
   double value = std::numeric_limits<double>::quiet_NaN();  ///< search value estimate
   double search_time = 0.0;     ///< [s] wall time spent in the search
   int num_agents = 0;           ///< agents in the POMDP state
+  bool jointed_body = false;    ///< the shape of the body was known from the joint angles
 };
 
 class PlannerSolver;
@@ -130,6 +131,7 @@ private:
   bool has_progress_hint_ = false;
   double progress_hint_ = 0.0;
   std::deque<Vec3> trace_;  ///< positions of the head, latest first
+  body_model::BodyModel body_model_;
   PlanningContextConstPtr last_context_;
   PlanningContextConstPtr start_context_;
   /// Command the robot carries out while the next one is searched for. Empty when it follows no

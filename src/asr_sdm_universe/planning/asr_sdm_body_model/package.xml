@@ -1,0 +1,25 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>asr_sdm_body_model</name>
+  <version>0.1.0</version>
+  <description>
+    Where the body of the robot is: its shape from the joint angles, and the shapes it takes when
+    the head drives along a path and the joints follow it. Shared by the behavior planner and the
+    planning manager.
+  </description>
+  <maintainer email="micheal.wang@hotmail.com">Xiaoyu0601-Wang</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <depend>eigen</depend>
+
+  <test_depend>ament_cmake_gtest</test_depend>
+  <!-- The joint angles predicted here are compared with those of the controller. -->
+  <test_depend>asr_sdm_head_following_control</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

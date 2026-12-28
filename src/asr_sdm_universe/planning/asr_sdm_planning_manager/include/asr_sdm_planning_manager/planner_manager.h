@@ -14,12 +14,15 @@
 #include <asr_sdm_trajectory_optimizer/hermite_optimizer.h>
 #include <bspline/non_uniform_bspline.h>
 
+#include <asr_sdm_body_model/body_model.hpp>
+#include <asr_sdm_planning_manager/body_clearance.hpp>
 #include <asr_sdm_planning_manager/keep_out.hpp>
 #include <asr_sdm_planning_manager/reference_corridor.hpp>
 #include <asr_sdm_planning_msgs/msg/detour_request.hpp>
 #include <asr_sdm_planning_msgs/msg/reference_corridor.hpp>
 #include <asr_sdm_planning_msgs/msg/trajectory_clock.hpp>
 #include <nav_msgs/msg/path.hpp>
+#include <sensor_msgs/msg/joint_state.hpp>
 
 #include <array>
 #include <functional>
@@ -59,6 +62,16 @@ public:
   void setGoalHeading(const Eigen::Vector3d & heading);
 
   bool checkTrajCollision(double & distance);
+
+  // Where the body behind the head comes closer to the inflated map than
+  // clearance on the trajectory being followed, in the order it gets there. None
+  // if the joint angles are not known.
+  std::vector<BodyConflict> checkBodyCollision(double clearance);
+  double bodyClearance() const { return body_clearance_; }          // to be kept
+  double bodyStopClearance() const { return body_stop_clearance_; }  // a contact
+  // Move the trajectory being followed aside until the body stays clear of the
+  // map. True when it is now the local trajectory. start_rate as in planDetour.
+  bool makeRoomForBody(double start_rate, const std::function<bool()> & aborted = {});
 
   // Now, on the time line of the trajectories (start_time_, global_start_time_).
   // Wall time, unless a behavior planner sets the speed: then the clock that
@@ -148,6 +161,47 @@ private:
   bool clearOfObstacles(fast_planner::NonUniformBspline & traj, double clearance) const;
   // Smallest distance to a keep-out sphere; infinite without any.
   double keepOutClearance(fast_planner::NonUniformBspline & traj) const;
+
+  /* the body behind the head (body.*) */
+  std::unique_ptr<body_model::BodyModel> body_model_;  // null: body.check is off
+  double body_clearance_ = 0.05;
+  double body_stop_clearance_ = -0.05;
+  double joint_states_timeout_ = 0.5;
+  std::vector<std::string> joint_names_;
+  std::mutex joint_mutex_;
+  std::optional<body_model::JointAngles> joint_angles_;
+  bool joint_angles_missing_ = false;
+  rclcpp::Time joint_angles_received_;
+  // Own group: the angles must be current while the FSM timer is inside a plan.
+  rclcpp::CallbackGroup::SharedPtr joint_group_;
+  rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr joint_sub_;
+  void initBodyCheck();
+  // Nothing without a joint state newer than body.joint_states_timeout.
+  std::optional<body_model::JointAngles> jointAngles();
+  // Conflicts of the body with the map when the head follows traj from t0 on. Of
+  // a trajectory that does not end at the goal, the last metre is left out: it
+  // is fixed there, and will be planned again before the robot gets that far.
+  // way is where the head goes.
+  std::vector<BodyConflict> bodyConflictsOn(
+    fast_planner::NonUniformBspline & traj, double t0, bool to_goal, double clearance,
+    const body_model::JointAngles & angles, vector<Eigen::Vector3d> & way);
+  // Distance to the inflated map, interpolated: the body is moved by less than a
+  // voxel at a time.
+  double distanceBetweenVoxels(const Eigen::Vector3d & p) const;
+  // Spheres that move the trajectory being optimized aside to make room for the
+  // body, like keep_outs_ but only for this optimization.
+  vector<KeepOut> body_room_;
+  // Optimize the trajectory along guide over the window [t_now, t_now +
+  // duration], moving it aside where the body comes too close to the map. The
+  // result is in traj; returns what is wrong with it, empty if it can be driven.
+  // Where there is no room for body.clearance, body_enough [m] will do.
+  std::string optimizeAlong(
+    double t_now, double duration, const vector<Eigen::Vector3d> & guide, double start_rate,
+    double body_enough, fast_planner::NonUniformBspline & traj);
+  // Follow traj from t_now on, in place of the window that ends at t_end.
+  void followAhead(
+    const fast_planner::NonUniformBspline & traj, const rclcpp::Time & time_now, double t_now,
+    double t_end);
 
   /* global trajectory helpers */
   vector<Eigen::Vector3d> buildGlobalWaypoints(const Eigen::Vector3d & start_pos);

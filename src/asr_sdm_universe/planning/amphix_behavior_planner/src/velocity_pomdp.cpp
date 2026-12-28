@@ -64,6 +64,15 @@ std::int64_t discretize(double value, double resolution)
   return static_cast<std::int64_t>(std::floor(value / resolution));
 }
 
+/// Squared distance of a point that moves straight from a to b to the origin.
+double closestSq(const Vec3 & a, const Vec3 & b)
+{
+  const Vec3 ab = b - a;
+  const double len_sq = ab.squaredNorm();
+  const double t = len_sq < 1e-12 ? 0.0 : std::clamp(-a.dot(ab) / len_sq, 0.0, 1.0);
+  return (a + t * ab).squaredNorm();
+}
+
 double distanceToSegment(const Vec3 & p, const Vec3 & a, const Vec3 & b)
 {
   const Vec3 ab = b - a;
@@ -430,7 +439,27 @@ void VelocityPomdp::setContext(PlanningContextConstPtr context)
   if (static_cast<int>(context->agents.size()) > kMaxAgents) {
     throw std::invalid_argument("planning context has more than kMaxAgents agents");
   }
+  if (context->body && context->body->numCorners() > kMaxCorners) {
+    throw std::invalid_argument("the body has more than kMaxCorners corners");
+  }
   context_ = std::move(context);
+
+  body_stray_ = 0.0;
+  if (jointed()) {
+    // Between the corners the body is straight, the path is not. In the tightest turns, of half a
+    // metre, that is not quite another 2 cm.
+    constexpr double kSpacing = 0.1;
+    constexpr double kBetweenCorners = 0.02;
+    const body_model::PredictedBody & body = *context_->body;
+    for (double s = body.start(); s <= body.end(); s += kSpacing) {
+      for (int i = 0; i < body.numCorners(); ++i) {
+        const Vec3 on_path =
+          context_->path.positionAt(s + params_.robot.front_length - body.cornerOffsets()[i]);
+        body_stray_ = std::max(body_stray_, (body.cornerAt(s, i) - on_path).norm());
+      }
+    }
+    body_stray_ += kBetweenCorners;
+  }
 }
 
 void VelocityPomdp::initState(VelocityState & state, const std::vector<int> & intentions) const
@@ -677,22 +706,35 @@ Vec3 VelocityPomdp::bodyPoint(const VelocityState & state, double distance) cons
     state.progress + distance * std::cos(state.yaw_offset) * cp, lateral, vertical);
 }
 
-void VelocityPomdp::robotBody(const VelocityState & state, Vec3 (&body)[kNumLinks + 1]) const
+Vec3 VelocityPomdp::jointedPoint(double progress, double behind_nose) const
 {
+  // Past the last shape the body has long followed the path.
+  return context_->body->covers(progress) ? context_->body->pointAt(progress, behind_nose) :
+         context_->path.positionAt(progress + params_.robot.front_length - behind_nose);
+}
+
+void VelocityPomdp::robotBody(const VelocityState & state, Body & body) const
+{
+  if (jointed() && context_->body->covers(state.progress)) {
+    body.size = context_->body->numCorners();
+    context_->body->cornersAt(state.progress, body.corners);
+    return;
+  }
   const RobotParams & rp = params_.robot;
   const double link = (rp.rear_length + rp.front_length) / kNumLinks;
+  body.size = kNumLinks + 1;
   for (int k = 0; k <= kNumLinks; ++k) {
-    body[k] = bodyPoint(state, k * link - rp.rear_length);
+    body.corners[k] = bodyPoint(state, rp.front_length - k * link);
   }
 }
 
 Proximity VelocityPomdp::proximity(
-  const VelocityState & state, const AgentState & agent, const Vec3 (&body)[kNumLinks + 1],
-  double & gap) const
+  const VelocityState & state, const AgentState & agent, const Body & body, double & gap) const
 {
   double distance = std::numeric_limits<double>::infinity();
-  for (int k = 0; k < kNumLinks; ++k) {
-    distance = std::min(distance, distanceToSegment(agent.position, body[k], body[k + 1]));
+  for (int k = 0; k + 1 < body.size; ++k) {
+    distance = std::min(
+      distance, distanceToSegment(agent.position, body.corners[k], body.corners[k + 1]));
   }
   const double contact = params_.robot.radius + agent.radius;
   gap = distance - contact;
@@ -702,7 +744,7 @@ Proximity VelocityPomdp::proximity(
   if (gap >= params_.collision_margin) {
     return Proximity::kClear;
   }
-  const Vec3 rel = agent.position - body[kNumLinks];
+  const Vec3 rel = agent.position - body.corners[0];
   const Vec3 heading = robotHeading(state);
   const double along = rel.dot(heading);
   return along > 0.0 && (rel - along * heading).squaredNorm() < contact * contact ?
@@ -711,7 +753,7 @@ Proximity VelocityPomdp::proximity(
 
 Proximity VelocityPomdp::proximity(const VelocityState & state, int agent_index) const
 {
-  Vec3 body[kNumLinks + 1];
+  Body body;
   robotBody(state, body);
   double gap = 0.0;
   return proximity(state, state.agents[agent_index], body, gap);
@@ -719,7 +761,7 @@ Proximity VelocityPomdp::proximity(const VelocityState & state, int agent_index)
 
 double VelocityPomdp::clearance(const VelocityState & state, int agent_index) const
 {
-  Vec3 body[kNumLinks + 1];
+  Body body;
   robotBody(state, body);
   double gap = 0.0;
   proximity(state, state.agents[agent_index], body, gap);
@@ -731,7 +773,7 @@ bool VelocityPomdp::inCollision(const VelocityState & state, int * agent_index) 
   if (state.num_agents == 0) {
     return false;
   }
-  Vec3 body[kNumLinks + 1];
+  Body body;
   robotBody(state, body);
   for (int i = 0; i < state.num_agents; ++i) {
     double gap = 0.0;
@@ -756,7 +798,7 @@ double VelocityPomdp::freeDistance(
   const double length = rp.front_length + rp.rear_length;
   const double stopping = 0.5 * state.speed * state.speed / rp.deceleration;
 
-  // Points of the way of the body, from the tail to `range` in front of the nose.
+  // Places on the way of the body, from the tail to `range` in front of the nose.
   constexpr double kSpacing = 0.15;  // [m] well below the collision distance
   constexpr double kMinSpeed = 0.05;  // [m/s] of a robot that is under way
   constexpr int kMaxSamples = 128;
@@ -791,6 +833,13 @@ double VelocityPomdp::freeDistance(
         time_after[k]};
   }
 
+  /// The jointed body passes such a place roughly: while the robot moves on by `m` * kSpacing, this
+  /// part of it does. Exactly at the place if it lies on the path.
+  const bool jointed = this->jointed();
+  const auto passing = [&](int k, int m) {
+      return jointedPoint(state.progress + m * kSpacing, (m - k + behind) * kSpacing);
+    };
+
   double free = kFree;
   for (int i = 0; i < state.num_agents; ++i) {
     const AgentState & agent = state.agents[i];
@@ -805,13 +854,35 @@ double VelocityPomdp::freeDistance(
       const Vec3 rel = agent.position - point.position;
       const double closest = speed_sq < 1e-9 ? 0.0 : -rel.dot(agent.velocity) / speed_sq;
       const auto distanceSq = [&](double t) { return (rel + t * agent.velocity).squaredNorm(); };
-      const double distance_sq = distanceSq(std::clamp(closest, point.from, point.to));
-      touches_going = touches_going || distance_sq < contact * contact;
-      if (point.distance <= stopping && point.distance >= stopping - length) {
-        touches_there =
-          touches_there || distanceSq(std::max(closest, 0.0)) < contact * contact;
+      double distance_sq = distanceSq(std::clamp(closest, point.from, point.to));
+      double any_time_sq = distanceSq(std::max(closest, 0.0));
+      const bool stops_here = point.distance <= stopping && point.distance >= stopping - length;
+      double stopped_sq = any_time_sq;
+      if (jointed) {
+        // Only where that can make a difference.
+        const double reach = zone + body_stray_;
+        if (distance_sq < reach * reach) {
+          int m = std::max(k - behind, 0);
+          Vec3 before = agent.position + time_after[m] * agent.velocity - passing(k, m);
+          distance_sq = before.squaredNorm();
+          for (++m; m <= k; ++m) {
+            const Vec3 after = agent.position + time_after[m] * agent.velocity - passing(k, m);
+            distance_sq = std::min(distance_sq, closestSq(before, after));
+            before = after;
+          }
+        }
+        if (stops_here && any_time_sq < reach * reach) {
+          const Vec3 from_body =
+            agent.position - jointedPoint(state.progress + stopping, stopping - point.distance);
+          const double t = speed_sq < 1e-9 ? 0.0 :
+            std::max(-from_body.dot(agent.velocity) / speed_sq, 0.0);
+          stopped_sq = (from_body + t * agent.velocity).squaredNorm();
+        }
+        any_time_sq = std::min(any_time_sq, distance_sq);
       }
-      const double pass_sq = yield ? distanceSq(std::max(closest, 0.0)) : distance_sq;
+      touches_going = touches_going || distance_sq < contact * contact;
+      touches_there = touches_there || (stops_here && stopped_sq < contact * contact);
+      const double pass_sq = yield ? any_time_sq : distance_sq;
       if (point.distance >= 0.0 && pass_sq < zone * zone) {
         blocked = std::min(blocked, std::max(point.distance - kSpacing, 0.0));
       }
@@ -891,7 +962,7 @@ double VelocityPomdp::agentReward(
   if (state.num_agents == 0) {
     return 0.0;
   }
-  Vec3 body[kNumLinks + 1];
+  Body body;
   robotBody(state, body);
   const bool moving = speed > params_.stop_speed;
   double reward = 0.0;

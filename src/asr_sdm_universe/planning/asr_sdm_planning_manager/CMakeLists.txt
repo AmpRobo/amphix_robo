@@ -33,6 +33,7 @@ find_package(rosidl_default_generators REQUIRED)
 
 find_package(asr_sdm_control_msgs REQUIRED)
 find_package(asr_sdm_planning_msgs REQUIRED)
+find_package(asr_sdm_body_model REQUIRED)
 find_package(asr_sdm_esdf_map REQUIRED)
 find_package(asr_sdm_guidance_planner REQUIRED)
 find_package(asr_sdm_local_path_modifier REQUIRED)
@@ -63,6 +64,7 @@ set(asr_sdm_planning_manager_dependencies
   cv_bridge
   asr_sdm_control_msgs
   asr_sdm_planning_msgs
+  asr_sdm_body_model
   asr_sdm_guidance_planner
   asr_sdm_local_path_modifier
   bspline
@@ -140,6 +142,8 @@ if(BUILD_TESTING)
   target_link_libraries(test_reference_corridor Eigen3::Eigen)
   ament_add_gtest(test_keep_out test/test_keep_out.cpp)
   target_link_libraries(test_keep_out Eigen3::Eigen)
+  ament_add_gtest(test_body_clearance test/test_body_clearance.cpp)
+  target_link_libraries(test_body_clearance asr_sdm_body_model::asr_sdm_body_model)
 endif()
 
 ament_package()

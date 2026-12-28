@@ -208,6 +208,29 @@ each cost evaluation. The shortcut relies on the ESDF being a distance field,
 which holds inside its local update range but not at its edge, where stale and
 unset voxels sit next to fresh ones.
 
+## The body behind the head
+
+The trajectory is the way of the head, and `manager.clearance_threshold` keeps only the head clear of
+the map. The units behind leave its track in turns: the tail swings out, by up to a decimetre in the
+tight ones. With `body.check: true` (default) the planner calculates from the joint angles
+(`/control/joint_states`) where they go ([`asr_sdm_body_model`](../asr_sdm_body_model/)) and checks
+the axis of the body, too (`body_clearance.hpp`):
+
+- **The trajectory being followed**, at 20 Hz, as far as the map is known. Where the body would come
+  closer to the inflated map than `body.clearance`, the trajectory is optimized again and moved aside
+  there: the place counts as an obstacle that the head has to stay out of by as much as the body is
+  short of. If there is no room for that, the trajectory stays, and it is tried again after a second.
+- **Contact** (`body.stop_clearance`) within 0.3 m is an emergency stop, as for the head.
+- **Topological candidates** that keep the body clear are preferred.
+- **Detours around agents** are moved aside in the same way. One that brings the body into the
+  inflated map is refused.
+
+The clearance of the head already covers the tail in turns at full speed, so this is for the tight
+ones: in 30 simulated drives through dense forests the trajectory had to be moved aside once.
+
+A body that already lies closer to an obstacle than that may stay as close, so that the robot can
+leave. Without joint states only the head is checked, as before; the log says so.
+
 ## Speed from the behavior planner
 
 With `use_behavior_planner:=true` (parameter `behavior.enable`, default false), the launch file also
@@ -247,7 +270,7 @@ path, standing or moving (`/planning/detour_request`). `PlanningManager::planDet
    each place it takes while the robot passes. It starts at the speed
    really driven: a robot that is held back can turn more tightly.
 2. refuses it when the result comes closer to an agent than its keep-out radius, collides with the
-   map, or turns more than `behavior.detour.max_heading_rate_ratio` times too fast. The trajectory
+   map, also with the [body](#the-body-behind-the-head), or turns more than `behavior.detour.max_heading_rate_ratio` times too fast. The trajectory
    then stays as it is, the robot stops behind the agent, and that side is closed for
    `behavior.detour.closed_time`.
 3. otherwise makes it the local trajectory and publishes the new reference path. `traj_server` keeps
@@ -354,6 +377,25 @@ knot 状态精确固定。偏航/俯仰角速度在段内采样点上由 \(v, a\
   离绕行物体过近的排在它们之前
 - 精修：按速度/加速度/航向角速度超限比拉长时间，再优化间隙
 
+## 中文：头部后面的机身
+
+轨迹是头部的路径，`manager.clearance_threshold` 只保证头部避开地图障碍。后面的单元在转弯时会离开头部
+的轨迹：机尾向外甩，急弯处可达 0.1 m。`body.check: true`（默认）时，规划器用关节角
+（`/control/joint_states`）推算机身的位置（[`asr_sdm_body_model`](../asr_sdm_body_model/)），并检查
+机身轴线（`body_clearance.hpp`）：
+
+- **正在执行的轨迹**：20 Hz，检查到已知地图的边缘。机身离膨胀后地图的距离会小于 `body.clearance` 时，
+  重新优化轨迹，让头部在该处多让出机身所缺的距离。没有空间时保持原轨迹，1 秒后再试。
+- **接触**（`body.stop_clearance`）：前方 0.3 m 内会发生时急停，与头部的处理相同。
+- **拓扑候选轨迹**：优先选机身不碰地图的。
+- **绕行物体的轨迹**：同样会让出空间；机身会进入膨胀后地图的绕行被否决。
+
+全速转弯时，头部的间距已经能盖住机尾外甩，所以这项检查针对的是急弯：在密集障碍物地图中仿真 30 次，
+只有 1 次需要让开。
+
+机身已经离障碍更近时，允许保持该距离，否则机器人无法离开。没有关节角时只检查头部，与原来相同，日志会
+提示。
+
 ## 中文：由行为规划器决定速度
 
 `use_behavior_planner:=true`（参数 `behavior.enable`，默认 false）时，launch 同时启动
@@ -385,7 +427,7 @@ knot 状态精确固定。偏航/俯仰角速度在段内采样点上由 \(v, a\
 
 1. 从当前状态到重新汇入轨迹处，对请求的形状做优化。物体作为球形障碍，地图障碍照常计算；移动物体在
    机器人经过期间占据的每个位置各有一个球。起点用实际速度：被减速的机器人可以转得更急。
-2. 结果若进入物体的禁入半径、与地图碰撞，或角速度超过限值的
+2. 结果若进入物体的禁入半径、与地图碰撞（包括机身），或角速度超过限值的
    `behavior.detour.max_heading_rate_ratio` 倍，则否决：轨迹不变，机器人停在物体后面，该侧关闭
    `behavior.detour.closed_time` 秒。
 3. 否则成为新的局部轨迹，并发布新的参考路径；`traj_server` 切换时保持实际速度。

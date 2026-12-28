@@ -86,6 +86,11 @@ private:
   rclcpp::Subscription<asr_sdm_planning_msgs::msg::DetourRequest>::SharedPtr detour_sub_;
   rclcpp::TimerBase::SharedPtr corridor_timer_;
 
+  // The body behind the head would come too close to the map. Taken up in
+  // EXEC_TRAJ, and not again before body_retry_: there may be no room to make.
+  bool body_conflict_{false};
+  rclcpp::Time body_retry_;
+
   rclcpp::TimerBase::SharedPtr exec_timer_, safety_timer_, vis_timer_, frontier_timer_;
   rclcpp::CallbackGroup::SharedPtr goal_callback_group_;
   rclcpp::Subscription<nav_msgs::msg::Path>::SharedPtr waypoint_sub_;
@@ -101,10 +106,18 @@ private:
   bool callSearchAndOptimization();    // front-end and back-end method
   bool callTopologicalTraj(int step);  // topo path guided gradient-based
                                        // optimization; 1: new, 2: replan,
-                                       // 3: pending_detour_
+                                       // 3: pending_detour_, 4: make room
+                                       // for the body
   // Take up a pending detour request, leaving the current trajectory if it is
   // turned down. Caller must hold mutex_.
   void tryDetour();
+  // Move the current trajectory aside for the body, or leave it as it is. Caller
+  // must hold mutex_.
+  void tryMakeRoom();
+  // Give up the target and stop. Caller must hold mutex_.
+  void emergencyStop();
+  // Look for conflicts of the body with the map. Caller must hold mutex_.
+  void checkBody();
   void changeFSMExecState(FSM_EXEC_STATE new_state, string pos_call);
   void printFSMExecState();
   void setHeadingStateFromOdom();

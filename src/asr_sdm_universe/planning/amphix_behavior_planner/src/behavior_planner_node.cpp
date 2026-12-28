@@ -8,6 +8,7 @@
 ///   ~/input/odometry   nav_msgs/Odometry                          pose, speed, heading = body +x
 ///   ~/input/objects    autoware_perception_msgs/PredictedObjects  agents and their predicted paths
 ///   ~/input/corridor   asr_sdm_planning_msgs/ReferenceCorridor   free space beside the path
+///   ~/input/joint_states  sensor_msgs/JointState                where the body is behind the head
 /// Publishes
 ///   ~/output/velocity_command  asr_sdm_planning_msgs/VelocityCommand  once per control period
 ///   ~/output/detour_request    asr_sdm_planning_msgs/DetourRequest      while a detour is wanted
@@ -42,6 +43,7 @@
 #include <autoware_perception_msgs/msg/shape.hpp>
 #include <nav_msgs/msg/odometry.hpp>
 #include <nav_msgs/msg/path.hpp>
+#include <sensor_msgs/msg/joint_state.hpp>
 #include <visualization_msgs/msg/marker_array.hpp>
 
 #include "amphix_behavior_planner/behavior_planner.hpp"
@@ -184,6 +186,12 @@ public:
         objects_received_ = now();
       });
 
+    if (!joint_names_.empty()) {
+      joints_sub_ = create_subscription<sensor_msgs::msg::JointState>(
+        "~/input/joint_states", rclcpp::QoS(10),
+        [this](sensor_msgs::msg::JointState::ConstSharedPtr msg) {onJointStates(*msg);});
+    }
+
     command_pub_ = create_publisher<VelocityCommand>("~/output/velocity_command", rclcpp::QoS(10));
     marker_pub_ = create_publisher<MarkerArray>("~/debug/markers", rclcpp::QoS(1));
     if (detour_planner_) {
@@ -231,6 +239,26 @@ private:
     r.front_length = declare_parameter<double>("robot.front_length", r.front_length);
     r.rear_length = declare_parameter<double>("robot.rear_length", r.rear_length);
     r.radius = declare_parameter<double>("robot.radius", r.radius);
+
+    body_model::BodyModelParams & bm = p.model.body;
+    joint_names_ =
+      declare_parameter<std::vector<std::string>>("body.joint_names", std::vector<std::string>{});
+    joint_states_timeout_ = declare_parameter<double>("body.joint_states_timeout", 0.5);
+    bm.front_length = declare_parameter<double>("body.front_length", bm.front_length);
+    bm.first_joint = declare_parameter<double>("body.first_joint", bm.first_joint);
+    bm.yaw_to_pitch = declare_parameter<double>("body.yaw_to_pitch", bm.yaw_to_pitch);
+    bm.joint_spacing = declare_parameter<double>("body.joint_spacing", bm.joint_spacing);
+    bm.last_unit = declare_parameter<double>("body.last_unit", bm.last_unit);
+    bm.control_link_length =
+      declare_parameter<double>("body.control_link_length", bm.control_link_length);
+    bm.control_damping = declare_parameter<double>("body.control_damping", bm.control_damping);
+    bm.joint_limit = declare_parameter<double>("body.joint_limit", bm.joint_limit);
+    if (joint_names_.size() % 2 != 0) {
+      throw std::invalid_argument("body.joint_names needs yaw and pitch of every joint");
+    }
+    if (!joint_names_.empty()) {
+      bm.num_joints = static_cast<int>(joint_names_.size() / 2);
+    }
 
     ModelParams & m = p.model;
     m.crash_penalty = declare_parameter<double>("model.crash_penalty", m.crash_penalty);
@@ -426,6 +454,22 @@ private:
     return agents;
   }
 
+  void onJointStates(const sensor_msgs::msg::JointState & msg)
+  {
+    body_model::JointAngles angles;
+    for (const std::string & name : joint_names_) {
+      const auto it = std::find(msg.name.begin(), msg.name.end(), name);
+      const auto i = static_cast<std::size_t>(it - msg.name.begin());
+      if (i >= msg.position.size()) {
+        return;  // of another part of the robot
+      }
+      angles.push_back(msg.position[i]);
+    }
+    std::lock_guard<std::mutex> lock(mutex_);
+    joint_angles_ = std::move(angles);
+    joints_received_ = now();
+  }
+
   void onTimer()
   {
     nav_msgs::msg::Path::ConstSharedPtr path_msg;
@@ -434,6 +478,7 @@ private:
     bool path_changed = false;
     rclcpp::Time odom_received;
     rclcpp::Time objects_received;
+    RobotObservation robot;
     {
       std::lock_guard<std::mutex> lock(mutex_);
       path_msg = path_msg_;
@@ -443,6 +488,9 @@ private:
       path_changed_ = false;
       odom_received = odom_received_;
       objects_received = objects_received_;
+      if (!joint_angles_.empty() && (now() - joints_received_).seconds() <= joint_states_timeout_) {
+        robot.joint_angles = joint_angles_;
+      }
     }
     const rclcpp::Time stamp = now();
 
@@ -487,7 +535,6 @@ private:
       return;
     }
 
-    RobotObservation robot;
     robot.position = *odom_tf * toVec3(odom_msg->pose.pose.position);
     const auto & lin = odom_msg->twist.twist.linear;
     robot.speed = Vec3(lin.x, lin.y, lin.z).norm();
@@ -517,6 +564,7 @@ private:
     }
 
     const Decision d = planner_->plan(robot, agents, agents_stamp);
+    reportBody(d);
     cmd.mode = static_cast<std::uint8_t>(d.mode);
     cmd.action = static_cast<std::uint8_t>(d.action);
     cmd.target_speed = d.target_speed;
@@ -552,6 +600,25 @@ private:
       d.path_length, d.num_agents, d.search_time);
     if (publish_markers_ && d.mode != DecisionMode::kNoPath) {
       publishMarkers(d, robot, stamp);
+    }
+  }
+
+  void reportBody(const Decision & d)
+  {
+    if (d.mode == DecisionMode::kNoPath || d.mode == DecisionMode::kOffPath ||
+      planner_->params().model.steering.enabled)
+    {
+      return;  // not calculated
+    }
+    if (body_known_ && *body_known_ == d.jointed_body) {
+      return;
+    }
+    body_known_ = d.jointed_body;
+    if (d.jointed_body) {
+      RCLCPP_INFO(get_logger(), "the body is where the joint angles put it");
+    } else {
+      RCLCPP_WARN(
+        get_logger(), "no joint angles: the body is taken to lie on the path behind the head");
     }
   }
 
@@ -672,8 +739,10 @@ private:
     const PlannerParams & p = planner_->params();
     const ReferencePath & path = planner_->path();
 
-    // Robot body as the model sees it (offset and heading in the path frame), colored by the
-    // speed action.
+    // Robot body as the model sees it, from the joint angles or with its offset and heading in the
+    // path frame, colored by the speed action.
+    const PlanningContextConstPtr ctx = planner_->lastContext();
+    const PredictedBodyConstPtr shape = d.jointed_body && ctx ? ctx->body : nullptr;
     Marker body = make("robot", 0, Marker::LINE_STRIP);
     body.scale.x = 2.0 * p.model.robot.radius;
     body.color = d.action == VelocityPomdp::kAccelerate ? color(0.1f, 0.8f, 0.1f, 0.6f) :
@@ -683,7 +752,10 @@ private:
     const double left = std::sin(d.yaw_offset) * std::cos(d.pitch_offset);
     const double up = std::sin(d.pitch_offset);
     const int samples = 6;
-    for (int i = 0; i <= samples; ++i) {
+    for (int i = 0; shape && i < shape->numCorners(); ++i) {
+      body.points.push_back(toPoint(shape->cornerAt(d.progress, i)));
+    }
+    for (int i = 0; !shape && i <= samples; ++i) {
       const double l = -p.model.robot.rear_length +
         (p.model.robot.rear_length + p.model.robot.front_length) * i / samples;
       body.points.push_back(
@@ -740,7 +812,6 @@ private:
     }
 
     // Agents and their intentions; line opacity follows the intention probability.
-    const PlanningContextConstPtr ctx = planner_->lastContext();
     if (ctx) {
       int id = 0;
       for (const AgentContext & agent : ctx->agents) {
@@ -794,6 +865,7 @@ private:
   rclcpp::Subscription<nav_msgs::msg::Path>::SharedPtr path_sub_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
   rclcpp::Subscription<PredictedObjects>::SharedPtr objects_sub_;
+  rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr joints_sub_;
   rclcpp::Publisher<VelocityCommand>::SharedPtr command_pub_;
   rclcpp::Publisher<MarkerArray>::SharedPtr marker_pub_;
   rclcpp::Subscription<ReferenceCorridor>::SharedPtr corridor_sub_;
@@ -810,7 +882,12 @@ private:
   bool path_changed_ = false;
   rclcpp::Time odom_received_;
   rclcpp::Time objects_received_;
+  body_model::JointAngles joint_angles_;   ///< empty before the first joint state
+  rclcpp::Time joints_received_;
 
+  std::vector<std::string> joint_names_;   ///< yaw and pitch of each joint, from the head on
+  double joint_states_timeout_ = 0.5;
+  std::optional<bool> body_known_;         ///< whether the last cycle knew the joint angles
   std::string frame_id_;
   std::vector<Vec3> path_points_;
   std::vector<double> path_times_;

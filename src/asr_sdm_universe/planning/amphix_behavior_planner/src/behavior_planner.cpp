@@ -83,6 +83,9 @@ void validate(const PlannerParams & p)
   require(
     p.model.robot.front_length >= 0.0 && p.model.robot.rear_length >= 0.0,
     "robot.front_length and rear_length must be >= 0");
+  require(
+    2 * p.model.body.num_joints + 2 <= VelocityPomdp::kMaxCorners,
+    "body.num_joints must be <= " + std::to_string((VelocityPomdp::kMaxCorners - 2) / 2));
   require(p.model.proximity_penalty >= 0.0, "model.proximity_penalty must be >= 0");
   require(p.model.goal_deceleration > 0.0, "model.goal_deceleration must be > 0");
   require(p.model.agent_speed_noise > 0.0, "model.agent_speed_noise must be > 0");
@@ -153,7 +156,7 @@ const char * modeName(DecisionMode mode)
 }
 
 BehaviorPlanner::BehaviorPlanner(const PlannerParams & params)
-: params_(params), tracker_(params.model, params.belief)
+: params_(params), tracker_(params.model, params.belief), body_model_(params.model.body)
 {
   validate(params_);
   if (g_planner_alive.exchange(true)) {
@@ -372,6 +375,12 @@ Decision BehaviorPlanner::plan(
       context->robot_pitch_offset = std::asin(std::clamp(heading.dot(frame.up), -1.0, 1.0));
     }
   }
+  if (!model_->steeringEnabled() && robot.joint_angles.size() == body_model_.numAngles()) {
+    context->body = predictBody(
+      body_model_, path_, projection.s,
+      BodyPose{robot.position - projection.point, robot.heading, robot.joint_angles});
+  }
+  decision.jointed_body = context->body != nullptr;
   decision.lateral_offset = context->robot_lateral_offset;
   decision.vertical_offset = context->robot_vertical_offset;
   decision.yaw_offset = context->robot_yaw_offset;

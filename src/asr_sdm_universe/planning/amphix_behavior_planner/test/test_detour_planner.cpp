@@ -225,6 +225,74 @@ TEST_F(DetourPlannerTest, KeepsTheWholeBodyClearOfMovingAgents)
   EXPECT_GE(found, 30);
 }
 
+/// The same with the joints following the head: beside the agent the body is not quite on the path.
+TEST_F(DetourPlannerTest, KeepsTheJointedBodyClearOfMovingAgents)
+{
+  const ModelParams model;
+  const amphix::body_model::BodyModel body_model(model.body);
+  const std::vector<double> straight(body_model.numAngles(), 0.0);
+  int found = 0;
+  double most_stray = 0.0;
+  for (const double x : {7.0, 8.0, 9.0}) {
+    for (const double y : {-0.5, 0.0, 0.4}) {
+      for (const double speed : {0.1, 0.2, 0.4, 0.6}) {
+        const AgentContext agent = walking(Vec3(x, y, 0), Vec3(-speed, 0, 0));
+        PlanningContext ctx = contextWith({agent});
+        ctx.body = avp::predictBody(
+          body_model, ctx.path, ctx.robot_progress,
+          avp::BodyPose{Vec3::Zero(), Vec3::UnitX(), straight});
+        for (const int side : {VelocityPomdp::kLeft, VelocityPomdp::kRight}) {
+          const auto detour = planner.makeDetour(ctx, corridor(1.5, 1.5), side);
+          if (!detour) {
+            continue;
+          }
+          ++found;
+          std::vector<Vec3> points = detour->guide;
+          points.push_back(points.back() + Vec3(5.0, 0.0, 0.0));
+          const ReferencePath path(points);
+          const auto body = avp::predictBody(
+            body_model, path, 0.0, avp::BodyPose{Vec3::Zero(), Vec3::UnitX(), straight});
+          double closest = std::numeric_limits<double>::infinity();
+          for (double t = 0.0; 0.4 * t < body->end(); t += 0.1) {
+            const Vec3 p = agent.observation.position + t * agent.observation.velocity;
+            for (double b = 0.0; b <= body->length(); b += 0.05) {
+              const Vec3 q = body->pointAt(0.4 * t, b);
+              closest = std::min(closest, (p - q).norm());
+              if (0.4 * t > 1.2) {
+                most_stray = std::max(most_stray, path.project(q).distance);
+              }
+            }
+          }
+          EXPECT_GE(
+            closest, model.robot.radius + 0.3 + model.collision_margin - 0.05)
+            << "from " << x << ", " << y << " at " << speed << " side " << side;
+        }
+      }
+    }
+  }
+  EXPECT_GE(found, 30);
+  EXPECT_GT(most_stray, 0.02);
+}
+
+/// Whether to stay is judged by where the body really is.
+TEST_F(DetourPlannerTest, RatesAPathWithTheBodyAsItIs)
+{
+  const amphix::body_model::BodyModel body_model;
+  const avp::BodyPose bent{Vec3::Zero(), Vec3::UnitX(), {0.0, 0.0, 0.6, 0.0, 0.4, 0.0}};
+  PlanningContext ctx = contextWith({walking(Vec3(7, 0, 0), Vec3(-0.2, 0, 0))});
+  const auto body = avp::predictBody(body_model, ctx.path, ctx.robot_progress, bent);
+  const Vec3 tail = body->pointAt(ctx.robot_progress, body->length());
+  // Where the tail is dragged past it.
+  ctx.agents.push_back(standing(tail + Vec3(0.25, -0.25, 0.0)));
+  planner.plan(ctx, corridor(1.0, 1.0), 0);
+  ASSERT_TRUE(planner.status().blocked);
+  const double on_path = planner.status().stay_value;
+  ctx.body = body;
+  planner.reset();
+  planner.plan(ctx, corridor(1.0, 1.0), 0);
+  EXPECT_LT(planner.status().stay_value, on_path - 10.0);
+}
+
 TEST_F(DetourPlannerTest, OvertakesOnlyWhereItCanSeeTheEnd)
 {
   // At a third of the robot's speed it is left behind within sight, at most of it not.
