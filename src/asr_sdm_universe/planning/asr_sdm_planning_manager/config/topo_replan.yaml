@@ -111,6 +111,41 @@
       # jointly, instead of the fixed-time B-spline optimizer.
       use_hermite_optimizer: true
 
+    # The body behind the head. The trajectory is the way of the head; in a turn
+    # the units behind it leave it, the tail swinging out by up to a decimetre.
+    # Where they go is calculated from the joint angles (/control/joint_states)
+    # and the rule the controller turns the joints by (asr_sdm_body_model), and
+    # checked against the map.
+    body:
+      check: true
+      # Yaw and pitch joint of each joint unit, from the head backwards.
+      joint_names:
+        - joint_joint_unit_a__joint_unit_cross__0
+        - joint_joint_unit_cross__joint_unit_b__0
+        - joint_joint_unit_a__joint_unit_cross__1
+        - joint_joint_unit_cross__joint_unit_b__1
+        - joint_joint_unit_a__joint_unit_cross__2
+        - joint_joint_unit_cross__joint_unit_b__2
+      joint_states_timeout: 0.5  # [s] older: only the head is checked
+      # Of the axis of the body to the map, which esdf_map.obstacles_inflation has
+      # inflated by a voxel (0.1 m) already: the robot is 0.05 m thick to each side.
+      # The trajectory is moved aside to keep `clearance`. Well below
+      # manager.clearance_threshold, which the head keeps: the body cannot be
+      # further away than the way of the head is, for instance at the goal.
+      clearance: 0.05            # [m]
+      stop_clearance: -0.05      # [m] closer than this it is a contact: stop before it
+      # Lengths of the robot [m] (asr_sdm.urdf), and those the controller calculates
+      # with (kinematic_controller.link_length, damping, joint_limit of
+      # asr_sdm_control_manager). Same as body.* of amphix_behavior_planner.
+      front_length: 0.1          # head frame to nose
+      first_joint: 0.216         # head frame back to the yaw axis of the first joint
+      yaw_to_pitch: 0.038        # yaw axis back to the pitch axis of a joint
+      joint_spacing: 0.301       # one joint to the next
+      last_unit: 0.227           # pitch axis of the last joint back to the tail
+      control_link_length: 0.25
+      control_damping: 0.02
+      joint_limit: 1.5707963
+
     # Speed decisions of amphix_behavior_planner, read by planning_manager_node
     # and traj_server. The launch argument use_behavior_planner sets enable.
     behavior:

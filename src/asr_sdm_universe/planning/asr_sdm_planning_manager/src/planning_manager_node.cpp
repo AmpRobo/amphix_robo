@@ -348,6 +348,62 @@ void PlanningManager::initPlanModules(const std::shared_ptr<rclcpp::Node> & nh)
   }
 
   initBehaviorInterface();
+  initBodyCheck();
+}
+
+void PlanningManager::initBodyCheck()
+{
+  const bool check = node_->declare_parameter("body.check", false);
+  if (!check) return;
+
+  body_model::BodyModelParams p;
+  p.front_length = node_->declare_parameter("body.front_length", p.front_length);
+  p.first_joint = node_->declare_parameter("body.first_joint", p.first_joint);
+  p.yaw_to_pitch = node_->declare_parameter("body.yaw_to_pitch", p.yaw_to_pitch);
+  p.joint_spacing = node_->declare_parameter("body.joint_spacing", p.joint_spacing);
+  p.last_unit = node_->declare_parameter("body.last_unit", p.last_unit);
+  p.control_link_length =
+    node_->declare_parameter("body.control_link_length", p.control_link_length);
+  p.control_damping = node_->declare_parameter("body.control_damping", p.control_damping);
+  p.joint_limit = node_->declare_parameter("body.joint_limit", p.joint_limit);
+  joint_names_ = node_->declare_parameter("body.joint_names", std::vector<std::string>{});
+  body_clearance_ = node_->declare_parameter("body.clearance", body_clearance_);
+  body_stop_clearance_ = node_->declare_parameter("body.stop_clearance", body_stop_clearance_);
+  joint_states_timeout_ =
+    node_->declare_parameter("body.joint_states_timeout", joint_states_timeout_);
+  if (joint_names_.empty() || joint_names_.size() % 2 != 0) {
+    SPDLOG_ERROR("body.joint_names needs yaw and pitch of every joint; the body is not checked");
+    return;
+  }
+  p.num_joints = static_cast<int>(joint_names_.size() / 2);
+  body_model_ = std::make_unique<body_model::BodyModel>(p);
+
+  joint_group_ = node_->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
+  rclcpp::SubscriptionOptions options;
+  options.callback_group = joint_group_;
+  joint_sub_ = node_->create_subscription<sensor_msgs::msg::JointState>(
+    "/control/joint_states", 10,
+    [this](const sensor_msgs::msg::JointState::SharedPtr msg) {
+      body_model::JointAngles angles;
+      for (const std::string & name : joint_names_) {
+        const auto it = std::find(msg->name.begin(), msg->name.end(), name);
+        const size_t i = static_cast<size_t>(it - msg->name.begin());
+        if (i >= msg->position.size()) return;  // of another part of the robot
+        angles.push_back(msg->position[i]);
+      }
+      std::lock_guard<std::mutex> lock(joint_mutex_);
+      joint_angles_ = std::move(angles);
+      joint_angles_received_ = node_->now();
+    },
+    options);
+  if (body_clearance_ >= pp_.clearance_ - 0.5 * voxelResolution(esdf_map_)) {
+    SPDLOG_WARN(
+      "body.clearance {:.2f} m is hardly less than manager.clearance_threshold {:.2f} m: the way of "
+      "the head will not leave the body that much room everywhere",
+      body_clearance_, pp_.clearance_);
+  }
+  SPDLOG_INFO(
+    "the body is kept {:.2f} m from the inflated map, {} joints", body_clearance_, p.num_joints);
 }
 
 void PlanningManager::initBehaviorInterface()
@@ -1018,6 +1074,198 @@ bool PlanningManager::topoReplan(bool collide, const std::function<bool()> & abo
   return true;
 }
 
+std::optional<body_model::JointAngles> PlanningManager::jointAngles()
+{
+  if (!body_model_) return std::nullopt;
+  std::lock_guard<std::mutex> lock(joint_mutex_);
+  const bool known =
+    joint_angles_ && (node_->now() - joint_angles_received_).seconds() <= joint_states_timeout_;
+  if (!known && !joint_angles_missing_) {
+    SPDLOG_WARN("no joint angles: only the head is kept clear of the map, not the body");
+  }
+  joint_angles_missing_ = !known;
+  return known ? joint_angles_ : std::nullopt;
+}
+
+std::vector<BodyConflict> PlanningManager::bodyConflictsOn(
+  fast_planner::NonUniformBspline & traj, double t0, bool to_goal, double clearance,
+  const body_model::JointAngles & angles, vector<Eigen::Vector3d> & way)
+{
+  constexpr double kSpacing = 0.05;   // [m]
+  constexpr double kTimeStep = 0.05;  // [s], 2 cm at max_vel
+  constexpr double kFixedEnd = 1.0;   // [m]
+  double t_min = 0.0, t_max = 0.0;
+  traj.getTimeSpan(t_min, t_max);
+  t0 = std::clamp(t0, t_min, t_max);
+
+  way.clear();
+  way.push_back(positionAt(traj, t0));
+  Eigen::Vector3d last = way.front();
+  double left = kSpacing;  // [m] to the next point of way
+  const int steps = std::max(1, static_cast<int>(std::ceil((t_max - t0) / kTimeStep)));
+  for (int i = 1; i <= steps; ++i) {
+    const Eigen::Vector3d next = positionAt(traj, t0 + (t_max - t0) * i / steps);
+    double length = (next - last).norm();
+    while (length >= left && length > 1.0e-9) {
+      last += left / length * (next - last);
+      way.push_back(last);
+      length -= left;
+      left = kSpacing;
+    }
+    left -= length;
+    last = next;
+  }
+  if (way.size() < 2) return {};
+
+  const body_model::PredictedBody body =
+    body_model_->predict(way, 0.0, kSpacing, way[1] - way[0], angles);
+  const MapBox box = mapBox();
+  return bodyConflicts(
+    body, clearance, body.end() - (to_goal ? 0.0 : kFixedEnd),
+    [this](const Eigen::Vector3d & p) { return distanceBetweenVoxels(p); },
+    [&box](const Eigen::Vector3d & p) { return box.contains(p); });
+}
+
+double PlanningManager::distanceBetweenVoxels(const Eigen::Vector3d & p) const
+{
+  constexpr double kFar = 0.6;  // [m] where it does not matter
+  double distance = esdf_map_->getDistance(p);
+  if (distance > kFar) return distance;
+  Eigen::Vector3d gradient;
+  edt_environment_->evaluateEDTWithGrad(p, -1.0, distance, gradient);
+  return distance;
+}
+
+std::vector<BodyConflict> PlanningManager::checkBodyCollision(double clearance)
+{
+  const std::optional<body_model::JointAngles> angles = jointAngles();
+  if (!angles || local_data_.duration_ <= 0.0) return {};
+  const double t_now = std::max((trajNow() - local_data_.start_time_).seconds(), 0.0);
+  if (t_now >= local_data_.duration_) return {};
+  double tm = 0.0, tmp = 0.0;
+  local_data_.position_traj_.getTimeSpan(tm, tmp);
+  vector<Eigen::Vector3d> way;
+  return bodyConflictsOn(
+    local_data_.position_traj_, tm + t_now, global_data_.localTrajReachTarget(), clearance, *angles,
+    way);
+}
+
+std::string PlanningManager::optimizeAlong(
+  double t_now, double duration, const vector<Eigen::Vector3d> & guide, double start_rate,
+  double body_enough, fast_planner::NonUniformBspline & traj)
+{
+  constexpr int kAttempts = 4;
+  constexpr double kSpare = 0.03;  // [m] the optimizer does not keep quite clear of a sphere
+  const bool to_goal = t_now + duration > global_data_.global_duration_ - 1.0e-3;
+  plan_data_.clearTopoPaths();
+  plan_data_.topo_traj_pos1_.resize(1);
+  plan_data_.topo_traj_pos2_.resize(1);
+  body_room_.clear();
+  std::string problem;
+  double most_room = body_enough;
+  bool enough = false;  // traj leaves the body more room than that, though not all it should have
+  for (int attempt = 0; attempt < kAttempts; ++attempt) {
+    optimizeTopoBspline(t_now, duration, guide, 0, start_rate);
+    fast_planner::NonUniformBspline candidate = plan_data_.topo_traj_pos2_[0];
+    if (attempt == 0) traj = candidate;
+
+    /* The optimizer only trades these off against each other. */
+    const double keep_out = keepOutClearance(candidate);
+    const double rate_ratio = headingRateRatio(candidate);
+    problem.clear();
+    if (keep_out < 0.0) {
+      problem = "comes " + std::to_string(-keep_out) + " m too close to an agent";
+    } else if (!clearOfObstacles(candidate, pp_.clearance_)) {
+      problem = "collides with the map";
+    } else if (rate_ratio > max_heading_rate_ratio_) {
+      problem = "turns " + std::to_string(rate_ratio) + " times too fast";
+    }
+    if (!problem.empty()) break;
+
+    const std::optional<body_model::JointAngles> angles = jointAngles();
+    double t0 = 0.0, t1 = 0.0;
+    candidate.getTimeSpan(t0, t1);
+    vector<Eigen::Vector3d> way;
+    std::vector<BodyConflict> conflicts;
+    if (angles) {
+      conflicts = bodyConflictsOn(candidate, t0, to_goal, body_clearance_, *angles, way);
+    }
+    if (conflicts.empty()) {
+      traj = candidate;
+      break;
+    }
+    const double room = closestOf(conflicts);
+    problem = "brings the body to " + std::to_string(room) + " m from the inflated map";
+    if (room >= most_room) {
+      most_room = room;
+      enough = true;
+      traj = candidate;
+    }
+    for (const BodyConflict & conflict : conflicts) {
+      body_room_.push_back(pushAway(
+        conflict, way, body_clearance_ - conflict.distance + kSpare, hermite_params_.dist0,
+        [this](const Eigen::Vector3d & p) { return distanceBetweenVoxels(p); }));
+    }
+  }
+  body_room_.clear();
+  if (!problem.empty() && enough) {
+    SPDLOG_WARN("[Body]: the body comes to {:.2f} m from the inflated map", most_room);
+    problem.clear();
+  }
+  return problem;
+}
+
+void PlanningManager::followAhead(
+  const fast_planner::NonUniformBspline & traj, const rclcpp::Time & time_now, double t_now,
+  double t_end)
+{
+  local_data_.start_time_ = time_now;
+  local_data_.position_traj_ = traj;
+  const double time_inc = local_data_.position_traj_.getTimeSum() - (t_end - t_now);
+  global_data_.setLocalTraj(local_data_.position_traj_, t_now, t_end + time_inc, time_inc);
+  updateTrajInfo();
+  publishReferencePath(t_now, true);
+}
+
+bool PlanningManager::makeRoomForBody(
+  double start_rate, const std::function<bool()> & aborted)
+{
+  if (global_data_.local_traj_.empty()) return false;
+  const rclcpp::Time time_now = trajNow();
+  const double t_now = (time_now - global_data_.global_start_time_).seconds();
+  const double t_end = std::min(global_data_.local_end_time_, global_data_.global_duration_);
+  constexpr double kGuideStep = 0.5;  // [s]
+  if (t_end - t_now < 2.0 * kGuideStep) return false;
+  vector<Eigen::Vector3d> guide;
+  for (double t = t_now + 1.0e-6; t < t_end - 0.5 * kGuideStep; t += kGuideStep) {
+    guide.push_back(global_data_.getPosition(t));
+  }
+  guide.push_back(global_data_.getPosition(t_end));
+
+  dropOldKeepOuts(t_now);
+  const std::vector<BodyConflict> conflicts = checkBodyCollision(body_clearance_);
+  if (conflicts.empty()) return false;
+  const double before = closestOf(conflicts);
+  constexpr double kWorthIt = 0.01;  // [m]
+  fast_planner::NonUniformBspline traj;
+  const std::string problem = optimizeAlong(
+    t_now, t_end - t_now, guide, start_rate, before + kWorthIt, traj);
+  if (planningAborted(aborted)) return false;
+  if (!problem.empty()) {
+    SPDLOG_WARN(
+      "[Body]: no room made {:.1f} m from here, where the body comes to {:.2f} m from the inflated "
+      "map: the trajectory {}",
+      conflicts.front().travel, before, problem);
+    return false;
+  }
+  followAhead(traj, time_now, t_now, t_end);
+  SPDLOG_INFO(
+    "[Body]: trajectory moved aside {:.1f} m from here, the body would have come to {:.2f} m from "
+    "the inflated map",
+    conflicts.front().travel, before);
+  return true;
+}
+
 bool PlanningManager::planDetour(
   const asr_sdm_planning_msgs::msg::DetourRequest & request, double start_rate,
   const std::function<bool()> & aborted)
@@ -1091,39 +1339,20 @@ bool PlanningManager::planDetour(
         rclcpp::Time(request.keep_out_until[i]).seconds()});
   }
 
-  plan_data_.clearTopoPaths();
-  plan_data_.topo_traj_pos1_.resize(1);
-  plan_data_.topo_traj_pos2_.resize(1);
-  optimizeTopoBspline(t_now, duration, guide, 0, start_rate);
-  fast_planner::NonUniformBspline traj = plan_data_.topo_traj_pos2_[0];
-
-  /* The optimizer only trades these off against each other. */
-  const double keep_out = keepOutClearance(traj);
-  const double rate_ratio = headingRateRatio(traj);
-  std::string problem;
-  if (keep_out < 0.0) {
-    problem = "comes " + std::to_string(-keep_out) + " m too close to an agent";
-  } else if (!clearOfObstacles(traj, pp_.clearance_)) {
-    problem = "collides with the map";
-  } else if (rate_ratio > max_heading_rate_ratio_) {
-    problem = "turns " + std::to_string(rate_ratio) + " times too fast";
-  }
+  fast_planner::NonUniformBspline traj;
+  // Rather a body that passes an obstacle closely than one that is run into.
+  const std::string problem = optimizeAlong(t_now, duration, guide, start_rate, 0.0, traj);
   if (planningAborted(aborted) || !problem.empty()) {
     keep_outs_ = previous;
     return problem.empty() ? false : refuse(problem);
   }
 
-  const double time_inc = traj.getTimeSum() - duration;
-  local_data_.start_time_ = time_now;
-  local_data_.position_traj_ = traj;
-  global_data_.setLocalTraj(traj, t_now, t_end + time_inc, time_inc);
-  updateTrajInfo();
-  publishReferencePath(t_now, true);
+  followAhead(traj, time_now, t_now, t_end);
   SPDLOG_INFO(
     "[Detour]: side {}, {:.2f} m aside, {:.2f} m beyond the keep-out distance, heading rate ratio "
     "{:.2f}, start rate {:.2f}, {:.2f} s instead of {:.2f} s",
-    static_cast<int>(request.side), request.offset, keep_out, rate_ratio, start_rate,
-    traj.getTimeSum(), duration);
+    static_cast<int>(request.side), request.offset, keepOutClearance(traj), headingRateRatio(traj),
+    start_rate, traj.getTimeSum(), duration);
   return true;
 }
 
@@ -1187,7 +1416,8 @@ double PlanningManager::keepOutClearance(fast_planner::NonUniformBspline & traj)
  * yaw / pitch rate limits. A taut detour can have a smaller jerk and still be
  * untrackable; the ratio keeps those knife-edge corners from winning. The
  * optimizer weighs clearance against the rest, so a candidate may still collide:
- * those come last, after the ones that only come too close to an agent. The
+ * those come last, after the ones where only the body behind the head comes too
+ * close to the map and the ones that only come too close to an agent. The
  * candidates share their index with plan_data_.topo_select_paths_ and are
  * searched in place rather than sorted. */
 int PlanningManager::selectBestTraj(fast_planner::NonUniformBspline & traj)
@@ -1196,8 +1426,17 @@ int PlanningManager::selectBestTraj(fast_planner::NonUniformBspline & traj)
 
   int best = 0;
   std::pair<int, double> best_score{std::numeric_limits<int>::max(), 0.0};
+  const std::optional<body_model::JointAngles> angles = jointAngles();
+  const auto bodyTouches = [&](fast_planner::NonUniformBspline & candidate) {
+    if (!angles) return false;
+    double t0 = 0.0, t1 = 0.0;
+    candidate.getTimeSpan(t0, t1);
+    vector<Eigen::Vector3d> way;
+    return !bodyConflictsOn(candidate, t0, false, body_clearance_, *angles, way).empty();
+  };
   for (size_t i = 0; i < trajs.size(); ++i) {
-    const int problem = !clearOfObstacles(trajs[i], pp_.clearance_) ? 2
+    const int problem = !clearOfObstacles(trajs[i], pp_.clearance_) ? 3
+                        : bodyTouches(trajs[i])                      ? 2
                         : keepOutClearance(trajs[i]) < 0.0          ? 1
                                                                     : 0;
     const std::pair<int, double> score{problem, trajs[i].getJerk() * headingRateRatio(trajs[i])};
@@ -1206,7 +1445,7 @@ int PlanningManager::selectBestTraj(fast_planner::NonUniformBspline & traj)
       best = static_cast<int>(i);
     }
   }
-  if (best_score.first == 2) SPDLOG_WARN("[Topo]: every candidate collides with the map");
+  if (best_score.first == 3) SPDLOG_WARN("[Topo]: every candidate collides with the map");
 
   traj = trajs[best];
   plan_data_.best_topo_idx_ = best;
@@ -1443,7 +1682,8 @@ bool PlanningManager::optimizeTopoHermite(
   /* Agents of a detour count as obstacles whose clearance hinge starts at their
    * keep-out radius plus margin. */
   const double dist0 = hermite_params_.dist0;
-  const vector<KeepOut> keep_outs = keep_outs_;
+  vector<KeepOut> keep_outs = keep_outs_;
+  keep_outs.insert(keep_outs.end(), body_room_.begin(), body_room_.end());
   optimizer.setDistanceFunction(
     [env, far_dist, dist0, keep_outs](
       const Eigen::Vector3d & pos, double & dist, Eigen::Vector3d & grad) {

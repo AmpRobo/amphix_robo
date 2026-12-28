@@ -25,6 +25,7 @@ void TopoReplanFSM::init(const std::shared_ptr<rclcpp::Node> & nh)
   start_yaw_.setZero();
   start_pitch_.setZero();
   end_heading_.setZero();
+  body_retry_ = node_->now();
 
   /*  fsm param  */
   node_->declare_parameter("fsm.flight_type", std::string(""));
@@ -125,6 +126,45 @@ void TopoReplanFSM::tryDetour()
   pending_detour_.reset();
 }
 
+void TopoReplanFSM::tryMakeRoom()
+{
+  constexpr double kRetry = 1.0;  // [s]
+  body_conflict_ = false;
+  body_retry_ = node_->now() + rclcpp::Duration::from_seconds(kRetry);
+  LocalTrajData * info = &planning_manager_->local_data_;
+  const double t_cur = (planning_manager_->trajNow() - info->start_time_).seconds();
+  if (t_cur < 0.0 || t_cur >= info->duration_) return;
+  start_pt_ = info->position_traj_.evaluateDeBoorT(t_cur);
+  start_vel_ = info->velocity_traj_.evaluateDeBoorT(t_cur);
+  start_acc_ = info->acceleration_traj_.evaluateDeBoorT(t_cur);
+  setHeadingStateFromTraj(t_cur);
+  callTopologicalTraj(4);
+}
+
+void TopoReplanFSM::emergencyStop()
+{
+  replan_pub_->publish(std_msgs::msg::Empty());
+  have_target_ = false;
+  changeFSMExecState(WAIT_TARGET, "SAFETY");
+}
+
+void TopoReplanFSM::checkBody()
+{
+  body_conflict_ = false;
+  constexpr double kStopping = 0.3;  // [m] from full speed, with the time to notice
+  const auto contacts =
+    planning_manager_->checkBodyCollision(planning_manager_->bodyStopClearance());
+  if (!contacts.empty() && contacts.front().travel < kStopping) {
+    SPDLOG_ERROR(
+      "the body touches the map {:.2f} m from here, emergency stop!", contacts.front().travel);
+    emergencyStop();
+    return;
+  }
+  body_conflict_ =
+    node_->now() >= body_retry_ &&
+    !planning_manager_->checkBodyCollision(planning_manager_->bodyClearance()).empty();
+}
+
 void TopoReplanFSM::resetPlanning(const std::string & pos_call)
 {
   have_target_ = false;
@@ -132,6 +172,7 @@ void TopoReplanFSM::resetPlanning(const std::string & pos_call)
   collide_ = false;
   current_wp_ = 0;
   pending_detour_.reset();
+  body_conflict_ = false;
   end_heading_.setZero();
   end_vel_.setZero();
   planning_manager_->resetPlan();
@@ -447,6 +488,10 @@ void TopoReplanFSM::execFSMCallback()
           tryDetour();
           break;
         }
+        if (body_conflict_) {
+          tryMakeRoom();
+          break;
+        }
 
         LocalTrajData * info = &planning_manager_->local_data_;
         Eigen::Vector3d start_pos = info->start_pos_;
@@ -592,12 +637,11 @@ void TopoReplanFSM::checkCollisionCallback()
         changeFSMExecState(REPLAN_TRAJ, "SAFETY");
       } else {
         SPDLOG_ERROR("current traj {} m to collision, emergency stop!", dist);
-        replan_pub_->publish(std_msgs::msg::Empty());
-        have_target_ = false;
-        changeFSMExecState(WAIT_TARGET, "SAFETY");
+        emergencyStop();
       }
     } else {
       collide_ = false;
+      checkBody();
     }
   }
 }
@@ -616,9 +660,10 @@ bool TopoReplanFSM::callTopologicalTraj(int step)
   bool plan_success;
 
   // A robot held back by the behavior planner can turn more tightly than the
-  // trajectory at its own speed. A detour starts at the speed really driven.
+  // trajectory at its own speed. A detour, also one that makes room for the body,
+  // starts at the speed really driven.
   double start_rate = 1.0;
-  if (step == 3) {
+  if (step == 3 || step == 4) {
     start_rate = planning_manager_->executionRate(start_vel_.norm());
     start_vel_ *= start_rate;
     start_acc_ *= start_rate * start_rate;
@@ -632,6 +677,8 @@ bool TopoReplanFSM::callTopologicalTraj(int step)
     plan_success = planning_manager_->planGlobalTraj(start_pt_, aborted);
   } else if (step == 3) {
     plan_success = planning_manager_->planDetour(*pending_detour_, start_rate, aborted);
+  } else if (step == 4) {
+    plan_success = planning_manager_->makeRoomForBody(start_rate, aborted);
   } else {
     plan_success = planning_manager_->topoReplan(collide_, aborted);
   }

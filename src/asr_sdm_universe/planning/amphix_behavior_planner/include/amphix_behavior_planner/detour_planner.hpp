@@ -173,6 +173,10 @@ private:
   /// passing the agents in time and yielding to them, as in the rollouts of the search.
   double value(const PlanningContext & start, const Track & track);
   double value(const Track & track, bool yield) const;
+  /// The body when the robot of `start` takes another path from here on, where it is at `progress`.
+  /// Null when its joint angles are not known.
+  PredictedBodyConstPtr bodyAlong(
+    const PlanningContext & start, const ReferencePath & path, double progress) const;
   /// Never closer only down to urgent_margin, and rather as far away as before.
   void acceptCloser(Detour & detour) const;
   Track trackOf(
@@ -183,6 +187,7 @@ private:
   double discount_;
   unsigned int seed_;
   VelocityPomdp model_;   ///< speed only: a track is its own reference path
+  body_model::BodyModel body_model_;
   unsigned int cycle_ = 0;
   int pending_side_ = VelocityPomdp::kCenter;
   int pending_cycles_ = 0;

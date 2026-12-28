@@ -129,7 +129,7 @@ struct DetourPlanner::Track
 DetourPlanner::DetourPlanner(
   const ModelParams & model, const DetourParams & params, double discount, unsigned int seed)
 : model_params_(speedOnly(model)), params_(params), discount_(discount), seed_(seed),
-  model_(model_params_)
+  model_(model_params_), body_model_(model_params_.body)
 {
   if (params_.lookahead <= 0.0 || params_.min_turn_radius <= 0.0 || params_.clearance < 0.0 ||
     params_.timing_margin < 0.0 || params_.urgent_margin < 0.0 ||
@@ -564,6 +564,18 @@ DetourPlanner::Track DetourPlanner::trackOf(
   return track;
 }
 
+PredictedBodyConstPtr DetourPlanner::bodyAlong(
+  const PlanningContext & start, const ReferencePath & path, double progress) const
+{
+  if (!start.body) {
+    return nullptr;
+  }
+  const double now = start.robot_progress;
+  return predictBody(
+    body_model_, path, progress,
+    BodyPose{Vec3::Zero(), start.body->headAxisAt(now), start.body->anglesAt(now)});
+}
+
 double DetourPlanner::value(const PlanningContext & start, const Track & track)
 {
   std::vector<double> times(track.points.size(), 0.0);
@@ -574,6 +586,7 @@ double DetourPlanner::value(const PlanningContext & start, const Track & track)
   auto context = std::make_shared<PlanningContext>(start);
   context->path = ReferencePath(track.points, times);
   context->robot_progress = track.start;
+  context->body = bodyAlong(start, context->path, track.start);
   model_.setContext(context);
   return std::max(value(track, false), value(track, true));
 }

@@ -22,6 +22,7 @@ by those nodes.
 | [`asr_sdm_trajectory_optimizer`](asr_sdm_trajectory_optimizer/) | L-BFGS B-spline optimization: smoothness, clearance, feasibility and nonholonomic heading costs | library only |
 | [`asr_sdm_trajectory_generator`](asr_sdm_trajectory_generator/) | Closed-form minimum-snap polynomial trajectory | library only; the legacy `traj_generator` node is not built |
 | [`asr_sdm_trajectory_visualizer`](asr_sdm_trajectory_visualizer/) | RViz markers for goals, paths, B-splines, heading | library used by `planning_manager_node` |
+| [`asr_sdm_body_model`](asr_sdm_body_model/) | Where the body is behind the head, now and along a trajectory, from the joint angles | library `asr_sdm_body_model` |
 | [`asr_sdm_planning_manager`](asr_sdm_planning_manager/) | Topological replan FSM, heading B-splines, trajectory execution | `planning_manager_node`, `traj_server`; msg `Bspline` |
 
 Production dependencies are one-way:
@@ -33,6 +34,7 @@ asr_sdm_local_path_modifier -------+  (TopologyPRM)
 asr_sdm_trajectory_generator ------+
 asr_sdm_trajectory_optimizer ------+--> asr_sdm_planning_manager
 asr_sdm_trajectory_visualizer -----+
+asr_sdm_body_model ----------------+
 bspline ---------------------------+
 ```
 
@@ -77,6 +79,7 @@ come from `asr_sdm_planning_manager/config/topo_replan.yaml`.
 | `/waypoint_generator/waypoints` | `nav_msgs/msg/Path` | Waypoint list. Arrival heading is left unspecified. A new list during execution replans from the commanded state without stopping |
 | `/control/initial_pose` | `geometry_msgs/msg/PoseWithCovarianceStamped` | RViz 2D Pose Estimate. Drops the current plan and waits for the next goal |
 | `odom` | `nav_msgs/msg/Odometry` | Robot pose. Remapped to `/visual_slam/odom` in `asr_sdm_planning_manager.launch.py` |
+| `/control/joint_states` | `sensor_msgs/msg/JointState` | Where the body is behind the head, to keep it clear of the map too; only with `body.check: true` (default) |
 | `/planning/detour_request` | `asr_sdm_planning_msgs/msg/DetourRequest` | Detour around standing or moving agents from `amphix_behavior_planner`; only with `use_behavior_planner:=true` |
 
 Launch also remaps the in-process ESDF map inputs (`/esdf_map/odom`,
@@ -289,6 +292,7 @@ twist 字段。
 | `/waypoint_generator/waypoints` | `nav_msgs/msg/Path` | 航点列表。不指定到达朝向。执行途中收到新航点时，从当前指令状态重规划，不停车 |
 | `/control/initial_pose` | `geometry_msgs/msg/PoseWithCovarianceStamped` | RViz 2D Pose Estimate。丢掉当前规划，等待下一个目标 |
 | `odom` | `nav_msgs/msg/Odometry` | 机器人位姿。launch 默认 remap 成 `/visual_slam/odom` |
+| `/control/joint_states` | `sensor_msgs/msg/JointState` | 用关节角推算头部后面的机身位置，让机身也避开地图障碍；仅在 `body.check: true`（默认）时订阅 |
 | `/planning/detour_request` | `asr_sdm_planning_msgs/msg/DetourRequest` | `amphix_behavior_planner` 请求的静止或移动物体绕行；仅在 `use_behavior_planner:=true` 时订阅 |
 
 launch 同时 remap 进程内 ESDF 地图输入（`/esdf_map/odom`、`/esdf_map/cloud`、

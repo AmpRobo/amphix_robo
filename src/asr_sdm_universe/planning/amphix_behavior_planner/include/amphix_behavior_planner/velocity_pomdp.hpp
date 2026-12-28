@@ -11,8 +11,9 @@
 ///         times steering (CENTER and the eight directions UP_LEFT ... DOWN_RIGHT):
 ///         27 actions, or the 3 speed actions alone when steering is disabled.
 ///         Action index = steering * 3 + speed, so 0..2 are the speed actions going straight.
-/// Body:   links that follow the head along the path, from the nose to the tail about a metre
-///         behind it. The head can be past an agent whose way the body still blocks.
+/// Body:   from the nose to the tail about a metre behind the head, which can be past an agent
+///         whose way the body still blocks. Its shape follows from the joint angles and the way of the
+///         head (PlanningContext::body); without them it lies on the path like a rope pulled along.
 /// Reward: crash penalty (terminal), penalty on being close to an agent, speed term pulling
 ///         toward the reference speed, small penalty on decelerating, offset from the path, and
 ///         turning.
@@ -93,8 +94,10 @@ public:
     kDownRight = 8,
   };
   static constexpr int kNumSteerings = 9;
-  /// Links of the robot body between nose and tail.
+  /// Links of the robot body between nose and tail where the joint angles are not known.
   static constexpr int kNumLinks = 4;
+  /// Room for the corners of a jointed body (body_model::PredictedBody::numCorners()).
+  static constexpr int kMaxCorners = 26;
 
   static int speedOf(despot::ACT_TYPE action) { return action % kNumSpeedActions; }
   static int steeringOf(despot::ACT_TYPE action) { return action / kNumSpeedActions; }
@@ -150,6 +153,8 @@ public:
   Vec3 robotHeading(const VelocityState & state) const;
   /// `speed_noise` and `heading_noise` are standard normal draws.
   void stepAgent(AgentState & agent, double speed_noise, double heading_noise) const;
+  /// Whether the shape of the body is known from the joint angles.
+  bool jointed() const { return !steeringEnabled() && context_->body != nullptr; }
   /// Distance between the robot body and agent i, minus radii and margin.
   double clearance(const VelocityState & state, int agent_index) const;
   Proximity proximity(const VelocityState & state, int agent_index) const;
@@ -255,17 +260,24 @@ private:
   /// the nose, where the heading leads. Along the heading, in the path frame, so a robot on the
   /// path with zero heading offset bends with the path, as the links do behind the head.
   Vec3 bodyPoint(const VelocityState & state, double distance) const;
-  /// Ends of the links, tail first.
-  void robotBody(const VelocityState & state, Vec3 (&body)[kNumLinks + 1]) const;
-  /// Proximity from the links, and the distance to the agent without the radii.
+  /// Point of the jointed body this far behind the nose, with the head at arc length `progress`.
+  Vec3 jointedPoint(double progress, double behind_nose) const;
+  /// Corners of the body axis, the nose first.
+  struct Body
+  {
+    int size = 0;
+    Vec3 corners[kMaxCorners];
+  };
+  void robotBody(const VelocityState & state, Body & body) const;
+  /// Proximity from the body axis, and the distance to the agent without the radii.
   Proximity proximity(
-    const VelocityState & state, const AgentState & agent, const Vec3 (&body)[kNumLinks + 1],
-    double & gap) const;
+    const VelocityState & state, const AgentState & agent, const Body & body, double & gap) const;
   /// Steering direction (-1, 0, +1) that turns `offset` toward `target` this step.
   int turnToward(double offset, double target, double rate) const;
 
   ModelParams params_;
   PlanningContextConstPtr context_;
+  double body_stray_ = 0.0;  ///< [m] the jointed body is nowhere further from the path than this
   mutable despot::MemoryPool<VelocityState> memory_pool_;
 };
 

@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <random>
 #include <thread>
@@ -275,6 +276,158 @@ TEST_F(VelocityPomdpTest, BodyBendsWithThePath)
   s = start(replaced, {0, 0});
   EXPECT_EQ(model.proximity(s, 0), Proximity::kContact);
   EXPECT_EQ(model.proximity(s, 1), Proximity::kClear);
+}
+
+/// Speed-only model of a robot as long as the samples of freeDistance() add up to.
+ModelParams jointedParams()
+{
+  ModelParams p;
+  p.steering.enabled = false;
+  p.body.last_unit += p.robot.rear_length - p.body.rearLength();
+  return p;
+}
+
+TEST(VelocityPomdpJointed, BodyIsWhereTheJointsPutIt)
+{
+  const ModelParams params = jointedParams();
+  VelocityPomdp model(params);
+  auto ctx = straightContext(5.0, 0.3);
+  // Both rear joints turned to the left, so that the tail lies to the right of the path.
+  const avp::BodyPose bent{Vec3::Zero(), Vec3::UnitX(), {0.0, 0.0, 0.6, 0.0, 0.4, 0.0}};
+  ctx->body = avp::predictBody(
+    amphix::body_model::BodyModel(params.body), ctx->path, ctx->robot_progress, bent);
+  const Vec3 tail = ctx->body->pointAt(5.0, ctx->body->length());
+  ASSERT_LT(tail.y(), -0.2);
+  ctx->agents = {agent(tail + Vec3(0.0, -0.35, 0.0), Vec3::Zero())};
+  VelocityState s;
+  model.setContext(ctx);
+  model.initState(s, {0});
+  EXPECT_TRUE(model.jointed());
+  EXPECT_EQ(model.proximity(s, 0), Proximity::kContact);
+  EXPECT_NEAR(model.clearance(s, 0), 0.35 - 0.4 - params.collision_margin, 1e-6);
+
+  // Once the robot has driven on, the body has followed the head and lies on the path.
+  s.progress = 8.0;
+  s.agents[0].position = Vec3(8.0 - 1.0, -0.45, 0.0);
+  EXPECT_NEAR(model.clearance(s, 0), 0.05 - params.collision_margin, 0.01);
+  // Also where the prediction ends.
+  s.progress = ctx->body->end() + 1.0;
+  s.agents[0].position = Vec3(s.progress - 1.0, -0.45, 0.0);
+  EXPECT_NEAR(model.clearance(s, 0), 0.05 - params.collision_margin, 1e-6);
+
+  // Without the joint angles the tail is taken to lie on the path.
+  ctx->body = nullptr;
+  model.setContext(ctx);
+  model.initState(s, {0});
+  EXPECT_FALSE(model.jointed());
+  EXPECT_NE(model.proximity(s, 0), Proximity::kContact);
+
+  // Steering leaves the path the shapes were predicted for.
+  VelocityPomdp steering{ModelParams{}};
+  ctx->body = avp::predictBody(
+    amphix::body_model::BodyModel(params.body), ctx->path, ctx->robot_progress, bent);
+  steering.setContext(ctx);
+  EXPECT_FALSE(steering.jointed());
+}
+
+/// A straight body on a straight path is the case both models agree on.
+TEST(VelocityPomdpJointed, FreeDistanceAgreesWithTheBodyOnThePath)
+{
+  const ModelParams params = jointedParams();
+  VelocityPomdp on_path(params);
+  VelocityPomdp jointed(params);
+  std::mt19937 rng(3);
+  std::uniform_real_distribution<double> unit(0.0, 1.0);
+  const auto body = avp::predictBody(
+    amphix::body_model::BodyModel(params.body), straightContext(5.0, 0.0)->path, 5.0,
+    avp::BodyPose{Vec3::Zero(), Vec3::UnitX(), std::vector<double>(6, 0.0)});
+  int blocked = 0;
+  for (int k = 0; k < 2000; ++k) {
+    auto ctx = straightContext(5.0, 0.4 * unit(rng));
+    const double heading = 2.0 * M_PI * unit(rng);
+    ctx->agents = {agent(
+        Vec3(3.0 + 6.0 * unit(rng), 4.0 * unit(rng) - 2.0, 0.0),
+        0.5 * unit(rng) * Vec3(std::cos(heading), std::sin(heading), 0.0))};
+    VelocityState s;
+    on_path.setContext(ctx);
+    on_path.initState(s, {0});
+    auto known = std::make_shared<PlanningContext>(*ctx);
+    known->body = body;
+    jointed.setContext(known);
+    for (const bool yield : {false, true}) {
+      const double expected = on_path.freeDistance(s, 4.0, yield);
+      const double free = jointed.freeDistance(s, 4.0, yield);
+      blocked += std::isfinite(expected);
+      if (std::isfinite(expected) || std::isfinite(free)) {
+        EXPECT_NEAR(free, expected, 1e-6) << "case " << k << " yield " << yield;
+      }
+    }
+  }
+  EXPECT_GT(blocked, 300);
+}
+
+/// Around a tight turn, where the tail swings out: when nothing has to be waited for, driving on
+/// touches nobody.
+TEST(VelocityPomdpJointed, NobodyIsTouchedWhereTheWayIsFree)
+{
+  const ModelParams params = jointedParams();
+  VelocityPomdp model(params);
+  std::vector<Vec3> points;
+  for (double x = 0.0; x < 5.0; x += 0.1) {
+    points.emplace_back(x, 0.0, 0.0);
+  }
+  for (double a = 0.0; a < M_PI / 2.0; a += 0.1 / 0.7) {
+    points.emplace_back(5.0 + 0.7 * std::sin(a), 0.7 - 0.7 * std::cos(a), 0.0);
+  }
+  for (double y = 0.7; y < 12.0; y += 0.1) {
+    points.emplace_back(5.7, y, 0.0);
+  }
+  auto ctx = std::make_shared<PlanningContext>();
+  ctx->path = ReferencePath(points);
+  ctx->robot_progress = 4.0;
+  ctx->robot_speed = 0.4;
+  ctx->body = avp::predictBody(
+    amphix::body_model::BodyModel(params.body), ctx->path, 4.0,
+    avp::BodyPose{Vec3::Zero(), Vec3::UnitX(), std::vector<double>(6, 0.0)});
+  std::mt19937 rng(5);
+  std::uniform_real_distribution<double> unit(0.0, 1.0);
+  int free = 0;
+  int contacts_of_blocked = 0;
+  for (int k = 0; k < 3000; ++k) {
+    const double heading = 2.0 * M_PI * unit(rng);
+    ctx->agents = {agent(
+        Vec3(3.0 + 5.0 * unit(rng), 5.0 * unit(rng) - 1.5, 0.0),
+        0.4 * unit(rng) * Vec3(std::cos(heading), std::sin(heading), 0.0))};
+    VelocityState s;
+    model.setContext(ctx);
+    model.initState(s, {0});
+    if (model.proximity(s, 0) == Proximity::kContact) {
+      continue;
+    }
+    const bool is_free = std::isinf(model.freeDistance(s, 6.0));
+    // Who runs into the body where the nose has been already does so whatever the robot does.
+    const double nose = ctx->robot_progress + params.robot.front_length;
+    double gap = std::numeric_limits<double>::infinity();
+    constexpr double kStep = 0.1;  // [s]
+    for (double t = 0.0; t < 12.0; t += kStep) {
+      const double ahead = s.progress + params.robot.front_length - nose;
+      for (double b = 0.0; b <= std::min(ahead, ctx->body->length()); b += 0.02) {
+        const Vec3 point = ctx->body->pointAt(s.progress, b);
+        gap = std::min(
+          gap, (point - s.agents[0].position).norm() - params.robot.radius - s.agents[0].radius);
+      }
+      s.progress += 0.4 * kStep;
+      s.agents[0].position += kStep * s.agents[0].velocity;
+    }
+    free += is_free;
+    if (is_free) {
+      EXPECT_GT(gap, 0.0) << "case " << k;
+    } else {
+      contacts_of_blocked += gap < 0.0;
+    }
+  }
+  EXPECT_GT(free, 500);
+  EXPECT_GT(contacts_of_blocked, 100);
 }
 
 TEST_F(VelocityPomdpTest, StepIntoAgentIsTerminalCrash)

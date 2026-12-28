@@ -13,7 +13,7 @@ solved on the CPU with [`hyp_despot`](../../common/hyp_despot).
  autoware_perception_msgs/                        │  belief update           ├──► VelocityCommand
    PredictedObjects ──────────► ~/input/objects   │  HyP-DESPOT search (CPU) │ ~/output/detour_request
  ReferenceCorridor ───────────► ~/input/corridor  │  detour comparison       ├──► DetourRequest
-                                                  │                          │ ~/debug/markers
+ sensor_msgs/JointState ──────► ~/input/joint_states                         │ ~/debug/markers
                                                   └──────────────────────────┘──► MarkerArray
 ```
 
@@ -40,7 +40,7 @@ Each control period (default 3 Hz, as in Context-POMDP) the node:
 | Actions | 3 accelerations x 15 steering angles | `KEEP`, `ACCELERATE`, `DECELERATE` x 9 steerings = 27 (3 with `steering.enabled: false`) |
 | Agents | up to 20 nearest; intentions = lane / sidewalk paths from the map | up to `belief.max_agents` (<= 20) nearest; intentions = the object's **predicted paths**, plus "keep current velocity" and "stop" |
 | Agent motion | GAMMA (reactive) or path following, with noise | path following at the observed speed / constant velocity / stop, with speed and heading noise; agents do not react to the robot |
-| Collision | car bounding box vs. agent boxes, only while the car moves | four links behind the head, bent along the path (see [Body](#body)), vs. agent bounding spheres, also while the robot stands; 3D distance |
+| Collision | car bounding box vs. agent boxes, only while the car moves | the jointed body behind the head (see [Body](#body)) vs. agent bounding spheres, also while the robot stands; 3D distance |
 | Reward | crash `-1000 (v^2 + 0.5)`, terminal; `-0.1` for decelerating; `0.5 (v - v_max) / v_max` | same crash and deceleration terms; up to `-10` per step for an agent within `collision_margin`; speed term `-0.5 abs(v - v_ref(s)) / v_max`; offset `-0.3 abs(d) / d_max` per axis; `-0.05` per turning axis |
 | Goal | travel a fixed distance | `stop_at_path_end`: `v_ref` brakes into the path end (`goal_deceleration`); driving past it counts as a crash. Set it to `false` when the path is a moving horizon |
 | Observation | discretized positions and speed | same: `s`, `v`, offsets, heading offsets and agent positions, binned by `obs_*_resolution` |
@@ -53,21 +53,30 @@ The odometry frame is in the head. From there the body reaches 0.1 m forward and
 links follow the head along the path. So the head can be past an agent whose way the body still
 blocks, for another 3 s at full speed.
 
-- **Shape.** Four links along the path, from `rear_length` behind the reference point to
-  `front_length` in front of it. A new reference path starts at the head; behind its start the links
-  lie where the head has been, which the planner remembers from the odometry. With `steering`, the
-  links are taken as straight along the heading.
+- **Shape.** The links follow the head only roughly; in a turn the tail swings out. Where they are is
+  calculated from the joint angles (`~/input/joint_states`), and where they will be from the rule the
+  controller turns the joints by ([`asr_sdm_body_model`](../asr_sdm_body_model/)). That does not
+  depend on the speed, so the shapes along the path are calculated once per cycle
+  (`PlanningContext::body`), and once for every detour that is compared. The search only looks them
+  up. `robot.radius` has 0.05 m around the axis of the body for what is left: errors of the
+  prediction, the tracking of the head, slip.
+- **Without joint angles** (none for `body.joint_states_timeout`, or `body.joint_names` empty) the
+  body is taken to lie on the path like a rope pulled along: four links, from `rear_length` behind the
+  reference point to `front_length` in front of it. A new reference path starts at the head; behind
+  its start the links lie where the head has been, which the planner remembers from the odometry.
+  With `steering`, which leaves the path, the links are taken as straight along the heading. The log
+  says which of the two is in use.
 - **Contact** with an agent is a crash, also when the robot stands. Context-POMDP only charges a
   moving car. Here that made it safe to stop in the middle of an agent's way and be walked into.
 - **Within `collision_margin`** of an agent, `proximity_penalty` makes the robot wait further back.
   Driving toward one in front at that distance is still a crash. Driving on with one beside the body
   is not: it gets the body out of the way, and stopping would keep it there.
 - **Going first or waiting.** The rollouts and bounds compare when an agent is near a point of the
-  path with when the body lies on it, from the nose arriving to the tail leaving
-  (`freeDistance()`). They wait in front of the first point where the two overlap. If an agent would
-  run into the body when it stops, and not when it drives on, they drive on. A second rollout lets
-  every crossing agent go first. Without it, one that may just fail to pass in time makes every
-  action look bad, and the robot decides too late.
+  path with when the body lies there, from the nose arriving to the tail leaving, and how far off the
+  path each part of the body passes it (`freeDistance()`). They wait in front of the first point
+  where the two overlap. If an agent would run into the body when it stops, and not when it drives
+  on, they drive on. A second rollout lets every crossing agent go first. Without it, one that may
+  just fail to pass in time makes every action look bad, and the robot decides too late.
 
 Measured in closed loop with ideal tracking (the program is not part of this package), against agents
 that cross without looking out for the robot, over arrival times around the robot's own:
@@ -81,6 +90,19 @@ that cross without looking out for the robot, over arrival times around the robo
 The time to the goal stayed the same (38 s for 13 m). An agent that speeds up a lot once the robot
 has started to cross can still reach the body: the model expects agents to keep their speed, with
 noise.
+
+That was with a body that lies on the path. With one whose joints follow the head, telling the
+planner the joint angles makes a difference where it has to get out of the way twice, and none
+elsewhere:
+
+| encounter, 150 runs | robot touched, body on the path | with joint angles |
+| --- | --- | --- |
+| crossing, oncoming, same direction | 0 | 0 |
+| oncoming, turns toward the robot 4 m away | 44 | 30 |
+| the same with no room above and below | 52 | 49 |
+
+In the complete simulation, 36 pairs of runs with agents that turn toward the robot showed no
+difference: 8 were touched with either.
 
 ### Speed limit
 
@@ -263,6 +285,7 @@ Checks outside the POMDP, on the observed state (Context-POMDP `WorldSimulator::
 | `~/input/path` | `nav_msgs/msg/Path` | Reference path. Its frame is the planning frame. Pose stamps, if any, are when its trajectory is there (see [Speed limit](#speed-limit)). Set `path_transient_local: true` for a latched publisher |
 | `~/input/odometry` | `nav_msgs/msg/Odometry` | Robot position; speed = norm of the twist; heading = body +x of the orientation |
 | `~/input/objects` | `autoware_perception_msgs/msg/PredictedObjects` | Agents: pose, twist (object frame), shape, `predicted_paths` with confidences. Optional: without it the road is treated as free |
+| `~/input/joint_states` | `sensor_msgs/msg/JointState` | Angles of the joints named in `body.joint_names`; other names are ignored. Optional, see [Body](#body) |
 | `~/input/corridor` | `asr_sdm_planning_msgs/msg/ReferenceCorridor` | Free space beside the reference path, where the path without detours is, and sides that are closed. Only with `detour.enabled` |
 | `~/output/detour_request` | `asr_sdm_planning_msgs/msg/DetourRequest` | Side, rough shape and keep-out spheres of a detour, every cycle while it is wanted. Only with `detour.enabled` |
 | `~/output/velocity_command` | `asr_sdm_planning_msgs/msg/VelocityCommand` | `target_speed`, `acceleration`, `action`, `steering`, `yaw_rate` / `pitch_rate`, measured and target offsets, `mode`, progress on the path, search statistics |
@@ -273,7 +296,7 @@ Odometry and objects in another frame are transformed into the path frame with t
 `launch/amphix_behavior_planner.launch.py` remaps them to `/planning/reference_path`,
 `/visual_slam/odom`, `/perception/object_recognition/objects` and
 `/planning/velocity_command` (launch arguments `path_topic`, `odom_topic`, `objects_topic`,
-`command_topic`, `corridor_topic`, `detour_topic`, plus `steering`, `detour` and
+`command_topic`, `joint_states_topic`, `corridor_topic`, `detour_topic`, plus `steering`, `detour` and
 `path_transient_local`).
 
 ## Integration
@@ -338,7 +361,8 @@ colcon test --packages-select amphix_behavior_planner && colcon test-result --ve
   projection, extension past the ends, path frame
 - `test_velocity_pomdp`: robot and agent transitions, moving ahead by the latency, action encoding,
   steering kinematics and limits, no faster than the trajectory, body on a bend and on a new path,
-  contact when moving and stopped,
+  body from the joint angles (same as on the path where that is straight, nobody touched in a turn
+  where nothing has to be waited for), contact when moving and stopped,
   collisions at an offset, going first or waiting, rewards, rollout policy (speed and steering),
   bounds, rollouts of several threads at once
 - `test_intention_belief`: priors, Bayes update toward the followed path, reset, timeout, sampling
@@ -360,6 +384,7 @@ colcon test --packages-select amphix_behavior_planner && colcon test-result --ve
 include/amphix_behavior_planner/
   reference_path.hpp     polyline with arc length
   types.hpp              parameters, observations, planning context
+  body_prediction.hpp    shapes of the body along a path, from the joint angles
   velocity_pomdp.hpp     DSPOMDP: state, Step, reward, bounds, rollout policy
   intention_belief.hpp   per-agent intention belief and particle sampling
   behavior_planner.hpp   one planning cycle (ROS-free)
@@ -377,9 +402,8 @@ scripts/fake_objects_publisher.py   PredictedObjects without perception
   and waits until it has left. It cannot reverse to make room.
 - The planner does not reckon with agents that change their speed a lot (see [Body](#body)), or that
   turn toward the robot at the last moment (see [Detours](#detours)).
-- The links are taken to follow the head exactly. With the head-following controller and ideal
-  kinematics they stray 0.03 m from its track at full speed and up to 0.18 m in the tightest slow
-  turns; `robot.radius` leaves 0.05 m for that.
+- The prediction of the body takes the controller at its word: joints that lag, and units that slip
+  or drift in a current, are only covered by `robot.radius`. Not measured on the robot yet.
 - The corridor of the search's own steering (`max_lateral_offset`, ...) does not know the map. Detours
   use the one from the trajectory planner.
 - No GPU (`Dvc_*`) model, so `Globals::config.useGPU` stays off.

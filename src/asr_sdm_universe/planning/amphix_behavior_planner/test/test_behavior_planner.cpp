@@ -138,6 +138,9 @@ TEST(BehaviorPlanner, RejectsBadParameters)
   p = testParams();
   p.command_latency = -0.1;
   EXPECT_THROW(BehaviorPlanner planner(p), std::invalid_argument);
+  p = testParams();
+  p.model.body.num_joints = 13;  // more corners than there is room for in a state
+  EXPECT_THROW(BehaviorPlanner planner(p), std::invalid_argument);
   // The failed construction does not block the next planner.
   BehaviorPlanner ok(testParams());
 }
@@ -571,6 +574,50 @@ TEST(BehaviorPlanner, KnowsWhereTheBodyIsOnANewPath)
   const Decision elsewhere =
     planner.plan(moved, {standingAgent(3, Vec3(2.1, -0.3, 0))}, t + 2.0 * dt);
   EXPECT_EQ(elsewhere.mode, DecisionMode::kPomdp);
+}
+
+TEST(BehaviorPlanner, KnowsWhereTheBodyIsFromTheJointAngles)
+{
+  PlannerParams p = speedOnlyParams();
+  p.solver.planning_time = 0.02;
+  RobotObservation bent = robotAt(5.0, 0.3);
+  bent.heading = Vec3::UnitX();
+  bent.joint_angles = {0.0, 0.0, 0.6, 0.0, 0.4, 0.0};
+  const amphix::body_model::BodyModel body(p.model.body);
+  const Vec3 tail =
+    body.corners(bent.position, amphix::body_model::headFrame(bent.heading), bent.joint_angles)
+    .back();
+  ASSERT_LT(tail.y(), -0.2);
+  // Beside the tail, clear of a body that lies on the path.
+  const AgentObservation agent = standingAgent(1, tail + Vec3(0.0, -0.3, 0.0));
+  {
+    BehaviorPlanner planner(p);
+    planner.setPath(straightPath(20.0));
+    const Decision known = planner.plan(bent, {agent}, 0.0);
+    EXPECT_TRUE(known.jointed_body);
+    EXPECT_EQ(known.mode, DecisionMode::kEmergencyStop);
+    // The body moves with the head where that is off the path.
+    RobotObservation beside = bent;
+    beside.position.y() = 0.2;
+    planner.plan(beside, {}, 0.3);
+    ASSERT_NE(planner.lastContext()->body, nullptr);
+    EXPECT_NEAR(
+      planner.lastContext()->body->pointAt(5.0, body.params().front_length).y(), 0.2, 1e-9);
+    EXPECT_NEAR(planner.lastContext()->body->pointAt(7.0, 0.0).y(), 0.0, 0.01);
+
+    for (const std::size_t count : {0U, 4U}) {  // unknown, or of another robot
+      RobotObservation unknown = bent;
+      unknown.joint_angles.resize(count);
+      const Decision on_path = planner.plan(unknown, {agent}, 1.0);
+      EXPECT_FALSE(on_path.jointed_body);
+      EXPECT_EQ(on_path.mode, DecisionMode::kPomdp);
+    }
+  }
+  // Steering leaves the path the shapes would be predicted for.
+  p.model.steering.enabled = true;
+  BehaviorPlanner steering(p);
+  steering.setPath(straightPath(20.0));
+  EXPECT_FALSE(steering.plan(bent, {agent}, 0.0).jointed_body);
 }
 
 TEST(BehaviorPlanner, ClosedLoopKeepsTheBodyOutOfACrossing)

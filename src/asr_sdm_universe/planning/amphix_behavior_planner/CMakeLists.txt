@@ -21,12 +21,14 @@ find_package(rclcpp REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
+find_package(sensor_msgs REQUIRED)
 find_package(visualization_msgs REQUIRED)
 find_package(asr_sdm_planning_msgs REQUIRED)
 find_package(autoware_perception_msgs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
 find_package(Eigen3 REQUIRED)
+find_package(asr_sdm_body_model REQUIRED)
 find_package(hyp_despot REQUIRED)
 
 # The model runs on the CPU only. A CUDA build of hyp_despot still carries relocatable device
@@ -58,6 +60,7 @@ endfunction()
 # POMDP model, intention belief and planner. No ROS dependency, so it can be tested on its own.
 add_library(amphix_behavior_planner_core STATIC
   src/reference_path.cpp
+  src/body_prediction.cpp
   src/velocity_pomdp.cpp
   src/intention_belief.cpp
   src/behavior_planner.cpp
@@ -69,6 +72,7 @@ target_include_directories(amphix_behavior_planner_core PUBLIC
 target_link_libraries(amphix_behavior_planner_core PUBLIC
   hyp_despot::hyp_despot
   Eigen3::Eigen
+  asr_sdm_body_model::asr_sdm_body_model
 )
 
 add_executable(behavior_planner_node src/behavior_planner_node.cpp)
@@ -79,6 +83,7 @@ target_link_libraries(behavior_planner_node PRIVATE
   tf2::tf2
   tf2_ros::tf2_ros
   ${nav_msgs_TARGETS}
+  ${sensor_msgs_TARGETS}
   ${visualization_msgs_TARGETS}
   ${autoware_perception_msgs_TARGETS}
 )

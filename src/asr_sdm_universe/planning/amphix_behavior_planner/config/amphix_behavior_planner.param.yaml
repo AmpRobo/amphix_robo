@@ -15,7 +15,31 @@
       # The reference point is the odometry frame, in the head. The links follow it.
       front_length: 0.1             # [m] reference point to nose (CAR_FRONT)
       rear_length: 1.1              # [m] reference point to tail, along the body (CAR_REAR)
-      radius: 0.1                   # [m] half width (0.05), and how far the links stray from the path
+      radius: 0.1                   # [m] half width (0.05), and what the axis of the body may be off by
+
+    # Where the body is behind the head, from the joint angles and the rule the controller turns the
+    # joints by. Without joint states, or with steering, the body is taken to lie on the path.
+    body:
+      # Yaw and pitch joint of each joint unit, from the head backwards. Empty: never.
+      joint_names:
+        - joint_joint_unit_a__joint_unit_cross__0
+        - joint_joint_unit_cross__joint_unit_b__0
+        - joint_joint_unit_a__joint_unit_cross__1
+        - joint_joint_unit_cross__joint_unit_b__1
+        - joint_joint_unit_a__joint_unit_cross__2
+        - joint_joint_unit_cross__joint_unit_b__2
+      joint_states_timeout: 0.5     # [s] older joint states count as none
+      # Lengths of the robot [m] (asr_sdm.urdf), and those the controller calculates with
+      # (kinematic_controller.link_length, damping, joint_limit of asr_sdm_control_manager). Same as
+      # body.* of planning_manager_node.
+      front_length: 0.1             # head frame to nose
+      first_joint: 0.216            # head frame back to the yaw axis of the first joint
+      yaw_to_pitch: 0.038           # yaw axis back to the pitch axis of a joint
+      joint_spacing: 0.301          # one joint to the next
+      last_unit: 0.227              # pitch axis of the last joint back to the tail
+      control_link_length: 0.25
+      control_damping: 0.02
+      joint_limit: 1.5707963
 
     model:
       crash_penalty: -1000.0        # times (v^2 + crash_base_speed_sq) (CRASH_PENALTY)
