@@ -36,6 +36,7 @@
 #include <tf2_ros/buffer.h>
 #include <tf2_ros/transform_listener.h>
 
+#include <asr_sdm_planning_msgs/msg/detour_option.hpp>
 #include <asr_sdm_planning_msgs/msg/detour_request.hpp>
 #include <asr_sdm_planning_msgs/msg/reference_corridor.hpp>
 #include <asr_sdm_planning_msgs/msg/velocity_command.hpp>
@@ -55,6 +56,7 @@ namespace amphix::behavior_planner
 namespace
 {
 
+using asr_sdm_planning_msgs::msg::DetourOption;
 using asr_sdm_planning_msgs::msg::DetourRequest;
 using asr_sdm_planning_msgs::msg::ReferenceCorridor;
 using asr_sdm_planning_msgs::msg::VelocityCommand;
@@ -676,25 +678,36 @@ private:
     request.header.stamp = stamp;
     request.header.frame_id = frame_id_;
     request.path_stamp = path_stamp;
-    request.side = static_cast<std::uint8_t>(detour_->side);
-    request.offset = detour_->offset;
-    for (const Vec3 & p : detour_->guide) {
-      request.guide.push_back(toPoint(p));
-    }
-    for (const Vec3 & p : detour_->keep_out) {
-      request.keep_out.push_back(toPoint(p));
-    }
-    request.keep_out_radius = detour_->keep_out_radius;
     // The detour counts from when the command of this cycle takes effect.
     const rclcpp::Time from = stamp + rclcpp::Duration::from_seconds(start->agent_lead_time);
-    for (const double until : detour_->keep_out_until) {
-      request.keep_out_until.push_back(
+    request.options.push_back(toOption(*detour_, from));
+    for (const Detour & other : detour_planner_->alternatives()) {
+      request.options.push_back(toOption(other, from));
+    }
+    detour_pub_->publish(request);
+  }
+
+  /// `from`: the time the detour counts from.
+  static DetourOption toOption(const Detour & detour, const rclcpp::Time & from)
+  {
+    DetourOption option;
+    option.side = static_cast<std::uint8_t>(detour.side);
+    option.offset = detour.offset;
+    for (const Vec3 & p : detour.guide) {
+      option.guide.push_back(toPoint(p));
+    }
+    for (const Vec3 & p : detour.keep_out) {
+      option.keep_out.push_back(toPoint(p));
+    }
+    option.keep_out_radius = detour.keep_out_radius;
+    for (const double until : detour.keep_out_until) {
+      option.keep_out_until.push_back(
         std::isfinite(until) ?
         static_cast<builtin_interfaces::msg::Time>(from + rclcpp::Duration::from_seconds(until)) :
         builtin_interfaces::msg::Time());
     }
-    request.keep_out_margin = detour_->keep_out_margin;
-    detour_pub_->publish(request);
+    option.keep_out_margin = detour.keep_out_margin;
+    return option;
   }
 
   void publish(const VelocityCommand & cmd)

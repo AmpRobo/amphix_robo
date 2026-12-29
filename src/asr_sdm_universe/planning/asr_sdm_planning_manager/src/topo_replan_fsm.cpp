@@ -111,19 +111,28 @@ void TopoReplanFSM::init(const std::shared_ptr<rclcpp::Node> & nh)
 
 void TopoReplanFSM::tryDetour()
 {
-  // Decided on a path that has been replaced meanwhile: the next request is
-  // about the new one.
-  const bool current = pending_detour_->path_stamp == planning_manager_->referenceStamp();
-  LocalTrajData * info = &planning_manager_->local_data_;
-  const double t_cur = (planning_manager_->trajNow() - info->start_time_).seconds();
-  if (current && t_cur >= 0.0 && t_cur < info->duration_) {
+  // Not one option per request: the behavior planner brakes until a detour is
+  // taken, and a robot that has come to a stop is run into by an agent that keeps
+  // coming.
+  constexpr double kPatience = 0.3;  // [s] by then the next request is on its way
+  const asr_sdm_planning_msgs::msg::DetourRequest request = *pending_detour_;
+  pending_detour_.reset();
+  const rclcpp::Time begin = node_->now();
+  const uint64_t epoch = goal_epoch_.load(std::memory_order_acquire);
+  for (const asr_sdm_planning_msgs::msg::DetourOption & option : request.options) {
+    // Decided on a path that has been replaced meanwhile: the next request is
+    // about the new one.
+    if (request.path_stamp != planning_manager_->referenceStamp()) return;
+    if (goalSuperseded(epoch) || (node_->now() - begin).seconds() > kPatience) return;
+    LocalTrajData * info = &planning_manager_->local_data_;
+    const double t_cur = (planning_manager_->trajNow() - info->start_time_).seconds();
+    if (t_cur < 0.0 || t_cur >= info->duration_) return;
     start_pt_ = info->position_traj_.evaluateDeBoorT(t_cur);
     start_vel_ = info->velocity_traj_.evaluateDeBoorT(t_cur);
     start_acc_ = info->acceleration_traj_.evaluateDeBoorT(t_cur);
     setHeadingStateFromTraj(t_cur);
-    callTopologicalTraj(3);
+    if (callTopologicalTraj(3, &option)) return;
   }
-  pending_detour_.reset();
 }
 
 void TopoReplanFSM::tryMakeRoom()
@@ -651,7 +660,8 @@ bool TopoReplanFSM::callSearchAndOptimization()
   return false;
 }
 
-bool TopoReplanFSM::callTopologicalTraj(int step)
+bool TopoReplanFSM::callTopologicalTraj(
+  int step, const asr_sdm_planning_msgs::msg::DetourOption * detour)
 {
   const uint64_t epoch = goal_epoch_.load(std::memory_order_acquire);
   if (goalSuperseded(epoch)) return false;
@@ -676,7 +686,7 @@ bool TopoReplanFSM::callTopologicalTraj(int step)
   if (step == 1) {
     plan_success = planning_manager_->planGlobalTraj(start_pt_, aborted);
   } else if (step == 3) {
-    plan_success = planning_manager_->planDetour(*pending_detour_, start_rate, aborted);
+    plan_success = detour != nullptr && planning_manager_->planDetour(*detour, start_rate, aborted);
   } else if (step == 4) {
     plan_success = planning_manager_->makeRoomForBody(start_rate, aborted);
   } else {

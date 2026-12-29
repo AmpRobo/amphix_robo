@@ -496,6 +496,80 @@ TEST_F(DetourPlannerTest, IsNotRefusedForACentimetreWhenThereIsNoTime)
   }
 }
 
+TEST_F(DetourPlannerTest, OffersOtherSidesInCaseTheBestIsRefused)
+{
+  const Corridor wide = corridor(1.0, 1.0);
+  const PlanningContext ctx = contextWith({walking(Vec3(5.5, 0.2, 0), Vec3(-0.4, 0, 0))});
+  const auto best = planner.plan(ctx, wide, 0);
+  ASSERT_TRUE(best);
+  ASSERT_TRUE(planner.status().urgent);
+  const std::vector<Detour> others = planner.alternatives();
+  ASSERT_GE(others.size(), 2u);
+  for (const Detour & other : others) {
+    EXPECT_GE(other.guide.size(), 2u);
+    EXPECT_NEAR((other.guide.front() - best->guide.front()).norm(), 0.0, 1e-9);
+    ASSERT_FALSE(other.keep_out.empty());
+    // There is no time for another try, so none of them asks for more than has to be.
+    EXPECT_LE(
+      *std::max_element(other.keep_out_radius.begin(), other.keep_out_radius.end()),
+      0.1 + 0.3 + params.urgent_margin + 1e-9);
+  }
+  EXPECT_NE(others.front().side, best->side);
+
+  // The next one is what would be asked for after the refusal, a cycle later.
+  DetourPlanner without(ModelParams(), params, 0.95, 42);
+  const auto next = without.plan(ctx, wide, 1U << best->side);
+  ASSERT_TRUE(next);
+  EXPECT_EQ(next->side, others.front().side);
+  EXPECT_DOUBLE_EQ(next->offset, others.front().offset);
+}
+
+TEST_F(DetourPlannerTest, OffersToPassCloselyOnlyWhenItIsUrgent)
+{
+  const Corridor wide = corridor(1.0, 1.0);
+  const auto times = [](const std::vector<Detour> & detours, int side) {
+      return std::count_if(
+        detours.begin(), detours.end(), [side](const Detour & d) {return d.side == side;});
+    };
+  // The best one keeps the usual distance, and there is a closer way on the same side.
+  const auto urgent = planner.plan(
+    contextWith({walking(Vec3(5.5, 0.2, 0), Vec3(-0.4, 0, 0))}), wide, 0);
+  ASSERT_TRUE(urgent);
+  EXPECT_FALSE(planner.status().tight);
+  EXPECT_EQ(times(planner.alternatives(), urgent->side), 1);
+
+  planner.reset();
+  std::optional<Detour> usual;
+  for (int k = 0; k < params.commit_cycles; ++k) {
+    EXPECT_TRUE(planner.alternatives().empty() || k == 0);  // nothing asked for so far
+    usual = planner.plan(contextWith({standing(Vec3(4, 0.2, 0))}), wide, 0);
+  }
+  ASSERT_TRUE(usual);
+  EXPECT_FALSE(planner.alternatives().empty());
+  EXPECT_EQ(times(planner.alternatives(), usual->side), 0);
+  for (const Detour & other : planner.alternatives()) {
+    EXPECT_EQ(times(planner.alternatives(), other.side), 1);
+    EXPECT_NEAR(
+      *std::max_element(other.keep_out_radius.begin(), other.keep_out_radius.end()), kRadius, 1e-9);
+  }
+
+  // Nothing is left of them once there is nothing to go around.
+  EXPECT_FALSE(planner.plan(contextWith({}), wide, 0));
+  EXPECT_TRUE(planner.alternatives().empty());
+}
+
+TEST_F(DetourPlannerTest, OffersOnlyWhatIsBetterThanStaying)
+{
+  // Room on one side only.
+  const auto best = planner.plan(
+    contextWith({walking(Vec3(5.5, 0, 0), Vec3(-0.4, 0, 0))}), corridor(1.0, 0.0, 0.0, 0.0), 0);
+  ASSERT_TRUE(best);
+  EXPECT_EQ(best->side, VelocityPomdp::kLeft);
+  for (const Detour & other : planner.alternatives()) {
+    EXPECT_EQ(other.side, VelocityPomdp::kLeft);
+  }
+}
+
 TEST_F(DetourPlannerTest, PassesCloselyOnlyWhenItIsUrgent)
 {
   const Corridor narrow = corridor(0.55, 0.55, 0.0, 0.0);

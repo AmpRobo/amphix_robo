@@ -123,6 +123,22 @@ Eigen::Vector3d positionAt(fast_planner::NonUniformBspline & traj, double t)
   return Eigen::Vector3d(point(0), point(1), point(2));
 }
 
+double lengthOf(fast_planner::NonUniformBspline & traj)
+{
+  constexpr double kStep = 0.1;  // [s], 4 cm at max_vel
+  double t0 = 0.0, t1 = 0.0;
+  traj.getTimeSpan(t0, t1);
+  const int steps = std::max(1, static_cast<int>(std::ceil((t1 - t0) / kStep)));
+  double length = 0.0;
+  Eigen::Vector3d last = positionAt(traj, t0);
+  for (int i = 1; i <= steps; ++i) {
+    const Eigen::Vector3d p = positionAt(traj, t0 + (t1 - t0) * i / steps);
+    length += (p - last).norm();
+    last = p;
+  }
+  return length;
+}
+
 double travelAlong(
   const Eigen::Vector3d & from, const Eigen::Vector3d & to, const Eigen::Vector3d & hit)
 {
@@ -433,8 +449,10 @@ void PlanningManager::initBehaviorInterface()
   corridor_limits_.clearance =
     node_->declare_parameter("behavior.detour.corridor_clearance", corridor_limits_.clearance);
   corridor_limits_.step = voxelResolution(esdf_map_);
-  max_heading_rate_ratio_ =
-    node_->declare_parameter("behavior.detour.max_heading_rate_ratio", max_heading_rate_ratio_);
+  detour_limits_.max_heading_rate_ratio = node_->declare_parameter(
+    "behavior.detour.max_heading_rate_ratio", detour_limits_.max_heading_rate_ratio);
+  detour_limits_.max_length_ratio =
+    node_->declare_parameter("behavior.detour.max_length_ratio", detour_limits_.max_length_ratio);
   detour_closed_time_ =
     node_->declare_parameter("behavior.detour.closed_time", detour_closed_time_);
   side_closed_until_.fill(rclcpp::Time(0, 0, node_->get_clock()->get_clock_type()));
@@ -1146,6 +1164,7 @@ std::string PlanningManager::optimizeAlong(
   constexpr int kAttempts = 4;
   constexpr double kSpare = 0.03;  // [m] the optimizer does not keep quite clear of a sphere
   const bool to_goal = t_now + duration > global_data_.global_duration_ - 1.0e-3;
+  const double guide_length = ReferenceLine(guide).length();
   plan_data_.clearTopoPaths();
   plan_data_.topo_traj_pos1_.resize(1);
   plan_data_.topo_traj_pos2_.resize(1);
@@ -1158,17 +1177,13 @@ std::string PlanningManager::optimizeAlong(
     fast_planner::NonUniformBspline candidate = plan_data_.topo_traj_pos2_[0];
     if (attempt == 0) traj = candidate;
 
-    /* The optimizer only trades these off against each other. */
-    const double keep_out = keepOutClearance(candidate);
-    const double rate_ratio = headingRateRatio(candidate);
-    problem.clear();
-    if (keep_out < 0.0) {
-      problem = "comes " + std::to_string(-keep_out) + " m too close to an agent";
-    } else if (!clearOfObstacles(candidate, pp_.clearance_)) {
-      problem = "collides with the map";
-    } else if (rate_ratio > max_heading_rate_ratio_) {
-      problem = "turns " + std::to_string(rate_ratio) + " times too fast";
-    }
+    DetourMeasures measures;
+    measures.keep_out_clearance = keepOutClearance(candidate);
+    measures.collides = !clearOfObstacles(candidate, pp_.clearance_);
+    measures.heading_rate_ratio = headingRateRatio(candidate);
+    measures.length = lengthOf(candidate);
+    measures.guide_length = guide_length;
+    problem = detourProblem(measures, detour_limits_);
     if (!problem.empty()) break;
 
     const std::optional<body_model::JointAngles> angles = jointAngles();
@@ -1256,7 +1271,7 @@ bool PlanningManager::makeRoomForBody(
 }
 
 bool PlanningManager::planDetour(
-  const asr_sdm_planning_msgs::msg::DetourRequest & request, double start_rate,
+  const asr_sdm_planning_msgs::msg::DetourOption & request, double start_rate,
   const std::function<bool()> & aborted)
 {
   if (

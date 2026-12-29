@@ -115,9 +115,15 @@ public:
     const ModelParams & model, const DetourParams & params, double discount, unsigned int seed);
 
   /// One cycle from the start state of the search (BehaviorPlanner::startContext()). Sides with
-  /// bit `side` set in `closed_sides` are left out. Returns the detour to ask for, if any.
+  /// bit `side` set in `closed_sides` are left out. Returns the detour to ask for, if any; see also
+  /// alternatives().
   std::optional<Detour> plan(
     const PlanningContext & start, const Corridor & corridor, std::uint32_t closed_sides);
+
+  /// What to ask for if the detour of the last plan() is refused, best first: the other sides that
+  /// are worth more than staying and, when it is urgent, also those that pass closely. A side can
+  /// come up twice, with and without the usual distance.
+  const std::vector<Detour> & alternatives() const { return alternatives_; }
 
   /// Forget the side of the previous cycles.
   void reset();
@@ -195,6 +201,7 @@ private:
   int pending_side_ = VelocityPomdp::kCenter;
   int pending_cycles_ = 0;
   Status status_;
+  std::vector<Detour> alternatives_;
 };
 
 }  // namespace amphix::behavior_planner

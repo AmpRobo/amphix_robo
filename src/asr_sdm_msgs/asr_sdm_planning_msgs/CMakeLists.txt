@@ -24,6 +24,7 @@ find_package(nav_msgs REQUIRED)
 rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/Trajectory.msg"
   "msg/TrajectoryPoint.msg"
+  "msg/DetourOption.msg"
   "msg/DetourRequest.msg"
   "msg/Path.msg"
   "msg/PathPoint.msg"

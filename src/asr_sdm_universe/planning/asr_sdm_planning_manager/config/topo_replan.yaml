@@ -97,9 +97,11 @@
       # The head is driven as a nonholonomic body: yaw and pitch follow the
       # trajectory tangent, so their limits constrain the position trajectory.
       nonholonomic: true
-      # Mirror the rate limits enforced by asr_sdm_control_manager.
-      max_yaw_rate: 0.2
-      max_pitch_rate: 0.2
+      # Assumed, not measured on the robot yet. asr_sdm_control_manager allows more.
+      # With 0.2 the robot often cannot turn away from an agent that turns toward it a
+      # few metres in front: the trajectories swung out by 3 m and came back in a loop.
+      max_yaw_rate: 0.3
+      max_pitch_rate: 0.3
       min_vel: 0.1
       # Largest factor by which refinement may stretch the duration of a local
       # segment. A topological detour is longer than the segment it replaces but
@@ -166,6 +168,9 @@
         # Refused when the heading turns more than this many times faster than
         # manager.max_yaw_rate / max_pitch_rate.
         max_heading_rate_ratio: 1.5
+        # Refused when it is more than this many times as long as the way asked for.
+        # The optimizer may lose that way and come back in a loop.
+        max_length_ratio: 1.4
         # A refused side is not asked for again for this long [s].
         closed_time: 3.0
 
