@@ -656,6 +656,7 @@ std::optional<Detour> DetourPlanner::plan(
 {
   ++cycle_;
   status_ = Status{};
+  alternatives_.clear();
   if (start.path.size() < 2) {
     reset();
     return std::nullopt;
@@ -682,9 +683,16 @@ std::optional<Detour> DetourPlanner::plan(
   status_.stay_value = value(start, trackOf(start, corridor, nullptr));
   status_.urgent = near && hopeless(status_.stay_value);
 
-  std::optional<Detour> best;
-  double best_rating = -kInfinity;
-  const auto tryAllSides = [&](const std::vector<Obstacle> & around, bool tight) {
+  struct Rated
+  {
+    Detour detour;
+    double worth;
+    double rating;
+    bool tight;
+  };
+  const auto lessRated = [](const Rated & a, const Rated & b) {return a.rating < b.rating;};
+  std::vector<Rated> rated;
+  const auto rateAllSides = [&](const std::vector<Obstacle> & around, bool tight) {
       for (int side = 1; side < VelocityPomdp::kNumSteerings; ++side) {
         if (closed_sides & (1U << side)) {
           continue;
@@ -696,38 +704,59 @@ std::optional<Detour> DetourPlanner::plan(
         const double worth = value(start, trackOf(start, corridor, &*detour));
         // Stay with the side of the previous cycles unless another is clearly better.
         const double rating = worth + (side == pending_side_ ? params_.value_margin : 0.0);
-        if (rating > best_rating) {
-          best_rating = rating;
-          status_.best_side = side;
-          status_.best_value = worth;
-          status_.tight = tight;
-          best = std::move(detour);
-        }
+        rated.push_back(Rated{std::move(*detour), worth, rating, tight});
       }
     };
-  tryAllSides(agents, false);
-  // Rather pass closely than be run into. Waiting does not help against an agent that keeps coming,
-  // and with every moment there is less room left to turn.
-  if (status_.urgent && (!best || hopeless(status_.best_value))) {
-    tryAllSides(meetings(start, urgentRoom()), true);
+  rateAllSides(agents, false);
+  auto best = std::max_element(rated.begin(), rated.end(), lessRated);
+  if (status_.urgent) {
+    // Rather pass closely than be run into. Waiting does not help against an agent that keeps
+    // coming, and with every moment there is less room left to turn. With another way out, passing
+    // closely is only for the case that it is refused.
+    const bool no_other_way = best == rated.end() || hopeless(best->worth);
+    const std::ptrdiff_t usual = best - rated.begin();
+    rateAllSides(meetings(start, urgentRoom()), true);
+    best = no_other_way ? std::max_element(rated.begin(), rated.end(), lessRated) :
+      rated.begin() + usual;
   }
-  if (!best || status_.best_value < status_.stay_value + params_.value_margin) {
+  if (best != rated.end()) {
+    status_.best_side = best->detour.side;
+    status_.best_value = best->worth;
+    status_.tight = best->tight;
+  }
+  const auto worthIt = [&](const Rated & r) {
+      return r.worth >= status_.stay_value + params_.value_margin;
+    };
+  if (best == rated.end() || !worthIt(*best)) {
     reset();
     return std::nullopt;
   }
   // Two sides can be equally good. Which of them is best this time does not matter.
   ++pending_cycles_;
-  pending_side_ = best->side;
+  pending_side_ = status_.best_side;
   status_.cycles = pending_cycles_;
   if (pending_cycles_ < params_.commit_cycles && !moving && !status_.urgent) {
     return std::nullopt;
   }
   // The trajectory planner refuses a detour that comes closer than asked for, if only by a
   // centimetre. There is no time for another one.
-  if ((moving || status_.urgent) && !status_.tight) {
-    acceptCloser(*best);
+  if (moving || status_.urgent) {
+    for (Rated & r : rated) {
+      if (!r.tight) {
+        acceptCloser(r.detour);
+      }
+    }
   }
-  return best;
+  std::iter_swap(rated.begin(), best);
+  std::stable_sort(
+    rated.begin() + 1, rated.end(),
+    [&](const Rated & a, const Rated & b) {return lessRated(b, a);});
+  for (auto it = rated.begin() + 1; it != rated.end(); ++it) {
+    if (worthIt(*it)) {
+      alternatives_.push_back(std::move(it->detour));
+    }
+  }
+  return std::move(rated.front().detour);
 }
 
 }  // namespace amphix::behavior_planner

@@ -42,8 +42,8 @@ struct RobotParams
 struct SteeringParams
 {
   bool enabled = true;               ///< false: speed only, the robot stays on the path
-  double max_yaw_rate = 0.2;         ///< [rad/s] LEFT / RIGHT (planning_manager max_yaw_rate)
-  double max_pitch_rate = 0.2;       ///< [rad/s] UP / DOWN (planning_manager max_pitch_rate)
+  double max_yaw_rate = 0.2;         ///< [rad/s] LEFT / RIGHT, at most that of planning_manager
+  double max_pitch_rate = 0.2;       ///< [rad/s] UP / DOWN, at most that of planning_manager
   double max_curvature = 1.0;        ///< [1/m] turn rate <= max_curvature * speed
   double max_yaw_offset = 0.5;       ///< [rad] heading offset from the path tangent, horizontal
   double max_pitch_offset = 0.35;    ///< [rad] heading offset from the path tangent, vertical

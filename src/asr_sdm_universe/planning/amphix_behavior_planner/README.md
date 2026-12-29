@@ -222,6 +222,10 @@ twice as fast on average, and the robot followed it for good.
 - The trajectory planner checks the detour and may refuse it, which closes that side for a while
   (`ReferenceCorridor.closed_sides`). Otherwise the detour becomes the new reference path, on which
   the agent is no longer in the way.
+- So the request lists every side that is worth more than staying, best first
+  (`DetourRequest.options`), and the trajectory planner takes the first one it can drive. Asked for
+  one per cycle, each refusal cost a third of a second in which the robot braked, and an agent that
+  kept coming ran into it. When it is urgent, the list also has the ways that pass closely.
 - Without a corridor for the current path there are no detours. An unknown map is not free space.
 
 Measured in closed loop with ideal tracking and detours taken over as asked for (the program is not
@@ -287,7 +291,7 @@ Checks outside the POMDP, on the observed state (Context-POMDP `WorldSimulator::
 | `~/input/objects` | `autoware_perception_msgs/msg/PredictedObjects` | Agents: pose, twist (object frame), shape, `predicted_paths` with confidences. Optional: without it the road is treated as free |
 | `~/input/joint_states` | `sensor_msgs/msg/JointState` | Angles of the joints named in `body.joint_names`; other names are ignored. Optional, see [Body](#body) |
 | `~/input/corridor` | `asr_sdm_planning_msgs/msg/ReferenceCorridor` | Free space beside the reference path, where the path without detours is, and sides that are closed. Only with `detour.enabled` |
-| `~/output/detour_request` | `asr_sdm_planning_msgs/msg/DetourRequest` | Side, rough shape and keep-out spheres of a detour, every cycle while it is wanted. Only with `detour.enabled` |
+| `~/output/detour_request` | `asr_sdm_planning_msgs/msg/DetourRequest` | Side, rough shape and keep-out spheres of the detours worth taking, best first, every cycle while one is wanted. Only with `detour.enabled` |
 | `~/output/velocity_command` | `asr_sdm_planning_msgs/msg/VelocityCommand` | `target_speed`, `acceleration`, `action`, `steering`, `yaw_rate` / `pitch_rate`, measured and target offsets, `mode`, progress on the path, search statistics |
 | `~/debug/markers` | `visualization_msgs/msg/MarkerArray` | Robot body at its offset (green accelerate, yellow keep, red decelerate), steering arrow (cyan when turning), requested detour (cyan line), agents, intention paths with opacity = probability |
 
@@ -367,7 +371,8 @@ colcon test --packages-select amphix_behavior_planner && colcon test-result --ve
   bounds, rollouts of several threads at once
 - `test_intention_belief`: priors, Bayes update toward the followed path, reset, timeout, sampling
 - `test_detour_planner`: which side, corridor and closed sides, commitment and urgency, close passes
-  when there is no other way, shape and clearance, agents beside and behind each other; moving
+  when there is no other way, other sides in case the best is refused, shape and clearance, agents
+  beside and behind each other; moving
   agents: which ones are met and where, the whole body clear of them on the way around, overtaking,
   unlikely intentions, a new detour in place of the old one, end of the keep-out spheres
 - `test_behavior_planner`: full search cycles: accelerate on a free road, brake for an obstacle,

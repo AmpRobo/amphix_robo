@@ -80,7 +80,7 @@ come from `asr_sdm_planning_manager/config/topo_replan.yaml`.
 | `/control/initial_pose` | `geometry_msgs/msg/PoseWithCovarianceStamped` | RViz 2D Pose Estimate. Drops the current plan and waits for the next goal |
 | `odom` | `nav_msgs/msg/Odometry` | Robot pose. Remapped to `/visual_slam/odom` in `asr_sdm_planning_manager.launch.py` |
 | `/control/joint_states` | `sensor_msgs/msg/JointState` | Where the body is behind the head, to keep it clear of the map too; only with `body.check: true` (default) |
-| `/planning/detour_request` | `asr_sdm_planning_msgs/msg/DetourRequest` | Detour around standing or moving agents from `amphix_behavior_planner`; only with `use_behavior_planner:=true` |
+| `/planning/detour_request` | `asr_sdm_planning_msgs/msg/DetourRequest` | Detours around standing or moving agents from `amphix_behavior_planner`, best first; only with `use_behavior_planner:=true` |
 
 Launch also remaps the in-process ESDF map inputs (`/esdf_map/odom`,
 `/esdf_map/cloud`, `/esdf_map/pose`, `/esdf_map/depth`).
@@ -293,7 +293,7 @@ twist 字段。
 | `/control/initial_pose` | `geometry_msgs/msg/PoseWithCovarianceStamped` | RViz 2D Pose Estimate。丢掉当前规划，等待下一个目标 |
 | `odom` | `nav_msgs/msg/Odometry` | 机器人位姿。launch 默认 remap 成 `/visual_slam/odom` |
 | `/control/joint_states` | `sensor_msgs/msg/JointState` | 用关节角推算头部后面的机身位置，让机身也避开地图障碍；仅在 `body.check: true`（默认）时订阅 |
-| `/planning/detour_request` | `asr_sdm_planning_msgs/msg/DetourRequest` | `amphix_behavior_planner` 请求的静止或移动物体绕行；仅在 `use_behavior_planner:=true` 时订阅 |
+| `/planning/detour_request` | `asr_sdm_planning_msgs/msg/DetourRequest` | `amphix_behavior_planner` 请求的静止或移动物体绕行，按优劣排列；仅在 `use_behavior_planner:=true` 时订阅 |
 
 launch 同时 remap 进程内 ESDF 地图输入（`/esdf_map/odom`、`/esdf_map/cloud`、
 `/esdf_map/pose`、`/esdf_map/depth`）。

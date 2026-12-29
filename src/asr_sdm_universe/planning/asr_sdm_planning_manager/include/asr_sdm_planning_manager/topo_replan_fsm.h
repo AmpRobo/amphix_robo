@@ -9,6 +9,7 @@
 #include <asr_sdm_esdf_map/esdf_map.hpp>
 #include <asr_sdm_esdf_map/obj_predictor.hpp>
 #include <asr_sdm_planning_manager/msg/bspline.hpp>
+#include <asr_sdm_planning_msgs/msg/detour_option.hpp>
 #include <asr_sdm_planning_msgs/msg/detour_request.hpp>
 #include <rclcpp/rclcpp.hpp>
 
@@ -104,12 +105,12 @@ private:
 
   /* helper functions */
   bool callSearchAndOptimization();    // front-end and back-end method
-  bool callTopologicalTraj(int step);  // topo path guided gradient-based
-                                       // optimization; 1: new, 2: replan,
-                                       // 3: pending_detour_, 4: make room
-                                       // for the body
-  // Take up a pending detour request, leaving the current trajectory if it is
-  // turned down. Caller must hold mutex_.
+  // topo path guided gradient-based optimization; 1: new, 2: replan, 3: detour,
+  // 4: make room for the body
+  bool callTopologicalTraj(
+    int step, const asr_sdm_planning_msgs::msg::DetourOption * detour = nullptr);
+  // Take up a pending detour request: follow the first of its options that can
+  // be driven, or leave the current trajectory as it is. Caller must hold mutex_.
   void tryDetour();
   // Move the current trajectory aside for the body, or leave it as it is. Caller
   // must hold mutex_.

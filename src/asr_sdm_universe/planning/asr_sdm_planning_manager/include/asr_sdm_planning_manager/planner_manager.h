@@ -17,9 +17,10 @@
 #include <asr_sdm_body_model/body_model.hpp>
 #include <asr_sdm_planning_manager/body_clearance.hpp>
 #include <asr_sdm_planning_manager/candidate_rating.hpp>
+#include <asr_sdm_planning_manager/detour_check.hpp>
 #include <asr_sdm_planning_manager/keep_out.hpp>
 #include <asr_sdm_planning_manager/reference_corridor.hpp>
-#include <asr_sdm_planning_msgs/msg/detour_request.hpp>
+#include <asr_sdm_planning_msgs/msg/detour_option.hpp>
 #include <asr_sdm_planning_msgs/msg/reference_corridor.hpp>
 #include <asr_sdm_planning_msgs/msg/trajectory_clock.hpp>
 #include <nav_msgs/msg/path.hpp>
@@ -94,7 +95,7 @@ public:
   // detour is now the local trajectory. False leaves the trajectory as it is;
   // the side is then closed for behavior.detour.closed_time, unless aborted.
   bool planDetour(
-    const asr_sdm_planning_msgs::msg::DetourRequest & request, double start_rate,
+    const asr_sdm_planning_msgs::msg::DetourOption & request, double start_rate,
     const std::function<bool()> & aborted = {});
   // Publish the free space beside the reference path, for the robot at position.
   void publishCorridor(const Eigen::Vector3d & position);
@@ -151,7 +152,7 @@ private:
   ReferenceLine reference_line_;
   ReferenceLine nominal_line_;
   CorridorLimits corridor_limits_;
-  double max_heading_rate_ratio_ = 1.5;
+  DetourLimits detour_limits_;
   double detour_closed_time_ = 3.0;
   // Per steering side (VelocityCommand.STEERING_*), until when it is closed.
   std::array<rclcpp::Time, 9> side_closed_until_;

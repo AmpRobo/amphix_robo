@@ -65,8 +65,8 @@
     # with the speed actions (27 actions). Replaces Context-POMDP's 15 steering angles.
     steering:
       enabled: true                 # false: speed only (3 actions), the robot stays on the path
-      max_yaw_rate: 0.2             # [rad/s] planning_manager manager.max_yaw_rate
-      max_pitch_rate: 0.2           # [rad/s] planning_manager manager.max_pitch_rate
+      max_yaw_rate: 0.2             # [rad/s] at most planning_manager manager.max_yaw_rate
+      max_pitch_rate: 0.2           # [rad/s] at most planning_manager manager.max_pitch_rate
       max_curvature: 1.0            # [1/m] turn rate <= max_curvature * speed (Dubins radius 1 m)
       max_yaw_offset: 0.5           # [rad] heading offset from the path tangent, horizontal
       max_pitch_offset: 0.35        # [rad] heading offset from the path tangent, vertical

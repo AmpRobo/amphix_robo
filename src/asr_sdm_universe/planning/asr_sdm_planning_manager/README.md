@@ -263,18 +263,31 @@ current path.
 ### Detours around agents
 
 With `use_detours:=true` (default) the behavior planner also asks for detours around agents on the
-path, standing or moving (`/planning/detour_request`). `PlanningManager::planDetour`:
+path, standing or moving (`/planning/detour_request`).
+
+The request lists the sides that are worth it, best first (`DetourRequest.options`). They are tried in
+turn, for up to 0.3 s, until one can be driven. For each, `planDetour`
 
 1. optimizes the requested shape from the current state to where it rejoins the trajectory. The
    agents are spheres that count as obstacles; the map counts as usual. A moving agent has one for
    each place it takes while the robot passes. It starts at the speed
    really driven: a robot that is held back can turn more tightly.
 2. refuses it when the result comes closer to an agent than its keep-out radius, collides with the
-   map, also with the [body](#the-body-behind-the-head), or turns more than `behavior.detour.max_heading_rate_ratio` times too fast. The trajectory
-   then stays as it is, the robot stops behind the agent, and that side is closed for
-   `behavior.detour.closed_time`.
+   map, also with the [body](#the-body-behind-the-head), turns more than
+   `behavior.detour.max_heading_rate_ratio` times too fast, or is more than
+   `behavior.detour.max_length_ratio` times as long as the shape asked for (`detour_check.hpp`). That
+   side is then closed for `behavior.detour.closed_time`. With every side refused, the trajectory
+   stays as it is and the robot stops behind the agent.
 3. otherwise makes it the local trajectory and publishes the new reference path. `traj_server` keeps
    the speed across the change.
+
+The length is checked because the optimizer may lose the shape. It starts at the speed the robot has,
+on a first segment of about 1 m, too long to brake in and turn. Where the shape bends more sharply
+than that allows, it lets go of it, passes the agent on the side the robot is heading for, and comes
+back in a loop, which takes 35 to 50 s instead of 22 to 25 s. With `manager.max_yaw_rate` and
+`max_pitch_rate` at 0.3 rad/s that happened in 4 of 71 simulated runs without this check, and in none
+of the same 71 with it. The robot touched the agent in 22 of them either way (most of them were chosen
+to be hard): a loop keeps clear of it.
 
 `/planning/reference_corridor` (5 Hz) tells the behavior planner how far the path can be moved to
 each side: up to an obstacle or the edge of the known map, and at most `corridor_half_width` /
@@ -425,14 +438,22 @@ knot 状态精确固定。偏航/俯仰角速度在段内采样点上由 \(v, a\
 ### 绕行物体
 
 `use_detours:=true`（默认）时，行为规划器还会请求绕开路径上静止或移动的物体
-（`/planning/detour_request`）。`PlanningManager::planDetour`：
+（`/planning/detour_request`）。请求按优劣列出所有值得走的侧（`DetourRequest.options`），依次尝试，
+最多 0.3 s，直到有一条能走。对每一条，`planDetour`：
 
 1. 从当前状态到重新汇入轨迹处，对请求的形状做优化。物体作为球形障碍，地图障碍照常计算；移动物体在
    机器人经过期间占据的每个位置各有一个球。起点用实际速度：被减速的机器人可以转得更急。
-2. 结果若进入物体的禁入半径、与地图碰撞（包括机身），或角速度超过限值的
-   `behavior.detour.max_heading_rate_ratio` 倍，则否决：轨迹不变，机器人停在物体后面，该侧关闭
-   `behavior.detour.closed_time` 秒。
+2. 结果若进入物体的禁入半径、与地图碰撞（包括机身）、角速度超过限值的
+   `behavior.detour.max_heading_rate_ratio` 倍，或长度超过所请求形状的
+   `behavior.detour.max_length_ratio` 倍（`detour_check.hpp`），则否决，该侧关闭
+   `behavior.detour.closed_time` 秒。所有侧都被否决时轨迹不变，机器人停在物体后面。
 3. 否则成为新的局部轨迹，并发布新的参考路径；`traj_server` 切换时保持实际速度。
+
+检查长度是因为优化器可能丢掉所请求的形状：起点速度固定，第一段约 1 m 长，来不及先刹车再急转。
+形状弯得太急时，它会从车头朝向的一侧绕过物体，再兜一个大圈回来，用时 35–50 s，而不是 22–25 s。
+`manager.max_yaw_rate` 和 `max_pitch_rate` 为 0.3 rad/s 时，不做这项检查的 71 次仿真中出现 4 次，
+加上后同样的 71 个场景中没有出现。两种情况下都有 22 次碰到物体
+（多数是专门挑的困难场景）：大圈本身不会碰到物体。
 
 `/planning/reference_corridor`（5 Hz）告诉行为规划器路径可向各侧移动多远：到障碍或已知地图边缘为止，
 且离"不含绕行的路径"不超过 `corridor_half_width` / `corridor_half_height`，避免多次绕行累积偏离。
