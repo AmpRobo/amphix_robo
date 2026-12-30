@@ -24,8 +24,16 @@ target_link_libraries(asr_sdm_teleop_node PUBLIC
   rclcpp::rclcpp
 )
 
+add_executable(asr_sdm_actuator_teleop src/asr_sdm_actuator_teleop.cpp)
+target_link_libraries(asr_sdm_actuator_teleop PRIVATE
+  ${asr_sdm_control_msgs_TARGETS}
+  ${sensor_msgs_TARGETS}
+  rclcpp::rclcpp
+)
+
 install(TARGETS
   asr_sdm_teleop_node
+  asr_sdm_actuator_teleop
   DESTINATION lib/${PROJECT_NAME}
 )
 
