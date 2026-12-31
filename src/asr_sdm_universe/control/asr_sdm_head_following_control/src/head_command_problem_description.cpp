@@ -1,4 +1,4 @@
-#include "head_command_problem_description.hpp"
+#include "asr_sdm_head_following_control/head_command_problem_description.hpp"
 
 #include "asr_sdm_head_following_control/control_utils.hpp"
 

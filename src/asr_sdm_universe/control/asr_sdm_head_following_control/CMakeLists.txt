@@ -36,9 +36,6 @@ target_include_directories(head_command_mpc PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>
 )
-target_include_directories(head_command_mpc PRIVATE
-  ${CMAKE_CURRENT_SOURCE_DIR}/src
-)
 target_link_libraries(head_command_mpc PUBLIC
   front_unit_following_controller_3d_core
   grampc::grampc_s
