@@ -146,7 +146,7 @@
       last_unit: 0.227           # pitch axis of the last joint back to the tail
       control_link_length: 0.25
       control_damping: 0.02
-      joint_limit: 1.5707963
+      joint_limit: 1.0
 
     # Speed decisions of amphix_behavior_planner, read by planning_manager_node
     # and traj_server. The launch argument use_behavior_planner sets enable.

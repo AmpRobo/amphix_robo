@@ -128,7 +128,7 @@ Override with `--ros-args -p name:=value` or edit the yaml.
 | `link_length` | `0.25` |
 | `joint_signs` | `[-1.0, -1.0, -1.0, -1.0, -1.0, -1.0]` |
 | `joint_rate_limit` | `2.0` |
-| `joint_limit` | `~π/2` |
+| `joint_limit` | `1.0` |
 | `max_curvature` | `1.2` |
 | `damping` | `0.02` |
 
@@ -257,6 +257,6 @@ ros2 run asr_sdm_head_following_control front_unit_following_controller_test_3d
 | `link_length` | `0.25` |
 | `joint_signs` | `[-1.0, -1.0, -1.0, -1.0, -1.0, -1.0]` |
 | `joint_rate_limit` | `2.0` |
-| `joint_limit` | `约 π/2` |
+| `joint_limit` | `1.0` |
 | `max_curvature` | `1.2` |
 | `damping` | `0.02` |
