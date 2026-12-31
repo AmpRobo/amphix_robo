@@ -41,18 +41,6 @@ constexpr size_t pitchIndex(size_t joint)
   return 2 * joint + 1;
 }
 
-struct JointState3D
-{
-  // theta[2*j] = yaw, theta[2*j + 1] = pitch
-  std::vector<double> theta;
-};
-
-struct JointVelocity3D
-{
-  // theta_dot[2*j] = yaw rate, theta_dot[2*j + 1] = pitch rate
-  std::vector<double> theta_dot;
-};
-
 struct FrontUnitController3DParameters
 {
   size_t num_links = 0;  // has to be set, at least kMinNumLinks
@@ -76,7 +64,7 @@ struct SimulationState3D
   double time{0.0};
   Eigen::Vector3d head_position = Eigen::Vector3d::Zero();
   Eigen::Matrix3d head_frame = Eigen::Matrix3d::Zero();
-  JointState3D joints{};
+  Eigen::VectorXd theta;  // joint angles, theta[2*j] = yaw, theta[2*j + 1] = pitch
   std::vector<Eigen::Matrix3d> link_frames;
   std::vector<Eigen::Vector3d> link_axes;
   std::vector<Eigen::Vector3d> body_points;
@@ -96,7 +84,7 @@ Eigen::Vector3d headBodyAngularVelocity(
   double pitch_rate, double yaw_rate, const Eigen::Matrix3d & frame);
 
 std::vector<Eigen::Matrix3d> linkFrames(
-  const Eigen::Matrix3d & head_frame, const std::vector<double> & theta);
+  const Eigen::Matrix3d & head_frame, const Eigen::VectorXd & theta);
 std::vector<Eigen::Vector3d> linkAxes(const std::vector<Eigen::Matrix3d> & frames);
 std::vector<Eigen::Vector3d> bodyPoints(
   const Eigen::Vector3d & head_point, const std::vector<Eigen::Vector3d> & axes,
@@ -116,9 +104,11 @@ public:
   // pitch is retained for existing callers; angular limiting uses commanded rates directly.
   asr_sdm_control_msgs::msg::RobotCommand limitCommand(
     const asr_sdm_control_msgs::msg::RobotCommand & cmd, double pitch = 0.0) const;
-  JointVelocity3D computeJointVelocity(
+  // Joint rates, ordered like SimulationState3D::theta.
+  Eigen::VectorXd computeJointVelocity(
     const asr_sdm_control_msgs::msg::RobotCommand & cmd, const SimulationState3D & state) const;
-  JointVelocity3D step(
+  // Advances the state by dt and returns the joint rates of this step.
+  Eigen::VectorXd step(
     const asr_sdm_control_msgs::msg::RobotCommand & cmd, double dt, SimulationState3D & state) const;
 
 private:

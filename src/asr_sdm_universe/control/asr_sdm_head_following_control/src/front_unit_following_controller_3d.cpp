@@ -89,9 +89,9 @@ Eigen::Vector3d headBodyAngularVelocity(
 }
 
 std::vector<Eigen::Matrix3d> linkFrames(
-  const Eigen::Matrix3d & head_frame, const std::vector<double> & theta)
+  const Eigen::Matrix3d & head_frame, const Eigen::VectorXd & theta)
 {
-  const size_t num_joints = theta.size() / 2;
+  const size_t num_joints = static_cast<size_t>(theta.size()) / 2;
   std::vector<Eigen::Matrix3d> frames(num_joints + 1);
   frames[0] = head_frame;
   for (size_t i = 0; i < num_joints; ++i) {
@@ -143,8 +143,8 @@ SimulationState3D FrontUnitFollowingController3D::makeInitialState() const
   state.time = 0.0;
   state.head_position = Eigen::Vector3d::Zero();
   state.head_frame = Eigen::Matrix3d::Identity();
-  state.joints.theta.assign(jointDofCount(params_.num_links), 0.0);
-  state.link_frames = linkFrames(state.head_frame, state.joints.theta);
+  state.theta = Eigen::VectorXd::Zero(static_cast<Eigen::Index>(jointDofCount(params_.num_links)));
+  state.link_frames = linkFrames(state.head_frame, state.theta);
   state.link_axes = linkAxes(state.link_frames);
   state.body_points = bodyPoints(state.head_position, state.link_axes, params_.link_length);
   return state;
@@ -267,22 +267,21 @@ Eigen::Vector2d FrontUnitFollowingController3D::computePitchYawRateReference(
   return Eigen::Vector2d(pitchRate, yawRate);
 }
 
-JointVelocity3D FrontUnitFollowingController3D::computeJointVelocity(
+Eigen::VectorXd FrontUnitFollowingController3D::computeJointVelocity(
   const asr_sdm_control_msgs::msg::RobotCommand & cmd, const SimulationState3D & state) const
 {
   const size_t num_links = params_.num_links;
-  const size_t num_dofs = jointDofCount(num_links);
-  if (state.joints.theta.size() != num_dofs) {
+  const auto num_dofs = static_cast<Eigen::Index>(jointDofCount(num_links));
+  if (state.theta.size() != num_dofs) {
     throw std::invalid_argument(
-            "state has " + std::to_string(state.joints.theta.size()) + " joint angles, expected " +
+            "state has " + std::to_string(state.theta.size()) + " joint angles, expected " +
             std::to_string(num_dofs));
   }
 
   const asr_sdm_control_msgs::msg::RobotCommand limited_cmd =
     limitCommand(cmd, headPitch(state.head_frame));
-  JointVelocity3D output;
-  output.theta_dot.assign(num_dofs, 0.0);
-  const auto frames = linkFrames(state.head_frame, state.joints.theta);
+  Eigen::VectorXd theta_dot = Eigen::VectorXd::Zero(num_dofs);
+  const auto frames = linkFrames(state.head_frame, state.theta);
   const auto axes = linkAxes(frames);
   const Eigen::Vector3d head_axis = state.head_frame.col(0);
   const Eigen::Vector3d head_velocity = limited_cmd.vel.linear.x * head_axis;
@@ -298,37 +297,37 @@ JointVelocity3D FrontUnitFollowingController3D::computeJointVelocity(
   for (size_t j = 0; j < jointCount(num_links); ++j) {
     const size_t ds = j + 1;
     const Eigen::Vector2d rate = computePitchYawRateReference(
-      frames[ds], state.joints.theta[pitchIndex(j)], axes[ds],
+      frames[ds], state.theta[pitchIndex(j)], axes[ds],
       jointPointVel[j + 1], linkOmega[j], params_.damping);
     const double pitchRate = saturate(rate.x(), params_.joint_rate_limit);
     const double yawRate = saturate(rate.y(), params_.joint_rate_limit);
-    output.theta_dot[pitchIndex(j)] = -pitchRate;
-    output.theta_dot[yawIndex(j)] = -yawRate;
+    theta_dot[pitchIndex(j)] = -pitchRate;
+    theta_dot[yawIndex(j)] = -yawRate;
 
     Eigen::Vector3d jp, jy;
-    pitchYawJacobianColumns(frames[ds], state.joints.theta[pitchIndex(j)], jp, jy);
+    pitchYawJacobianColumns(frames[ds], state.theta[pitchIndex(j)], jp, jy);
     linkOmega[ds] = linkOmega[j] + pitchRate * jp + yawRate * jy;
     if (ds < num_links) {
       jointPointVel[ds + 1] = jointPointVel[j + 1] -
         params_.link_length * linkOmega[ds].cross(axes[ds]);
     }
   }
-  return output;
+  return theta_dot;
 }
 
-JointVelocity3D FrontUnitFollowingController3D::step(
+Eigen::VectorXd FrontUnitFollowingController3D::step(
   const asr_sdm_control_msgs::msg::RobotCommand & cmd, double dt, SimulationState3D & state) const
 {
   const asr_sdm_control_msgs::msg::RobotCommand limited_cmd =
     limitCommand(cmd, headPitch(state.head_frame));
-  const JointVelocity3D output = computeJointVelocity(limited_cmd, state);
+  const Eigen::VectorXd theta_dot = computeJointVelocity(limited_cmd, state);
   const double jointLimit = std::abs(params_.joint_limit);
   for (size_t joint = 0; joint < jointCount(params_.num_links); ++joint) {
-    state.joints.theta[pitchIndex(joint)] = saturate(
-      state.joints.theta[pitchIndex(joint)] + output.theta_dot[pitchIndex(joint)] * dt,
+    state.theta[pitchIndex(joint)] = saturate(
+      state.theta[pitchIndex(joint)] + theta_dot[pitchIndex(joint)] * dt,
       jointLimit);
-    state.joints.theta[yawIndex(joint)] = saturate(
-      state.joints.theta[yawIndex(joint)] + output.theta_dot[yawIndex(joint)] * dt,
+    state.theta[yawIndex(joint)] = saturate(
+      state.theta[yawIndex(joint)] + theta_dot[yawIndex(joint)] * dt,
       jointLimit);
   }
 
@@ -339,10 +338,10 @@ JointVelocity3D FrontUnitFollowingController3D::step(
     state.head_frame * rotationZ(limited_cmd.vel.angular.z * dt) *
     rotationY(limited_cmd.vel.angular.y * dt));
   state.time += dt;
-  state.link_frames = linkFrames(state.head_frame, state.joints.theta);
+  state.link_frames = linkFrames(state.head_frame, state.theta);
   state.link_axes = linkAxes(state.link_frames);
   state.body_points = bodyPoints(state.head_position, state.link_axes, params_.link_length);
-  return output;
+  return theta_dot;
 }
 
 

@@ -131,7 +131,7 @@ TEST(BodyModel, JointsFollowAsUnderTheController)
     SimulationState3D state = controller.makeInitialState();
     state.head_frame = frame;
     JointAngles angles;
-    for (double & theta : state.joints.theta) {
+    for (double & theta : state.theta) {
       theta = angle(rng);
       angles.push_back(-theta);
     }
@@ -139,12 +139,12 @@ TEST(BodyModel, JointsFollowAsUnderTheController)
     cmd.vel.linear.x = 0.4;
     cmd.vel.angular.y = rate(rng);
     cmd.vel.angular.z = rate(rng);
-    const JointVelocity3D expected = controller.computeJointVelocity(cmd, state);
+    const Eigen::VectorXd expected = controller.computeJointVelocity(cmd, state);
     const Vec3 omega = frame * headBodyAngularVelocity(
       cmd.vel.angular.y, cmd.vel.angular.z, state.head_frame);
     const JointAngles change = model.follow(frame, angles, 0.4 * frame.col(0), omega);
     for (std::size_t i = 0; i < change.size(); ++i) {
-      EXPECT_NEAR(change[i], -expected.theta_dot[i], 1e-9) << "case " << k << " angle " << i;
+      EXPECT_NEAR(change[i], -expected[i], 1e-9) << "case " << k << " angle " << i;
     }
   }
 }
@@ -168,17 +168,14 @@ TEST(BodyModel, PredictsTheJointAnglesOfADrive)
     cmd.vel.angular.y = cmd.vel.linear.x * 0.5 * std::sin(1.7 * arc.back());
     // As asr_sdm_control_manager moves the robot: without roll. The step() of the controller lets
     // the head roll.
-    const JointVelocity3D velocity = controller.computeJointVelocity(cmd, state);
-    for (std::size_t i = 0; i < state.joints.theta.size(); ++i) {
-      state.joints.theta[i] += velocity.theta_dot[i] * kStep;
-    }
+    state.theta += controller.computeJointVelocity(cmd, state) * kStep;
     const Vec3 position = head.back() + cmd.vel.linear.x * kStep * rotation(yaw, pitch).col(0);
     yaw += cmd.vel.angular.z * kStep;
     pitch += cmd.vel.angular.y * kStep;
     state.head_frame = rotation(yaw, pitch);
     head.push_back(position);
     arc.push_back(arc.back() + (head.back() - head[head.size() - 2]).norm());
-    theta.emplace_back(state.joints.theta.begin(), state.joints.theta.end());
+    theta.emplace_back(state.theta.begin(), state.theta.end());
   }
   const auto at = [&](double s) {
       const auto it = std::lower_bound(arc.begin(), arc.end(), s);

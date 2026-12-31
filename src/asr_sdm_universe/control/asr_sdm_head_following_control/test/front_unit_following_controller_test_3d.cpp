@@ -155,9 +155,9 @@ std::array<std::array<double, 2>, 3> body_history_limits(
 }
 
 void append_joint_history(
-  const std::vector<double> & theta, std::vector<std::vector<double>> & theta_history)
+  const Eigen::VectorXd & theta, std::vector<std::vector<double>> & theta_history)
 {
-  for (size_t i = 0; i < theta.size(); ++i) {
+  for (size_t i = 0; i < theta_history.size(); ++i) {
     theta_history[i].push_back(theta[i]);
   }
 }
@@ -357,7 +357,7 @@ int main()
   params.curvature_velocity_epsilon = curvature_velocity_epsilon;
   const amphix::FrontUnitFollowingController3D controller(params);
   amphix::SimulationState3D state = controller.makeInitialState();
-  amphix::JointVelocity3D joint_velocity{};
+  Eigen::VectorXd joint_velocity;
 
   std::vector<std::vector<double>> theta_history(amphix::jointDofCount(num_links));
   std::vector<double> time_history;
@@ -373,7 +373,7 @@ int main()
   auto append_sample = [&](double v, double pitch_rate, double yaw_rate) {
     time_history.push_back(state.time);
     body_history.push_back(state.body_points);
-    append_joint_history(state.joints.theta, theta_history);
+    append_joint_history(state.theta, theta_history);
     v_history.push_back(v);
     pitch_rate_history.push_back(pitch_rate);
     yaw_rate_history.push_back(yaw_rate);
@@ -676,7 +676,7 @@ int main()
     }
 
     double max_theta_abs = 0.0;
-    for (const auto & th : straight_state.joints.theta) {
+    for (const auto & th : straight_state.theta) {
       max_theta_abs = std::max(max_theta_abs, std::abs(th));
     }
     const bool straight_ok = max_theta_abs < 1e-6;
@@ -701,7 +701,7 @@ int main()
       const auto vel = controller.step(yaw_cmd, yaw_dt, yaw_state);
       for (size_t j = 0; j < num_joints; ++j) {
         max_pitch_dot = std::max(
-          max_pitch_dot, std::abs(vel.theta_dot[amphix::pitchIndex(j)]));
+          max_pitch_dot, std::abs(vel[amphix::pitchIndex(j)]));
       }
     }
     const bool yaw_only_ok = max_pitch_dot < 1e-9;
@@ -721,7 +721,7 @@ int main()
       const auto vel = controller.step(pitch_cmd, yaw_dt, pitch_state);
       for (size_t j = 0; j < num_joints; ++j) {
         max_yaw_dot = std::max(
-          max_yaw_dot, std::abs(vel.theta_dot[amphix::yawIndex(j)]));
+          max_yaw_dot, std::abs(vel[amphix::yawIndex(j)]));
       }
     }
     const bool pitch_only_ok = max_yaw_dot < 1e-9;
@@ -821,8 +821,8 @@ int main()
     std::vector<double> bend(num_joints, 0.0);
     for (size_t j = 0; j < num_joints; ++j) {
       bend[j] = std::hypot(
-        chain_state.joints.theta[amphix::yawIndex(j)],
-        chain_state.joints.theta[amphix::pitchIndex(j)]);
+        chain_state.theta[amphix::yawIndex(j)],
+        chain_state.theta[amphix::pitchIndex(j)]);
     }
     const bool chain_ok = bend[0] > 0.35 && bend[1] > 0.20 && bend[2] > 0.20;
     std::cout << "  8.6 Chain propagation: bend joint0/1/2=" << bend[0]
@@ -850,8 +850,8 @@ int main()
 
       // 检查所有关节角在限位内
       for (size_t j = 0; j < num_joints; ++j) {
-        const double y = limit_state.joints.theta[amphix::yawIndex(j)];
-        const double p = limit_state.joints.theta[amphix::pitchIndex(j)];
+        const double y = limit_state.theta[amphix::yawIndex(j)];
+        const double p = limit_state.theta[amphix::pitchIndex(j)];
         if (std::abs(p) > params.joint_limit + 1e-9 || std::abs(y) > params.joint_limit + 1e-9) {
           stable = false;
         }
@@ -949,8 +949,8 @@ int main()
   std::cout << "Final yaw-pitch joint angles:" << std::endl;
   for (size_t joint = 0; joint < num_joints; ++joint) {
     std::cout << "  joint " << (joint + 1)
-              << ": yaw=" << state.joints.theta[amphix::yawIndex(joint)]
-              << ", pitch=" << state.joints.theta[amphix::pitchIndex(joint)] << std::endl;
+              << ": yaw=" << state.theta[amphix::yawIndex(joint)]
+              << ", pitch=" << state.theta[amphix::pitchIndex(joint)] << std::endl;
   }
 
   std::cout << "Delayed joint angle RMS error relative to joint 1:" << std::endl;

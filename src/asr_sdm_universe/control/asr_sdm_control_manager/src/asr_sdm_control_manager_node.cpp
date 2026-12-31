@@ -342,34 +342,24 @@ private:
     refreshModelState(cmd_cur_, latest_joint_velocity_);
   }
 
-  amphix::JointVelocity3D zeroJointVelocity() const
+  Eigen::VectorXd zeroJointVelocity() const
   {
-    amphix::JointVelocity3D velocity;
-    velocity.theta_dot.assign(num_joint_dofs_, 0.0);
-    return velocity;
+    return Eigen::VectorXd::Zero(static_cast<Eigen::Index>(num_joint_dofs_));
   }
 
   Eigen::VectorXd configurationFromState() const
   {
-    amphix::AsrSdmKinematicModel::JointVector theta(static_cast<Eigen::Index>(num_joint_dofs_));
-    for (size_t i = 0; i < num_joint_dofs_; ++i) {
-      theta[static_cast<int>(i)] = state_.joints.theta[i];
-    }
-    return model_->toConfiguration(state_.head_position, state_.head_frame, theta);
+    return model_->toConfiguration(state_.head_position, state_.head_frame, state_.theta);
   }
 
   Eigen::VectorXd velocityFromState(
     const asr_sdm_control_msgs::msg::RobotCommand & cmd,
-    const amphix::JointVelocity3D & joint_velocity) const
+    const Eigen::VectorXd & joint_velocity) const
   {
-    amphix::AsrSdmKinematicModel::JointVector theta_dot(static_cast<Eigen::Index>(num_joint_dofs_));
-    for (size_t i = 0; i < num_joint_dofs_; ++i) {
-      theta_dot[static_cast<int>(i)] = joint_velocity.theta_dot[i];
-    }
     // angular.y / angular.z are pitch / yaw Euler rates; the model integrates body-frame twist.
     const Eigen::Vector3d omega = amphix::headBodyAngularVelocity(
       cmd.vel.angular.y, cmd.vel.angular.z, state_.head_frame);
-    return model_->toVelocity(cmd.vel.linear.x, omega.y(), omega.z(), theta_dot, omega.x());
+    return model_->toVelocity(cmd.vel.linear.x, omega.y(), omega.z(), joint_velocity, omega.x());
   }
 
   void copyModelGeometryToState()
@@ -380,7 +370,7 @@ private:
   }
 
   void refreshModelState(
-    const asr_sdm_control_msgs::msg::RobotCommand & cmd, const amphix::JointVelocity3D & joint_velocity)
+    const asr_sdm_control_msgs::msg::RobotCommand & cmd, const Eigen::VectorXd & joint_velocity)
   {
     const Eigen::VectorXd q = configurationFromState();
     const Eigen::VectorXd v = velocityFromState(cmd, joint_velocity);
@@ -389,18 +379,14 @@ private:
   }
 
   void advanceModelState(
-    const asr_sdm_control_msgs::msg::RobotCommand & cmd, const amphix::JointVelocity3D & joint_velocity,
+    const asr_sdm_control_msgs::msg::RobotCommand & cmd, const Eigen::VectorXd & joint_velocity,
     double dt)
   {
     const Eigen::VectorXd q = configurationFromState();
     const Eigen::VectorXd v = velocityFromState(cmd, joint_velocity);
     const Eigen::VectorXd q_next = model_->integrateConfiguration(q, v, dt);
 
-    amphix::AsrSdmKinematicModel::JointVector theta;
-    model_->fromConfiguration(q_next, state_.head_position, state_.head_frame, theta);
-    for (size_t i = 0; i < num_joint_dofs_; ++i) {
-      state_.joints.theta[i] = theta[static_cast<int>(i)];
-    }
+    model_->fromConfiguration(q_next, state_.head_position, state_.head_frame, state_.theta);
     state_.time += dt;
     model_->updateKinematics(q_next, v);
     copyModelGeometryToState();
@@ -545,7 +531,7 @@ private:
   }
 
   void publishControllerState(
-    const asr_sdm_control_msgs::msg::RobotCommand & cmd, const amphix::JointVelocity3D & joint_velocity)
+    const asr_sdm_control_msgs::msg::RobotCommand & cmd, const Eigen::VectorXd & joint_velocity)
   {
     // time, head position (3), head frame (9), command (3), joint angles, joint rates, body points
     const size_t theta_offset = 16;
@@ -569,8 +555,8 @@ private:
     msg.data[14] = cmd.vel.angular.y;
     msg.data[15] = cmd.vel.angular.z;
     for (size_t i = 0; i < num_joint_dofs_; ++i) {
-      msg.data[theta_offset + i] = state_.joints.theta[i];
-      msg.data[theta_dot_offset + i] = joint_velocity.theta_dot[i];
+      msg.data[theta_offset + i] = state_.theta[i];
+      msg.data[theta_dot_offset + i] = joint_velocity[i];
     }
     for (size_t point = 0; point < num_body_points_; ++point) {
       msg.data[points_offset + 3 * point] = state_.body_points[point].x();
@@ -581,7 +567,7 @@ private:
   }
 
   void publishRobotState(
-    const asr_sdm_control_msgs::msg::RobotCommand & cmd, const amphix::JointVelocity3D & joint_velocity,
+    const asr_sdm_control_msgs::msg::RobotCommand & cmd, const Eigen::VectorXd & joint_velocity,
     double dt = 0.0)
   {
     const auto stamp = node_->now();
@@ -594,7 +580,7 @@ private:
     joint_state.velocity.reserve(articulation_joint_names_.size() + rotor_joint_names_.size());
     for (size_t urdf_index = 0; urdf_index < articulation_joint_names_.size(); ++urdf_index) {
       const size_t source_index = static_cast<size_t>(joint_source_indices_[urdf_index]);
-      double position = joint_signs_[urdf_index] * state_.joints.theta[source_index] +
+      double position = joint_signs_[urdf_index] * state_.theta[source_index] +
         joint_offsets_rad_[urdf_index];
       if (clip_joint_positions_) {
         position = std::clamp(
@@ -603,7 +589,7 @@ private:
       joint_state.name.push_back(articulation_joint_names_[urdf_index]);
       joint_state.position.push_back(position);
       joint_state.velocity.push_back(
-        joint_signs_[urdf_index] * joint_velocity.theta_dot[source_index]);
+        joint_signs_[urdf_index] * joint_velocity[source_index]);
     }
     const double omega = cmd.vel.linear.x * screw_velocity_scale_;
     for (size_t i = 0; i < rotor_joint_names_.size(); ++i) {
@@ -656,7 +642,8 @@ private:
 
   int32_t scaledJointAngle(size_t index) const
   {
-    const double value = index < state_.joints.theta.size() ? state_.joints.theta[index] : 0.0;
+    const double value =
+      static_cast<Eigen::Index>(index) < state_.theta.size() ? state_.theta[index] : 0.0;
     return scaleToInt32(value, joint_angle_scale_, -joint_angle_limit_, joint_angle_limit_);
   }
 
@@ -670,7 +657,7 @@ private:
   amphix::SimulationState3D state_;
   asr_sdm_control_msgs::msg::RobotCommand cmd_raw_{};
   asr_sdm_control_msgs::msg::RobotCommand cmd_cur_{};
-  amphix::JointVelocity3D latest_joint_velocity_{};
+  Eigen::VectorXd latest_joint_velocity_;
   asr_sdm_control_msgs::msg::RobotCommand last_mpc_cmd_{};
   bool have_last_mpc_cmd_{false};
   double mpc_max_linear_accel_{1.0};

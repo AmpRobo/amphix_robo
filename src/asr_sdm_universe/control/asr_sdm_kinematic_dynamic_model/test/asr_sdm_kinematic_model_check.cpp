@@ -30,15 +30,6 @@ asr_sdm_control_msgs::msg::RobotCommand makeRobotCommand(
   return cmd;
 }
 
-BodyModel::JointVector toEigen(const std::vector<double> & theta)
-{
-  BodyModel::JointVector out(static_cast<Eigen::Index>(theta.size()));
-  for (size_t i = 0; i < theta.size(); ++i) {
-    out[static_cast<int>(i)] = theta[i];
-  }
-  return out;
-}
-
 amphix::AsrSdmKinematicModelParameters makeModelParameters(size_t num_links)
 {
   amphix::AsrSdmKinematicModelParameters params;
@@ -67,8 +58,7 @@ amphix::FrontUnitController3DParameters makeControllerParameters(
 
 Eigen::VectorXd configurationFor(const BodyModel & body_model, const amphix::SimulationState3D & state)
 {
-  return body_model.toConfiguration(
-    state.head_position, state.head_frame, toEigen(state.joints.theta));
+  return body_model.toConfiguration(state.head_position, state.head_frame, state.theta);
 }
 
 double maxPointError(
@@ -140,7 +130,7 @@ bool checkRandomConfigurations(BodyModel & body_model)
   for (int trial = 0; trial < 5000; ++trial) {
     const Eigen::Vector3d head_position{position(rng), position(rng), position(rng)};
     const Eigen::Matrix3d head_frame = randomFrame(rng);
-    std::vector<double> theta(body_model.numJointDofs());
+    BodyModel::JointVector theta(static_cast<Eigen::Index>(body_model.numJointDofs()));
     for (auto & value : theta) {
       value = angle(rng);
     }
@@ -150,8 +140,7 @@ bool checkRandomConfigurations(BodyModel & body_model)
     const auto expected_points =
       amphix::bodyPoints(head_position, expected_axes, body_model.parameters().link_length);
 
-    body_model.updateKinematics(
-      body_model.toConfiguration(head_position, head_frame, toEigen(theta)));
+    body_model.updateKinematics(body_model.toConfiguration(head_position, head_frame, theta));
 
     point_error =
       std::max(point_error, maxPointError(expected_points, body_model.computeBodyPoints()));
@@ -207,13 +196,13 @@ bool checkVelocityMapping(BodyModel & body_model)
   for (int step = 0; step < 200; ++step) {
     const double t = step * dt;
     const auto cmd = makeRobotCommand(0.12, 0.25 * std::sin(0.9 * t), 0.25 * std::cos(0.5 * t));
-    const amphix::JointVelocity3D joint_velocity = controller.step(cmd, dt, state);
+    const Eigen::VectorXd joint_velocity = controller.step(cmd, dt, state);
     const auto limited_cmd = controller.limitCommand(cmd);
 
     const Eigen::VectorXd q = configurationFor(body_model, state);
     const Eigen::VectorXd v = body_model.toVelocity(
       limited_cmd.vel.linear.x, limited_cmd.vel.angular.y, limited_cmd.vel.angular.z,
-      toEigen(joint_velocity.theta_dot));
+      joint_velocity);
 
     body_model.updateKinematics(q);
     const auto points_at_q = body_model.computeBodyPoints();
