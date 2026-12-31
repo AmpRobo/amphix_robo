@@ -11,17 +11,10 @@ endif()
 
 find_package(ament_cmake REQUIRED)
 find_package(asr_sdm_control_msgs REQUIRED)
+find_package(Eigen3 REQUIRED)
 find_package(grampc REQUIRED)
 
-option(BUILD_CONTROLLER_DEMOS "Build the controller plotting demos" OFF)
-
-add_library(front_unit_following_controller_2d_core STATIC
-  src/front_unit_following_controller_2d.cpp
-)
-target_include_directories(front_unit_following_controller_2d_core PUBLIC
-  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-  $<INSTALL_INTERFACE:include>
-)
+option(BUILD_CONTROLLER_DEMOS "Build the controller plotting demo" OFF)
 
 add_library(front_unit_following_controller_3d_core STATIC
   src/front_unit_following_controller_3d.cpp
@@ -31,6 +24,7 @@ target_include_directories(front_unit_following_controller_3d_core PUBLIC
   $<INSTALL_INTERFACE:include>
 )
 target_link_libraries(front_unit_following_controller_3d_core PUBLIC
+  Eigen3::Eigen
   ${asr_sdm_control_msgs_TARGETS}
 )
 
@@ -42,9 +36,6 @@ target_include_directories(head_command_mpc PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>
 )
-target_include_directories(head_command_mpc PRIVATE
-  ${CMAKE_CURRENT_SOURCE_DIR}/src
-)
 target_link_libraries(head_command_mpc PUBLIC
   front_unit_following_controller_3d_core
   grampc::grampc_s
@@ -52,7 +43,6 @@ target_link_libraries(head_command_mpc PUBLIC
 )
 
 install(TARGETS
-  front_unit_following_controller_2d_core
   front_unit_following_controller_3d_core
   head_command_mpc
   EXPORT asr_sdm_head_following_control_targets
@@ -66,10 +56,9 @@ install(DIRECTORY include/
 )
 
 ament_export_targets(asr_sdm_head_following_control_targets HAS_LIBRARY_TARGET)
-ament_export_dependencies(asr_sdm_control_msgs grampc)
+ament_export_dependencies(asr_sdm_control_msgs Eigen3 grampc)
 
 if(BUILD_CONTROLLER_DEMOS)
-  find_package(Python3 REQUIRED COMPONENTS Interpreter Development NumPy)
   find_package(Matplot++ QUIET)
   if(NOT TARGET Matplot++::matplot)
     set(MATPLOTPP_SOURCE_DIR "" CACHE PATH "Path to the Matplot++ source tree")
@@ -88,21 +77,6 @@ if(BUILD_CONTROLLER_DEMOS)
     )
   endif()
 
-  add_executable(front_unit_following_controller_test_2d
-    test/front_unit_following_controller_test_2d.cpp
-  )
-  target_link_libraries(front_unit_following_controller_test_2d PUBLIC
-    front_unit_following_controller_2d_core
-    Python3::Python
-    Python3::NumPy
-  )
-  target_include_directories(front_unit_following_controller_test_2d PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/test
-  )
-  target_compile_options(front_unit_following_controller_test_2d PRIVATE
-    -Wno-deprecated-declarations
-  )
-
   add_executable(front_unit_following_controller_test_3d
     test/front_unit_following_controller_test_3d.cpp
   )
@@ -112,7 +86,6 @@ if(BUILD_CONTROLLER_DEMOS)
   )
 
   install(TARGETS
-    front_unit_following_controller_test_2d
     front_unit_following_controller_test_3d
     DESTINATION lib/${PROJECT_NAME}
   )
@@ -127,7 +100,7 @@ if(BUILD_TESTING)
   # comment the line when this package is in a git repo and when
   # a copyright and license is added to all source files
   set(ament_cmake_cpplint_FOUND TRUE)
-  # matplotlibcpp.h is vendored test code and does not follow this package's style.
+  # The sources of this package do not follow the uncrustify style.
   set(AMENT_LINT_AUTO_EXCLUDE "ament_cmake_uncrustify;ament_uncrustify;uncrustify")
   ament_lint_auto_find_test_dependencies()
 

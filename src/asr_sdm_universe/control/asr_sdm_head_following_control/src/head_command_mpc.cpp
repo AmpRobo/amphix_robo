@@ -1,7 +1,7 @@
 #include "asr_sdm_head_following_control/head_command_mpc.hpp"
 
 #include "asr_sdm_head_following_control/control_utils.hpp"
-#include "head_command_problem_description.hpp"
+#include "asr_sdm_head_following_control/head_command_problem_description.hpp"
 
 #include <grampc_s/grampc_s.hpp>
 
@@ -14,12 +14,12 @@ namespace amphix
 {
 namespace
 {
-void yawPitchFromFrame(const Mat3 & frame, double & yaw, double & pitch)
+void yawPitchFromFrame(const Eigen::Matrix3d & frame, double & yaw, double & pitch)
 {
-  const Vec3 forward = column(frame, 0);
-  const double horiz = std::hypot(forward.x, forward.y);
-  pitch = std::atan2(-forward.z, horiz);
-  yaw = std::atan2(forward.y, forward.x);
+  const Eigen::Vector3d forward = frame.col(0);
+  const double horiz = std::hypot(forward.x(), forward.y());
+  pitch = std::atan2(-forward.z(), horiz);
+  yaw = std::atan2(forward.y(), forward.x());
 }
 
 void yawPitchFromCommand(const asr_sdm_control_msgs::msg::RobotCommand & cmd, double & yaw, double & pitch)
@@ -108,19 +108,15 @@ public:
   {
     HeadCommandMPCResult result;
     result.command = feedforward_cmd;
-    result.position_error = {
-      raw_cmd.position.x - state.head_position.x,
-      raw_cmd.position.y - state.head_position.y,
-      raw_cmd.position.z - state.head_position.z};
+    result.position_error =
+      Eigen::Vector3d(raw_cmd.position.x, raw_cmd.position.y, raw_cmd.position.z) -
+      state.head_position;
 
     if (!HeadCommandMPC::hasPositionReference(raw_cmd)) {
       return result;
     }
 
-    const double e_norm = std::sqrt(
-      result.position_error.x * result.position_error.x +
-      result.position_error.y * result.position_error.y +
-      result.position_error.z * result.position_error.z);
+    const double e_norm = result.position_error.norm();
     constexpr double kErrorRef = 0.20;
     constexpr double kMaxBoost = 3.0;
     constexpr double kCloseError = 0.06;
@@ -160,9 +156,9 @@ public:
     double pitch = 0.0;
     yawPitchFromFrame(state.head_frame, yaw, pitch);
 
-    const double ex = result.position_error.x;
-    const double ey = result.position_error.y;
-    const double ez = result.position_error.z;
+    const double ex = result.position_error.x();
+    const double ey = result.position_error.y();
+    const double ez = result.position_error.z();
 
     // Lagged on a sharp timed turn: freeze the reference at the current commanded pose
     // and aim body-x at the error. Chasing p+vτ+½aτ² while already behind only pulls
@@ -196,9 +192,9 @@ public:
     }
 
     std::vector<typeRNum> x0 = {
-      static_cast<typeRNum>(state.head_position.x),
-      static_cast<typeRNum>(state.head_position.y),
-      static_cast<typeRNum>(state.head_position.z),
+      static_cast<typeRNum>(state.head_position.x()),
+      static_cast<typeRNum>(state.head_position.y()),
+      static_cast<typeRNum>(state.head_position.z()),
       static_cast<typeRNum>(yaw),
       static_cast<typeRNum>(pitch)};
 

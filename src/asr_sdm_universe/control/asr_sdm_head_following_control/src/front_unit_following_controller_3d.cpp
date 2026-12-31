@@ -1,147 +1,83 @@
 #include "asr_sdm_head_following_control/front_unit_following_controller_3d.hpp"
 
+#include <Eigen/Geometry>
+
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
+#include <string>
 
 namespace amphix
 {
 
-Vec3 operator+(const Vec3 & a, const Vec3 & b)
+Eigen::Vector3d normalize(const Eigen::Vector3d & a)
 {
-  return {a.x + b.x, a.y + b.y, a.z + b.z};
-}
-
-Vec3 operator-(const Vec3 & a, const Vec3 & b)
-{
-  return {a.x - b.x, a.y - b.y, a.z - b.z};
-}
-
-Vec3 operator*(double s, const Vec3 & a)
-{
-  return {s * a.x, s * a.y, s * a.z};
-}
-
-Vec3 operator*(const Vec3 & a, double s)
-{
-  return s * a;
-}
-
-Vec3 operator/(const Vec3 & a, double s)
-{
-  return {a.x / s, a.y / s, a.z / s};
-}
-
-double dot(const Vec3 & a, const Vec3 & b)
-{
-  return a.x * b.x + a.y * b.y + a.z * b.z;
-}
-
-Vec3 cross(const Vec3 & a, const Vec3 & b)
-{
-  return {
-    a.y * b.z - a.z * b.y,
-    a.z * b.x - a.x * b.z,
-    a.x * b.y - a.y * b.x};
-}
-
-double norm(const Vec3 & a)
-{
-  return std::sqrt(dot(a, a));
-}
-
-Vec3 normalize(const Vec3 & a)
-{
-  const double n = norm(a);
+  const double n = a.norm();
   if (n < 1.0e-6) {
-    return {1.0, 0.0, 0.0};
+    return Eigen::Vector3d::UnitX();
   }
   return a / n;
 }
 
-Vec3 projectPerpendicular(const Vec3 & value, const Vec3 & axis)
+Eigen::Vector3d projectPerpendicular(const Eigen::Vector3d & value, const Eigen::Vector3d & axis)
 {
-  return value - axis * dot(axis, value);
+  return value - axis * axis.dot(value);
 }
 
-Vec3 column(const Mat3 & m, size_t j)
+Eigen::Matrix3d rotationY(double angle)
 {
-  return {m.v[0][j], m.v[1][j], m.v[2][j]};
-}
-
-Mat3 fromColumns(const Vec3 & c0, const Vec3 & c1, const Vec3 & c2)
-{
-  return {{{c0.x, c1.x, c2.x}, {c0.y, c1.y, c2.y}, {c0.z, c1.z, c2.z}}};
-}
-
-Mat3 identityFrame()
-{
-  return fromColumns({1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0});
-}
-
-Mat3 multiply(const Mat3 & a, const Mat3 & b)
-{
-  Mat3 out{};
-  for (size_t i = 0; i < 3; ++i) {
-    for (size_t j = 0; j < 3; ++j) {
-      for (size_t k = 0; k < 3; ++k) {
-        out.v[i][j] += a.v[i][k] * b.v[k][j];
-      }
-    }
-  }
+  const double c = std::cos(angle);
+  const double s = std::sin(angle);
+  Eigen::Matrix3d out;
+  out << c, 0.0, s,
+    0.0, 1.0, 0.0,
+    -s, 0.0, c;
   return out;
 }
 
-Vec3 multiply(const Mat3 & m, const Vec3 & a)
-{
-  return {
-    m.v[0][0] * a.x + m.v[0][1] * a.y + m.v[0][2] * a.z,
-    m.v[1][0] * a.x + m.v[1][1] * a.y + m.v[1][2] * a.z,
-    m.v[2][0] * a.x + m.v[2][1] * a.y + m.v[2][2] * a.z};
-}
-
-Mat3 rotationY(double angle)
+Eigen::Matrix3d rotationZ(double angle)
 {
   const double c = std::cos(angle);
   const double s = std::sin(angle);
-  return {{{c, 0.0, s}, {0.0, 1.0, 0.0}, {-s, 0.0, c}}};
+  Eigen::Matrix3d out;
+  out << c, -s, 0.0,
+    s, c, 0.0,
+    0.0, 0.0, 1.0;
+  return out;
 }
 
-Mat3 rotationZ(double angle)
+Eigen::Matrix3d frameFromAxis(const Eigen::Vector3d & axis)
 {
-  const double c = std::cos(angle);
-  const double s = std::sin(angle);
-  return {{{c, -s, 0.0}, {s, c, 0.0}, {0.0, 0.0, 1.0}}};
+  const Eigen::Vector3d ex = normalize(axis);
+  const Eigen::Vector3d reference =
+    std::abs(ex.z()) > 0.92 ? Eigen::Vector3d::UnitY() : Eigen::Vector3d::UnitZ();
+  const Eigen::Vector3d ey = normalize(reference.cross(ex));
+  Eigen::Matrix3d frame;
+  frame << ex, ey, ex.cross(ey);
+  return frame;
 }
 
-Mat3 frameFromAxis(const Vec3 & axis)
+Eigen::Matrix3d orthonormalize(const Eigen::Matrix3d & frame)
 {
-  const Vec3 ex = normalize(axis);
-  const Vec3 reference = std::abs(dot(ex, {0.0, 0.0, 1.0})) > 0.92 ? Vec3{0.0, 1.0, 0.0} :
-                                                                   Vec3{0.0, 0.0, 1.0};
-  const Vec3 ey = normalize(cross(reference, ex));
-  const Vec3 ez = cross(ex, ey);
-  return fromColumns(ex, ey, ez);
-}
-
-Mat3 orthonormalize(const Mat3 & frame)
-{
-  const Vec3 ex = normalize(column(frame, 0));
-  Vec3 ey = projectPerpendicular(column(frame, 1), ex);
-  if (norm(ey) < 1.0e-6) {
+  const Eigen::Vector3d ex = normalize(frame.col(0));
+  Eigen::Vector3d ey = projectPerpendicular(frame.col(1), ex);
+  if (ey.norm() < 1.0e-6) {
     return frameFromAxis(ex);
   }
 
   ey = normalize(ey);
-  const Vec3 ez = cross(ex, ey);
-  return fromColumns(ex, ey, ez);
+  Eigen::Matrix3d out;
+  out << ex, ey, ex.cross(ey);
+  return out;
 }
 
-double headPitch(const Mat3 & frame)
+double headPitch(const Eigen::Matrix3d & frame)
 {
-  return std::atan2(-frame.v[2][0], std::hypot(frame.v[0][0], frame.v[1][0]));
+  return std::atan2(-frame(2, 0), std::hypot(frame(0, 0), frame(1, 0)));
 }
 
-Vec3 headBodyAngularVelocity(double pitch_rate, double yaw_rate, const Mat3 & frame)
+Eigen::Vector3d headBodyAngularVelocity(
+  double pitch_rate, double yaw_rate, const Eigen::Matrix3d & frame)
 {
   // pitch_rate / yaw_rate are Euler rates of R = Rz(yaw)·Ry(pitch): the planner's yaw_dot /
   // pitch_dot, and the states the MPC predicts (ẋ_yaw = u_z, ẋ_pitch = u_y). The head twist is
@@ -149,36 +85,37 @@ Vec3 headBodyAngularVelocity(double pitch_rate, double yaw_rate, const Mat3 & fr
   // Using (0, θ̇, ψ̇) instead gives a world yaw rate of only ψ̇·cos p (less than the MPC
   // predicts) and lets roll drift away from zero whenever the head is pitched.
   const double pitch = headPitch(frame);
-  return {-yaw_rate * std::sin(pitch), pitch_rate, yaw_rate * std::cos(pitch)};
+  return Eigen::Vector3d(-yaw_rate * std::sin(pitch), pitch_rate, yaw_rate * std::cos(pitch));
 }
 
-std::array<Mat3, kNum3dLinks> linkFrames(
-  const Mat3 & head_frame, const std::array<double, kNum3dJointDofs> & theta)
+std::vector<Eigen::Matrix3d> linkFrames(
+  const Eigen::Matrix3d & head_frame, const Eigen::VectorXd & theta)
 {
-  std::array<Mat3, kNum3dLinks> frames{};
+  const size_t num_joints = static_cast<size_t>(theta.size()) / 2;
+  std::vector<Eigen::Matrix3d> frames(num_joints + 1);
   frames[0] = head_frame;
-  for (size_t i = 0; i < kNum3dJoints; ++i) {
+  for (size_t i = 0; i < num_joints; ++i) {
     frames[i + 1] =
-      multiply(multiply(frames[i], rotationZ(-theta[yawIndex(i)])), rotationY(-theta[pitchIndex(i)]));
+      frames[i] * rotationZ(-theta[yawIndex(i)]) * rotationY(-theta[pitchIndex(i)]);
   }
   return frames;
 }
 
-std::array<Vec3, kNum3dLinks> linkAxes(const std::array<Mat3, kNum3dLinks> & frames)
+std::vector<Eigen::Vector3d> linkAxes(const std::vector<Eigen::Matrix3d> & frames)
 {
-  std::array<Vec3, kNum3dLinks> axes{};
-  for (size_t i = 0; i < kNum3dLinks; ++i) {
-    axes[i] = column(frames[i], 0);
+  std::vector<Eigen::Vector3d> axes(frames.size());
+  for (size_t i = 0; i < frames.size(); ++i) {
+    axes[i] = frames[i].col(0);
   }
   return axes;
 }
 
-std::array<Vec3, kNum3dPoints> bodyPoints(
-  const Vec3 & head_point, const std::array<Vec3, kNum3dLinks> & axes, double link_length)
+std::vector<Eigen::Vector3d> bodyPoints(
+  const Eigen::Vector3d & head_point, const std::vector<Eigen::Vector3d> & axes, double link_length)
 {
-  std::array<Vec3, kNum3dPoints> points{};
+  std::vector<Eigen::Vector3d> points(bodyPointCount(axes.size()));
   points[0] = head_point;
-  for (size_t i = 0; i < kNum3dLinks; ++i) {
+  for (size_t i = 0; i < axes.size(); ++i) {
     points[i + 1] = points[i] - link_length * axes[i];
   }
   return points;
@@ -193,16 +130,21 @@ FrontUnitFollowingController3D::FrontUnitFollowingController3D(
   const FrontUnitController3DParameters & params)
 : params_(params)
 {
+  if (params_.num_links < kMinNumLinks) {
+    throw std::invalid_argument(
+            "num_links must be at least " + std::to_string(kMinNumLinks) + ", got " +
+            std::to_string(params_.num_links));
+  }
 }
 
 SimulationState3D FrontUnitFollowingController3D::makeInitialState() const
 {
   SimulationState3D state;
   state.time = 0.0;
-  state.head_position = {0.0, 0.0, 0.0};
-  state.head_frame = identityFrame();
-  state.joints.theta.fill(0.0);
-  state.link_frames = linkFrames(state.head_frame, state.joints.theta);
+  state.head_position = Eigen::Vector3d::Zero();
+  state.head_frame = Eigen::Matrix3d::Identity();
+  state.theta = Eigen::VectorXd::Zero(static_cast<Eigen::Index>(jointDofCount(params_.num_links)));
+  state.link_frames = linkFrames(state.head_frame, state.theta);
   state.link_axes = linkAxes(state.link_frames);
   state.body_points = bodyPoints(state.head_position, state.link_axes, params_.link_length);
   return state;
@@ -280,118 +222,126 @@ asr_sdm_control_msgs::msg::RobotCommand FrontUnitFollowingController3D::limitCom
 }
 
 void FrontUnitFollowingController3D::pitchYawJacobianColumns(
-  const Mat3 & frame, double upstreamPitch, Vec3 & jp, Vec3 & jy)
+  const Eigen::Matrix3d & frame, double upstreamPitch, Eigen::Vector3d & jp, Eigen::Vector3d & jy)
 {
-  jp = column(frame, 1);
-  jy = std::sin(upstreamPitch) * column(frame, 0) + std::cos(upstreamPitch) * column(frame, 2);
+  jp = frame.col(1);
+  jy = std::sin(upstreamPitch) * frame.col(0) + std::cos(upstreamPitch) * frame.col(2);
 }
 
-Vec2 FrontUnitFollowingController3D::computePitchYawRateReference(
-  const Mat3 & downstreamFrame, double upstreamPitch,
-  const Vec3 & downstreamAxis, const Vec3 & frontJointVel,
-  const Vec3 & upstreamOmega, double lambda) const
+Eigen::Vector2d FrontUnitFollowingController3D::computePitchYawRateReference(
+  const Eigen::Matrix3d & downstreamFrame, double upstreamPitch,
+  const Eigen::Vector3d & downstreamAxis, const Eigen::Vector3d & frontJointVel,
+  const Eigen::Vector3d & upstreamOmega, double lambda) const
 {
   // (8.37) 俯仰/偏航瞬时关节轴
-  Vec3 jp, jy;
+  Eigen::Vector3d jp, jy;
   pitchYawJacobianColumns(downstreamFrame, upstreamPitch, jp, jy);
 
   // (8.38) P⊥ = I − b bᵀ 投影算子
-  auto Pperp = [&](const Vec3 & v) { return v - downstreamAxis * dot(downstreamAxis, v); };
+  auto Pperp = [&](const Eigen::Vector3d & v) { return projectPerpendicular(v, downstreamAxis); };
 
   // (8.36) 期望垂直角速度 ω⊥_d = (2/L) b × ṗ_{j(i-1)}
-  const Vec3 omegaPerpDes = (2.0 / params_.link_length) * cross(downstreamAxis, frontJointVel);
+  const Eigen::Vector3d omegaPerpDes =
+    (2.0 / params_.link_length) * downstreamAxis.cross(frontJointVel);
 
   // (8.39) RHS = ω⊥_d − P⊥·ω_{i-1}  无轴对齐反馈项
-  const Vec3 rhs = omegaPerpDes - Pperp(upstreamOmega);
+  const Eigen::Vector3d rhs = omegaPerpDes - Pperp(upstreamOmega);
 
   // A = [P⊥·jp  P⊥·jy] (3×2)
-  const Vec3 a0 = Pperp(jp);
-  const Vec3 a1 = Pperp(jy);
+  const Eigen::Vector3d a0 = Pperp(jp);
+  const Eigen::Vector3d a1 = Pperp(jy);
 
   // (8.40) 阻尼最小二乘 q̇ = (AᵀA + λ²I)⁻¹ Aᵀ·RHS
-  const double a00 = dot(a0, a0) + lambda * lambda;
-  const double a01 = dot(a0, a1);
-  const double a11 = dot(a1, a1) + lambda * lambda;
-  const double b0 = dot(a0, rhs);
-  const double b1 = dot(a1, rhs);
+  const double a00 = a0.dot(a0) + lambda * lambda;
+  const double a01 = a0.dot(a1);
+  const double a11 = a1.dot(a1) + lambda * lambda;
+  const double b0 = a0.dot(rhs);
+  const double b1 = a1.dot(rhs);
   const double det = a00 * a11 - a01 * a01;
   if (std::abs(det) < 1e-12) {
-    return {0.0, 0.0};
+    return Eigen::Vector2d::Zero();
   }
 
   const double pitchRate = (a11 * b0 - a01 * b1) / det;
   const double yawRate = (-a01 * b0 + a00 * b1) / det;
-  return {pitchRate, yawRate};
+  return Eigen::Vector2d(pitchRate, yawRate);
 }
 
-JointVelocity3D FrontUnitFollowingController3D::computeJointVelocity(
+Eigen::VectorXd FrontUnitFollowingController3D::computeJointVelocity(
   const asr_sdm_control_msgs::msg::RobotCommand & cmd, const SimulationState3D & state) const
 {
+  const size_t num_links = params_.num_links;
+  const auto num_dofs = static_cast<Eigen::Index>(jointDofCount(num_links));
+  if (state.theta.size() != num_dofs) {
+    throw std::invalid_argument(
+            "state has " + std::to_string(state.theta.size()) + " joint angles, expected " +
+            std::to_string(num_dofs));
+  }
+
   const asr_sdm_control_msgs::msg::RobotCommand limited_cmd =
     limitCommand(cmd, headPitch(state.head_frame));
-  JointVelocity3D output;
-  const auto frames = linkFrames(state.head_frame, state.joints.theta);
+  Eigen::VectorXd theta_dot = Eigen::VectorXd::Zero(num_dofs);
+  const auto frames = linkFrames(state.head_frame, state.theta);
   const auto axes = linkAxes(frames);
-  const Vec3 head_axis = column(state.head_frame, 0);
-  const Vec3 head_velocity = limited_cmd.vel.linear.x * head_axis;
-  const Vec3 headOmega = multiply(state.head_frame, headBodyAngularVelocity(
-    limited_cmd.vel.angular.y, limited_cmd.vel.angular.z, state.head_frame));
+  const Eigen::Vector3d head_axis = state.head_frame.col(0);
+  const Eigen::Vector3d head_velocity = limited_cmd.vel.linear.x * head_axis;
+  const Eigen::Vector3d headOmega = state.head_frame * headBodyAngularVelocity(
+    limited_cmd.vel.angular.y, limited_cmd.vel.angular.z, state.head_frame);
 
-  std::array<Vec3, kNum3dLinks + 1> jointPointVel{};
-  std::array<Vec3, kNum3dLinks> linkOmega{};
+  std::vector<Eigen::Vector3d> jointPointVel(bodyPointCount(num_links));
+  std::vector<Eigen::Vector3d> linkOmega(num_links);
   jointPointVel[0] = head_velocity;
   linkOmega[0] = headOmega;
-  jointPointVel[1] = jointPointVel[0] - params_.link_length * cross(linkOmega[0], axes[0]);
+  jointPointVel[1] = jointPointVel[0] - params_.link_length * linkOmega[0].cross(axes[0]);
 
-  for (size_t j = 0; j < kNum3dJoints; ++j) {
+  for (size_t j = 0; j < jointCount(num_links); ++j) {
     const size_t ds = j + 1;
-    const Vec2 rate = computePitchYawRateReference(
-      frames[ds], state.joints.theta[pitchIndex(j)], axes[ds],
+    const Eigen::Vector2d rate = computePitchYawRateReference(
+      frames[ds], state.theta[pitchIndex(j)], axes[ds],
       jointPointVel[j + 1], linkOmega[j], params_.damping);
-    const double pitchRate = saturate(rate.x, params_.joint_rate_limit);
-    const double yawRate = saturate(rate.y, params_.joint_rate_limit);
-    output.theta_dot[pitchIndex(j)] = -pitchRate;
-    output.theta_dot[yawIndex(j)] = -yawRate;
+    const double pitchRate = saturate(rate.x(), params_.joint_rate_limit);
+    const double yawRate = saturate(rate.y(), params_.joint_rate_limit);
+    theta_dot[pitchIndex(j)] = -pitchRate;
+    theta_dot[yawIndex(j)] = -yawRate;
 
-    Vec3 jp, jy;
-    pitchYawJacobianColumns(frames[ds], state.joints.theta[pitchIndex(j)], jp, jy);
+    Eigen::Vector3d jp, jy;
+    pitchYawJacobianColumns(frames[ds], state.theta[pitchIndex(j)], jp, jy);
     linkOmega[ds] = linkOmega[j] + pitchRate * jp + yawRate * jy;
-    if (ds < kNum3dLinks) {
+    if (ds < num_links) {
       jointPointVel[ds + 1] = jointPointVel[j + 1] -
-        params_.link_length * cross(linkOmega[ds], axes[ds]);
+        params_.link_length * linkOmega[ds].cross(axes[ds]);
     }
   }
-  return output;
+  return theta_dot;
 }
 
-JointVelocity3D FrontUnitFollowingController3D::step(
+Eigen::VectorXd FrontUnitFollowingController3D::step(
   const asr_sdm_control_msgs::msg::RobotCommand & cmd, double dt, SimulationState3D & state) const
 {
   const asr_sdm_control_msgs::msg::RobotCommand limited_cmd =
     limitCommand(cmd, headPitch(state.head_frame));
-  const JointVelocity3D output = computeJointVelocity(limited_cmd, state);
+  const Eigen::VectorXd theta_dot = computeJointVelocity(limited_cmd, state);
   const double jointLimit = std::abs(params_.joint_limit);
-  for (size_t joint = 0; joint < kNum3dJoints; ++joint) {
-    state.joints.theta[pitchIndex(joint)] = saturate(
-      state.joints.theta[pitchIndex(joint)] + output.theta_dot[pitchIndex(joint)] * dt,
+  for (size_t joint = 0; joint < jointCount(params_.num_links); ++joint) {
+    state.theta[pitchIndex(joint)] = saturate(
+      state.theta[pitchIndex(joint)] + theta_dot[pitchIndex(joint)] * dt,
       jointLimit);
-    state.joints.theta[yawIndex(joint)] = saturate(
-      state.joints.theta[yawIndex(joint)] + output.theta_dot[yawIndex(joint)] * dt,
+    state.theta[yawIndex(joint)] = saturate(
+      state.theta[yawIndex(joint)] + theta_dot[yawIndex(joint)] * dt,
       jointLimit);
   }
 
-  const Vec3 head_axis = column(state.head_frame, 0);
-  const Vec3 head_velocity = limited_cmd.vel.linear.x * head_axis;
-  state.head_position = state.head_position + head_velocity * dt;
+  const Eigen::Vector3d head_axis = state.head_frame.col(0);
+  const Eigen::Vector3d head_velocity = limited_cmd.vel.linear.x * head_axis;
+  state.head_position += head_velocity * dt;
   state.head_frame = orthonormalize(
-    multiply(
-      multiply(state.head_frame, rotationZ(limited_cmd.vel.angular.z * dt)),
-      rotationY(limited_cmd.vel.angular.y * dt)));
+    state.head_frame * rotationZ(limited_cmd.vel.angular.z * dt) *
+    rotationY(limited_cmd.vel.angular.y * dt));
   state.time += dt;
-  state.link_frames = linkFrames(state.head_frame, state.joints.theta);
+  state.link_frames = linkFrames(state.head_frame, state.theta);
   state.link_axes = linkAxes(state.link_frames);
   state.body_points = bodyPoints(state.head_position, state.link_axes, params_.link_length);
-  return output;
+  return theta_dot;
 }
 
 

@@ -16,13 +16,16 @@
     initial_yaw: 0.0
 
     kinematic_controller:
+      # Joints (num_links - 1), body points (num_links + 1) and joint angles (2 per joint, yaw then
+      # pitch) follow from it. The joint_* lists below need one value per joint angle.
+      num_links: 4
       link_length: 0.25
       link_mass: 1.5
       link_radius: 0.05
-      joint_limit: 1.5707963267948966
-      joint_velocity_limit: 2.0
-      joint_effort_limit: 50.0
-      joint_rate_limit: 2.0
+      joint_limit: 1.0 # [rad]
+      joint_velocity_limit: 2.0 # [rad/s]
+      joint_effort_limit: 50.0 # [Nm]
+      joint_rate_limit: 2.0 # [rad/s]
       # Planner sharp 3D segments hit κ≈3 (ω≈0.75 at v≈0.25); keep margin.
       max_curvature: 3.5
       curvature_velocity_epsilon: 0.001
@@ -36,14 +39,14 @@
 
     control_period_ms: 20
     cmd_timeout_sec: 0.3
-    min_linear_velocity: 0.0
-    max_linear_velocity: 1.0
+    min_linear_velocity: 0.0 # [m/s]
+    max_linear_velocity: 1.0 # [m/s]
     # Simulation only: wide enough that planner peaks (>0.85 on sharp 3D turns) and lag recovery
     # are not clipped. Curvature (max_curvature) still ties turn rate to forward speed.
-    min_pitch_rate: -1.5
-    max_pitch_rate: 1.5
-    min_yaw_rate: -1.5
-    max_yaw_rate: 1.5
+    min_pitch_rate: -1.5 # [rad/s]
+    max_pitch_rate: 1.5 # [rad/s]
+    min_yaw_rate: -1.5 # [rad/s]
+    max_yaw_rate: 1.5 # [rad/s]
     # Maps vel.linear.x (m/s) to screw angular velocity (rad/s): omega = v / r.
     # r ≈ 0.047 m (rotor visual radius). At 0.2 m/s ≈ 41 rpm.
     screw_velocity_scale: 21.277

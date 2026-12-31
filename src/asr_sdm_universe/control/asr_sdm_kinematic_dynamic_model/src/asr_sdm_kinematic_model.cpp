@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 #include <string>
 
 namespace amphix
@@ -37,6 +38,10 @@ std::string jointName(std::size_t joint, const char * suffix)
 AsrSdmKinematicModel::AsrSdmKinematicModel(const AsrSdmKinematicModelParameters & params)
 : params_(params)
 {
+  if (params_.num_links < 2) {
+    throw std::invalid_argument(
+            "num_links must be at least 2, got " + std::to_string(params_.num_links));
+  }
   build();
   data_ = Data(model_);
 }
@@ -47,6 +52,9 @@ void AsrSdmKinematicModel::build()
   using pinocchio::SE3;
 
   model_.name = "asr_sdm_kinematic_model";
+  yaw_joint_ids_.resize(numJoints());
+  pitch_joint_ids_.resize(numJoints());
+  body_point_frame_ids_.resize(numPoints());
 
   const double link_length = params_.link_length;
   // Negated axes reproduce the Rz(-theta_yaw) * Ry(-theta_pitch) convention, so a
@@ -75,7 +83,7 @@ void AsrSdmKinematicModel::build()
   body_point_frame_ids_[0] = model_.addFrame(
     pinocchio::Frame("body_point_0", head_joint_id_, SE3::Identity(), pinocchio::OP_FRAME));
 
-  for (std::size_t joint = 0; joint < kNumJoints; ++joint) {
+  for (std::size_t joint = 0; joint < numJoints(); ++joint) {
     const JointIndex parent = joint == 0 ? head_joint_id_ : pitch_joint_ids_[joint - 1];
 
     yaw_joint_ids_[joint] = model_.addJoint(
@@ -97,9 +105,9 @@ void AsrSdmKinematicModel::build()
         pinocchio::OP_FRAME));
   }
 
-  body_point_frame_ids_[kNumPoints - 1] = model_.addFrame(
+  body_point_frame_ids_[numPoints() - 1] = model_.addFrame(
     pinocchio::Frame(
-      "body_point_" + std::to_string(kNumPoints - 1), pitch_joint_ids_[kNumJoints - 1],
+      "body_point_" + std::to_string(numPoints() - 1), pitch_joint_ids_[numJoints() - 1],
       translationX(-link_length), pinocchio::OP_FRAME));
 }
 
@@ -124,7 +132,7 @@ Eigen::VectorXd AsrSdmKinematicModel::toConfiguration(
   q[head_idx + 5] = orientation.z();
   q[head_idx + 6] = orientation.w();
 
-  for (std::size_t joint = 0; joint < kNumJoints; ++joint) {
+  for (std::size_t joint = 0; joint < numJoints(); ++joint) {
     q[model_.joints[yaw_joint_ids_[joint]].idx_q()] =
       theta[static_cast<int>(yawIndex(joint))];
     q[model_.joints[pitch_joint_ids_[joint]].idx_q()] =
@@ -145,7 +153,7 @@ Eigen::VectorXd AsrSdmKinematicModel::toVelocity(
   v[head_idx + 4] = pitch_rate;
   v[head_idx + 5] = yaw_rate;
 
-  for (std::size_t joint = 0; joint < kNumJoints; ++joint) {
+  for (std::size_t joint = 0; joint < numJoints(); ++joint) {
     v[model_.joints[yaw_joint_ids_[joint]].idx_v()] =
       theta_dot[static_cast<int>(yawIndex(joint))];
     v[model_.joints[pitch_joint_ids_[joint]].idx_v()] =
@@ -171,7 +179,7 @@ Eigen::VectorXd AsrSdmKinematicModel::integrateConfiguration(
 {
   Eigen::VectorXd q_next = pinocchio::integrate(model_, q, dt * v);
   const double joint_limit = std::abs(params_.joint_limit);
-  for (std::size_t joint = 0; joint < kNumJoints; ++joint) {
+  for (std::size_t joint = 0; joint < numJoints(); ++joint) {
     const int yaw_idx = model_.joints[yaw_joint_ids_[joint]].idx_q();
     const int pitch_idx = model_.joints[pitch_joint_ids_[joint]].idx_q();
     q_next[yaw_idx] = std::clamp(q_next[yaw_idx], -joint_limit, joint_limit);
@@ -191,7 +199,8 @@ void AsrSdmKinematicModel::fromConfiguration(
   orientation.normalize();
   head_frame = orientation.toRotationMatrix();
 
-  for (std::size_t joint = 0; joint < kNumJoints; ++joint) {
+  theta.resize(static_cast<Eigen::Index>(numJointDofs()));
+  for (std::size_t joint = 0; joint < numJoints(); ++joint) {
     theta[static_cast<int>(yawIndex(joint))] =
       q[model_.joints[yaw_joint_ids_[joint]].idx_q()];
     theta[static_cast<int>(pitchIndex(joint))] =
@@ -199,31 +208,28 @@ void AsrSdmKinematicModel::fromConfiguration(
   }
 }
 
-std::array<Eigen::Vector3d, AsrSdmKinematicModel::kNumPoints>
-AsrSdmKinematicModel::computeBodyPoints() const
+std::vector<Eigen::Vector3d> AsrSdmKinematicModel::computeBodyPoints() const
 {
-  std::array<Eigen::Vector3d, kNumPoints> points{};
-  for (std::size_t point = 0; point < kNumPoints; ++point) {
+  std::vector<Eigen::Vector3d> points(numPoints());
+  for (std::size_t point = 0; point < numPoints(); ++point) {
     points[point] = data_.oMf[body_point_frame_ids_[point]].translation();
   }
   return points;
 }
 
-std::array<Eigen::Matrix3d, AsrSdmKinematicModel::kNumLinks>
-AsrSdmKinematicModel::computeLinkFrames() const
+std::vector<Eigen::Matrix3d> AsrSdmKinematicModel::computeLinkFrames() const
 {
-  std::array<Eigen::Matrix3d, kNumLinks> frames{};
-  for (std::size_t link = 0; link < kNumLinks; ++link) {
+  std::vector<Eigen::Matrix3d> frames(numLinks());
+  for (std::size_t link = 0; link < numLinks(); ++link) {
     frames[link] = data_.oMf[body_point_frame_ids_[link]].rotation();
   }
   return frames;
 }
 
-std::array<Eigen::Vector3d, AsrSdmKinematicModel::kNumLinks>
-AsrSdmKinematicModel::computeLinkAxes() const
+std::vector<Eigen::Vector3d> AsrSdmKinematicModel::computeLinkAxes() const
 {
-  std::array<Eigen::Vector3d, kNumLinks> axes{};
-  for (std::size_t link = 0; link < kNumLinks; ++link) {
+  std::vector<Eigen::Vector3d> axes(numLinks());
+  for (std::size_t link = 0; link < numLinks(); ++link) {
     axes[link] = data_.oMf[body_point_frame_ids_[link]].rotation().col(0);
   }
   return axes;

@@ -8,14 +8,15 @@
 #include <Eigen/Core>
 #include <Eigen/Geometry>
 
-#include <array>
 #include <cstddef>
+#include <vector>
 
 namespace amphix
 {
 
 struct AsrSdmKinematicModelParameters
 {
+  std::size_t num_links{4};
   double link_length{0.25};
   double link_mass{1.5};
   double link_radius{0.05};
@@ -36,21 +37,24 @@ struct AsrSdmKinematicModelParameters
 class AsrSdmKinematicModel
 {
 public:
-  static constexpr std::size_t kNumJoints = 3;
-  static constexpr std::size_t kNumLinks = kNumJoints + 1;
-  static constexpr std::size_t kNumPoints = kNumLinks + 1;
-  static constexpr std::size_t kNumJointDofs = 2 * kNumJoints;
-
   using Model = pinocchio::Model;
   using Data = pinocchio::Data;
-  using JointVector = Eigen::Matrix<double, static_cast<int>(kNumJointDofs), 1>;
+  /// numJointDofs() values, ordered by yawIndex() and pitchIndex().
+  using JointVector = Eigen::VectorXd;
   using Matrix6xd = Eigen::Matrix<double, 6, Eigen::Dynamic>;
 
   /// Each physical serial joint pair is yaw first, then pitch.
   static constexpr std::size_t yawIndex(std::size_t joint) {return 2 * joint;}
   static constexpr std::size_t pitchIndex(std::size_t joint) {return 2 * joint + 1;}
 
+  /// Throws std::invalid_argument if params.num_links is less than 2.
   explicit AsrSdmKinematicModel(const AsrSdmKinematicModelParameters & params = {});
+
+  /// The number of links is configured; every other dimension follows from it.
+  std::size_t numLinks() const {return params_.num_links;}
+  std::size_t numJoints() const {return numLinks() - 1;}
+  std::size_t numPoints() const {return numLinks() + 1;}
+  std::size_t numJointDofs() const {return 2 * numJoints();}
 
   const Model & model() const {return model_;}
   Data & data() {return data_;}
@@ -83,9 +87,9 @@ public:
     const Eigen::VectorXd & q, Eigen::Vector3d & head_position,
     Eigen::Matrix3d & head_frame, JointVector & theta) const;
 
-  std::array<Eigen::Vector3d, kNumPoints> computeBodyPoints() const;
-  std::array<Eigen::Matrix3d, kNumLinks> computeLinkFrames() const;
-  std::array<Eigen::Vector3d, kNumLinks> computeLinkAxes() const;
+  std::vector<Eigen::Vector3d> computeBodyPoints() const;
+  std::vector<Eigen::Matrix3d> computeLinkFrames() const;
+  std::vector<Eigen::Vector3d> computeLinkAxes() const;
   /// World-oriented velocity of a body point, valid after the two-argument
   /// updateKinematics().
   Eigen::Vector3d bodyPointVelocity(std::size_t point) const;
@@ -103,9 +107,9 @@ private:
   Model model_;
   Data data_;
   pinocchio::JointIndex head_joint_id_{0};
-  std::array<pinocchio::JointIndex, kNumJoints> yaw_joint_ids_{};
-  std::array<pinocchio::JointIndex, kNumJoints> pitch_joint_ids_{};
-  std::array<pinocchio::FrameIndex, kNumPoints> body_point_frame_ids_{};
+  std::vector<pinocchio::JointIndex> yaw_joint_ids_;
+  std::vector<pinocchio::JointIndex> pitch_joint_ids_;
+  std::vector<pinocchio::FrameIndex> body_point_frame_ids_;
 };
 
 }  // namespace amphix

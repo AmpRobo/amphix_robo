@@ -16,7 +16,7 @@ libraries called by those nodes.
 
 | Package | Responsibility | Main products |
 |---|---|---|
-| [`asr_sdm_head_following_control`](asr_sdm_head_following_control/) | ROS-independent 2D and 3D head-following algorithms | `front_unit_following_controller_2d_core`, `front_unit_following_controller_3d_core` |
+| [`asr_sdm_head_following_control`](asr_sdm_head_following_control/) | ROS-independent 3D head-following algorithms | `front_unit_following_controller_3d_core` |
 | [`asr_sdm_kinematic_dynamic_model`](asr_sdm_kinematic_dynamic_model/) | Pinocchio kinematic/dynamic model and the retained legacy URDF dynamics utility | `asr_sdm_kinematic_model`, `pinocchio_dynamics_node` |
 | [`asr_sdm_control_manager`](asr_sdm_control_manager/) | ROS 2 topics, parameters, command handling, state integration, and robot-state publication | `asr_sdm_control_manager` |
 
@@ -60,7 +60,7 @@ Launch name: `asr_sdm_kinematic_controller`. Topic names come from
 |---|---|---|
 | `/control/asr_sdm/odom` | `nav_msgs/msg/Odometry` | Integrated controller odometry (`world` → `base`) |
 | `/control/joint_states` | `sensor_msgs/msg/JointState` | 6 articulation joints + 8 screw rotors for `robot_state_publisher` |
-| `/control/asr_sdm/controller_state_3d` | `std_msgs/msg/Float64MultiArray` | 43-D internal controller state |
+| `/control/asr_sdm/controller_state_3d` | `std_msgs/msg/Float64MultiArray` | Internal controller state, 43-D for 4 links (`16 + 4·(num_links − 1) + 3·(num_links + 1)`) |
 | `/control/asr_sdm/control_cmd_3d` | `asr_sdm_control_msgs/msg/ActuatorCmd` | Hardware joint-angle command; **off by default** (`publish_control_cmd: false`) |
 
 Control period defaults to 20 ms. If no `robot_cmd` arrives within
@@ -85,7 +85,7 @@ neutral configuration (or `initial_joint_positions`).
 
 ### Packages that do not publish
 
-- `asr_sdm_head_following_control`: 2D/3D front-unit following libraries; optional demos are offline plots, not ROS nodes
+- `asr_sdm_head_following_control`: 3D front-unit following library; the optional demo is an offline plot, not a ROS node
 - Library part of `asr_sdm_kinematic_dynamic_model`: `AsrSdmKinematicModel`, called directly by the control manager
 
 ### Production interfaces
@@ -152,7 +152,7 @@ robot_cmd
 |---|---|---|
 | `/control/asr_sdm/odom` | `nav_msgs/msg/Odometry` | 控制器积分得到的里程计（`world` → `base`） |
 | `/control/joint_states` | `sensor_msgs/msg/JointState` | 6 个关节 + 8 个螺旋桨关节，供给 `robot_state_publisher` |
-| `/control/asr_sdm/controller_state_3d` | `std_msgs/msg/Float64MultiArray` | 43 维内部控制状态 |
+| `/control/asr_sdm/controller_state_3d` | `std_msgs/msg/Float64MultiArray` | 内部控制状态，4 个 link 时为 43 维（`16 + 4·(num_links − 1) + 3·(num_links + 1)`） |
 | `/control/asr_sdm/control_cmd_3d` | `asr_sdm_control_msgs/msg/ActuatorCmd` | 硬件关节角指令；**默认不发布**（`publish_control_cmd: false`） |
 
 控制周期默认 20 ms。`robot_cmd` 超过 `cmd_timeout_sec`（0.3 s）无新消息会清零指令。
@@ -173,7 +173,7 @@ robot_cmd
 
 ### 不发布 topic 的包
 
-- `asr_sdm_head_following_control`：2D/3D 前端跟随算法库；可选 demo 是离线绘图，不是 ROS 节点
+- `asr_sdm_head_following_control`：3D 前端跟随算法库；可选 demo 是离线绘图，不是 ROS 节点
 - `asr_sdm_kinematic_dynamic_model` 的库部分：`AsrSdmKinematicModel`，被 control manager 直接调用
 
 ### 正式栈对外接口（最关键的 3 个）

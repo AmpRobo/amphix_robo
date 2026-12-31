@@ -1,23 +1,21 @@
 #include "asr_sdm_head_following_control/front_unit_following_controller_3d.hpp"
 #include "asr_sdm_kinematic_dynamic_model/asr_sdm_kinematic_model.hpp"
 
+#include <Eigen/Geometry>
 #include <pinocchio/algorithm/joint-configuration.hpp>
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstdio>
 #include <random>
+#include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace
 {
 
 using BodyModel = amphix::AsrSdmKinematicModel;
-
-static_assert(BodyModel::kNumJoints == amphix::kNum3dJoints, "joint count mismatch");
-static_assert(BodyModel::kNumLinks == amphix::kNum3dLinks, "link count mismatch");
-static_assert(BodyModel::kNumPoints == amphix::kNum3dPoints, "body point count mismatch");
 
 constexpr double kTolerance = 1.0e-6;
 constexpr double kVelocityTolerance = 1.0e-6;
@@ -32,34 +30,10 @@ asr_sdm_control_msgs::msg::RobotCommand makeRobotCommand(
   return cmd;
 }
 
-Eigen::Vector3d toEigen(const amphix::Vec3 & v)
-{
-  return Eigen::Vector3d(v.x, v.y, v.z);
-}
-
-Eigen::Matrix3d toEigen(const amphix::Mat3 & m)
-{
-  Eigen::Matrix3d out;
-  for (int row = 0; row < 3; ++row) {
-    for (int col = 0; col < 3; ++col) {
-      out(row, col) = m.v[static_cast<size_t>(row)][static_cast<size_t>(col)];
-    }
-  }
-  return out;
-}
-
-BodyModel::JointVector toEigen(const std::array<double, amphix::kNum3dJointDofs> & theta)
-{
-  BodyModel::JointVector out;
-  for (size_t i = 0; i < amphix::kNum3dJointDofs; ++i) {
-    out[static_cast<int>(i)] = theta[i];
-  }
-  return out;
-}
-
-amphix::AsrSdmKinematicModelParameters makeModelParameters()
+amphix::AsrSdmKinematicModelParameters makeModelParameters(size_t num_links)
 {
   amphix::AsrSdmKinematicModelParameters params;
+  params.num_links = num_links;
   params.link_length = 0.25;
   params.link_mass = 1.5;
   params.link_radius = 0.05;
@@ -68,10 +42,12 @@ amphix::AsrSdmKinematicModelParameters makeModelParameters()
   return params;
 }
 
-amphix::FrontUnitController3DParameters makeControllerParameters(double link_length)
+amphix::FrontUnitController3DParameters makeControllerParameters(
+  const amphix::AsrSdmKinematicModelParameters & model_params)
 {
   amphix::FrontUnitController3DParameters params;
-  params.link_length = link_length;
+  params.num_links = model_params.num_links;
+  params.link_length = model_params.link_length;
   params.joint_rate_limit = 2.0;
   params.joint_limit = 1.5707963267948966;
   params.max_curvature = 1.2;
@@ -82,33 +58,36 @@ amphix::FrontUnitController3DParameters makeControllerParameters(double link_len
 
 Eigen::VectorXd configurationFor(const BodyModel & body_model, const amphix::SimulationState3D & state)
 {
-  return body_model.toConfiguration(
-    toEigen(state.head_position), toEigen(state.head_frame), toEigen(state.joints.theta));
+  return body_model.toConfiguration(state.head_position, state.head_frame, state.theta);
 }
 
 double maxPointError(
-  const std::array<amphix::Vec3, amphix::kNum3dPoints> & expected,
-  const std::array<Eigen::Vector3d, BodyModel::kNumPoints> & actual)
+  const std::vector<Eigen::Vector3d> & expected, const std::vector<Eigen::Vector3d> & actual)
 {
+  if (expected.size() != actual.size()) {
+    throw std::runtime_error("body point count mismatch");
+  }
   double error = 0.0;
-  for (size_t point = 0; point < amphix::kNum3dPoints; ++point) {
-    error = std::max(error, (toEigen(expected[point]) - actual[point]).norm());
+  for (size_t point = 0; point < expected.size(); ++point) {
+    error = std::max(error, (expected[point] - actual[point]).norm());
   }
   return error;
 }
 
 double maxFrameError(
-  const std::array<amphix::Mat3, amphix::kNum3dLinks> & expected,
-  const std::array<Eigen::Matrix3d, BodyModel::kNumLinks> & actual)
+  const std::vector<Eigen::Matrix3d> & expected, const std::vector<Eigen::Matrix3d> & actual)
 {
+  if (expected.size() != actual.size()) {
+    throw std::runtime_error("link count mismatch");
+  }
   double error = 0.0;
-  for (size_t link = 0; link < amphix::kNum3dLinks; ++link) {
-    error = std::max(error, (toEigen(expected[link]) - actual[link]).cwiseAbs().maxCoeff());
+  for (size_t link = 0; link < expected.size(); ++link) {
+    error = std::max(error, (expected[link] - actual[link]).cwiseAbs().maxCoeff());
   }
   return error;
 }
 
-amphix::Mat3 randomFrame(std::mt19937 & rng)
+Eigen::Matrix3d randomFrame(std::mt19937 & rng)
 {
   std::normal_distribution<double> normal(0.0, 1.0);
   Eigen::Quaterniond orientation(normal(rng), normal(rng), normal(rng), normal(rng));
@@ -117,14 +96,7 @@ amphix::Mat3 randomFrame(std::mt19937 & rng)
   }
   orientation.normalize();
 
-  const Eigen::Matrix3d rotation = orientation.toRotationMatrix();
-  amphix::Mat3 out{};
-  for (int row = 0; row < 3; ++row) {
-    for (int col = 0; col < 3; ++col) {
-      out.v[static_cast<size_t>(row)][static_cast<size_t>(col)] = rotation(row, col);
-    }
-  }
-  return out;
+  return orientation.toRotationMatrix();
 }
 
 void printModelSummary(const BodyModel & body_model)
@@ -156,9 +128,9 @@ bool checkRandomConfigurations(BodyModel & body_model)
   double frame_error = 0.0;
 
   for (int trial = 0; trial < 5000; ++trial) {
-    const amphix::Vec3 head_position{position(rng), position(rng), position(rng)};
-    const amphix::Mat3 head_frame = randomFrame(rng);
-    std::array<double, amphix::kNum3dJointDofs> theta{};
+    const Eigen::Vector3d head_position{position(rng), position(rng), position(rng)};
+    const Eigen::Matrix3d head_frame = randomFrame(rng);
+    BodyModel::JointVector theta(static_cast<Eigen::Index>(body_model.numJointDofs()));
     for (auto & value : theta) {
       value = angle(rng);
     }
@@ -168,8 +140,7 @@ bool checkRandomConfigurations(BodyModel & body_model)
     const auto expected_points =
       amphix::bodyPoints(head_position, expected_axes, body_model.parameters().link_length);
 
-    body_model.updateKinematics(
-      body_model.toConfiguration(toEigen(head_position), toEigen(head_frame), toEigen(theta)));
+    body_model.updateKinematics(body_model.toConfiguration(head_position, head_frame, theta));
 
     point_error =
       std::max(point_error, maxPointError(expected_points, body_model.computeBodyPoints()));
@@ -186,7 +157,7 @@ bool checkRandomConfigurations(BodyModel & body_model)
 bool checkControllerRollout(BodyModel & body_model)
 {
   const amphix::FrontUnitFollowingController3D controller(
-    makeControllerParameters(body_model.parameters().link_length));
+    makeControllerParameters(body_model.parameters()));
   amphix::SimulationState3D state = controller.makeInitialState();
 
   const double dt = 0.02;
@@ -214,7 +185,7 @@ bool checkControllerRollout(BodyModel & body_model)
 bool checkVelocityMapping(BodyModel & body_model)
 {
   const amphix::FrontUnitFollowingController3D controller(
-    makeControllerParameters(body_model.parameters().link_length));
+    makeControllerParameters(body_model.parameters()));
   amphix::SimulationState3D state = controller.makeInitialState();
 
   const double dt = 0.01;
@@ -225,13 +196,13 @@ bool checkVelocityMapping(BodyModel & body_model)
   for (int step = 0; step < 200; ++step) {
     const double t = step * dt;
     const auto cmd = makeRobotCommand(0.12, 0.25 * std::sin(0.9 * t), 0.25 * std::cos(0.5 * t));
-    const amphix::JointVelocity3D joint_velocity = controller.step(cmd, dt, state);
+    const Eigen::VectorXd joint_velocity = controller.step(cmd, dt, state);
     const auto limited_cmd = controller.limitCommand(cmd);
 
     const Eigen::VectorXd q = configurationFor(body_model, state);
     const Eigen::VectorXd v = body_model.toVelocity(
       limited_cmd.vel.linear.x, limited_cmd.vel.angular.y, limited_cmd.vel.angular.z,
-      toEigen(joint_velocity.theta_dot));
+      joint_velocity);
 
     body_model.updateKinematics(q);
     const auto points_at_q = body_model.computeBodyPoints();
@@ -241,7 +212,7 @@ bool checkVelocityMapping(BodyModel & body_model)
     const auto points_at_q_next = body_model.computeBodyPoints();
 
     body_model.updateKinematics(q, v);
-    for (size_t point = 0; point < BodyModel::kNumPoints; ++point) {
+    for (size_t point = 0; point < body_model.numPoints(); ++point) {
       const Eigen::Vector3d numerical =
         (points_at_q_next[point] - points_at_q[point]) / finite_difference_step;
 
@@ -260,14 +231,15 @@ bool checkVelocityMapping(BodyModel & body_model)
   return propagation_error < kVelocityTolerance && jacobian_error < kVelocityTolerance;
 }
 
-bool checkJointLimitIntegration()
+bool checkJointLimitIntegration(size_t num_links)
 {
-  auto params = makeModelParameters();
+  auto params = makeModelParameters(num_links);
   params.joint_limit = 0.1;
   BodyModel body_model(params);
 
   Eigen::VectorXd q = body_model.neutralConfiguration();
-  BodyModel::JointVector theta_dot = BodyModel::JointVector::Constant(1.0);
+  const BodyModel::JointVector theta_dot =
+    BodyModel::JointVector::Constant(static_cast<Eigen::Index>(body_model.numJointDofs()), 1.0);
   const Eigen::VectorXd v = body_model.toVelocity(0.0, 0.0, 0.0, theta_dot);
   for (int step = 0; step < 100; ++step) {
     q = body_model.integrateConfiguration(q, v, 0.02);
@@ -295,11 +267,9 @@ void printDynamicsSample(BodyModel & body_model)
     mass_matrix.cols(), mass_matrix.trace(), gravity.norm());
 }
 
-}  // namespace
-
-int main()
+bool checkBody(size_t num_links)
 {
-  BodyModel body_model(makeModelParameters());
+  BodyModel body_model(makeModelParameters(num_links));
 
   printModelSummary(body_model);
 
@@ -307,8 +277,46 @@ int main()
   ok = checkRandomConfigurations(body_model) && ok;
   ok = checkControllerRollout(body_model) && ok;
   ok = checkVelocityMapping(body_model) && ok;
-  ok = checkJointLimitIntegration() && ok;
+  ok = checkJointLimitIntegration(num_links) && ok;
   printDynamicsSample(body_model);
+  return ok;
+}
+
+template<typename Body, typename Parameters>
+bool rejects(const Parameters & params)
+{
+  try {
+    Body body(params);
+  } catch (const std::invalid_argument &) {
+    return true;
+  }
+  return false;
+}
+
+/// A body needs at least one joint.
+bool checkTooFewLinks()
+{
+  bool ok = true;
+  for (const size_t num_links : {0, 1}) {
+    const auto model_params = makeModelParameters(num_links);
+    ok = rejects<BodyModel>(model_params) && ok;
+    ok = rejects<amphix::FrontUnitFollowingController3D>(
+      makeControllerParameters(model_params)) && ok;
+  }
+  std::printf("too few links         : %s\n", ok ? "rejected" : "ACCEPTED");
+  return ok;
+}
+
+}  // namespace
+
+int main()
+{
+  bool ok = checkTooFewLinks();
+  // The robot has 4 links; the others check that the dimensions follow from num_links.
+  for (const size_t num_links : {4, 2, 7}) {
+    std::printf("--- %zu links\n", num_links);
+    ok = checkBody(num_links) && ok;
+  }
 
   std::printf("%s\n", ok ? "ALL CHECKS PASSED" : "CHECKS FAILED");
   return ok ? 0 : 1;

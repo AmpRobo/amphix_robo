@@ -47,10 +47,10 @@ topics:
   control_cmd: /control/asr_sdm/control_cmd_3d
 ```
 
-#### Controller libraries and optional demos
+#### Controller library and optional demo
 
-The ROS-independent 2D/3D controller libraries are provided by
-`asr_sdm_head_following_control`. Its offline plotting demos are disabled in a
+The ROS-independent 3D controller library is provided by
+`asr_sdm_head_following_control`. Its offline plotting demo is disabled in a
 normal build and can be enabled with `-DBUILD_CONTROLLER_DEMOS=ON`. The ROS
 control node remains in this package.
 
@@ -62,10 +62,9 @@ colcon build --packages-up-to asr_sdm_control_manager
 source install/setup.bash
 ```
 
-Optional controller plotting demos need Matplot++ and Python dependencies:
+The optional controller plotting demo needs Matplot++:
 
 ```bash
-sudo apt install python3-dev python3-numpy python3-matplotlib python3-tk
 ./setup-dev-env.sh --common  # builds Matplot++ from source
 colcon build --packages-select asr_sdm_head_following_control \
   --cmake-args -DBUILD_CONTROLLER_DEMOS=ON
@@ -99,12 +98,11 @@ ros2 run asr_sdm_control_manager asr_sdm_control_manager
 
 Gamepad input comes from `asr_sdm_teleop` (+ `joy`), which publishes to `/control/asr_sdm/robot_cmd`.
 
-### Optional offline plotting demos
+### Optional offline plotting demo
 
 Build the algorithm package with `-DBUILD_CONTROLLER_DEMOS=ON` first, then run:
 
 ```bash
-ros2 run asr_sdm_head_following_control front_unit_following_controller_test_2d
 ros2 run asr_sdm_head_following_control front_unit_following_controller_test_3d
 ```
 
@@ -126,10 +124,11 @@ Override with `--ros-args -p name:=value` or edit the yaml.
 | `max_pitch_rate` | `0.35` |
 | `max_yaw_rate` | `0.35` |
 | `publish_control_cmd` | `false` |
+| `kinematic_controller.num_links` | `4` (joints, body points and joint angles follow from it) |
 | `link_length` | `0.25` |
 | `joint_signs` | `[-1.0, -1.0, -1.0, -1.0, -1.0, -1.0]` |
 | `joint_rate_limit` | `2.0` |
-| `joint_limit` | `~π/2` |
+| `joint_limit` | `1.0` |
 | `max_curvature` | `1.2` |
 | `damping` | `0.02` |
 
@@ -180,7 +179,7 @@ topics:
 
 #### 控制算法库和可选演示程序
 
-ROS-independent 的 2D/3D 控制算法库由
+ROS-independent 的 3D 控制算法库由
 `asr_sdm_head_following_control` 提供。离线绘图演示程序在普通构建中默认关闭，可通过
 `-DBUILD_CONTROLLER_DEMOS=ON` 显式启用；ROS 控制节点仍由本包提供。
 
@@ -192,10 +191,9 @@ colcon build --packages-up-to asr_sdm_control_manager
 source install/setup.bash
 ```
 
-可选控制器绘图演示需要 Matplot++ 和 Python 依赖：
+可选控制器绘图演示需要 Matplot++：
 
 ```bash
-sudo apt install python3-dev python3-numpy python3-matplotlib python3-tk
 ./setup-dev-env.sh --common  # builds Matplot++ from source
 colcon build --packages-select asr_sdm_head_following_control \
   --cmake-args -DBUILD_CONTROLLER_DEMOS=ON
@@ -234,7 +232,6 @@ ros2 run asr_sdm_control_manager asr_sdm_control_manager
 先使用 `-DBUILD_CONTROLLER_DEMOS=ON` 构建算法包，然后运行：
 
 ```bash
-ros2 run asr_sdm_head_following_control front_unit_following_controller_test_2d
 ros2 run asr_sdm_head_following_control front_unit_following_controller_test_3d
 ```
 
@@ -256,9 +253,10 @@ ros2 run asr_sdm_head_following_control front_unit_following_controller_test_3d
 | `max_pitch_rate` | `0.35` |
 | `max_yaw_rate` | `0.35` |
 | `publish_control_cmd` | `false` |
+| `kinematic_controller.num_links` | `4`（关节数、体节点数、关节角数均由它推导） |
 | `link_length` | `0.25` |
 | `joint_signs` | `[-1.0, -1.0, -1.0, -1.0, -1.0, -1.0]` |
 | `joint_rate_limit` | `2.0` |
-| `joint_limit` | `约 π/2` |
+| `joint_limit` | `1.0` |
 | `max_curvature` | `1.2` |
 | `damping` | `0.02` |

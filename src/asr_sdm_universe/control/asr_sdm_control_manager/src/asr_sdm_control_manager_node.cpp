@@ -6,6 +6,7 @@
 #include "asr_sdm_control_msgs/msg/robot_command.hpp"
 #include "asr_sdm_control_msgs/msg/unit_cmd.hpp"
 
+#include <Eigen/Geometry>
 #include <asr_sdm_log_collector/log_client.hpp>
 #include <geometry_msgs/msg/pose_with_covariance_stamped.hpp>
 #include <nav_msgs/msg/odometry.hpp>
@@ -15,11 +16,11 @@
 #include <std_msgs/msg/float64_multi_array.hpp>
 
 #include <algorithm>
-#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <numeric>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -28,27 +29,32 @@ namespace
 {
 
 constexpr double kUrdfJointLimit = 1.5707963267948966;
-constexpr size_t kStateSize3D = 43;
 
-const std::array<std::string, 6> kArticulationJointNames = {
-  "joint_joint_unit_a__joint_unit_cross__0",
-  "joint_joint_unit_cross__joint_unit_b__0",
-  "joint_joint_unit_a__joint_unit_cross__1",
-  "joint_joint_unit_cross__joint_unit_b__1",
-  "joint_joint_unit_a__joint_unit_cross__2",
-  "joint_joint_unit_cross__joint_unit_b__2",
-};
+// URDF names of the two joints of every articulation: yaw, then pitch.
+std::vector<std::string> articulationJointNames(size_t num_joints)
+{
+  std::vector<std::string> names;
+  names.reserve(2 * num_joints);
+  for (size_t joint = 0; joint < num_joints; ++joint) {
+    const std::string suffix = std::to_string(joint);
+    names.push_back("joint_joint_unit_a__joint_unit_cross__" + suffix);
+    names.push_back("joint_joint_unit_cross__joint_unit_b__" + suffix);
+  }
+  return names;
+}
 
-const std::array<std::string, 8> kRotorJointNames = {
-  "joint_screwdrive_segment_0__screw_rotor_left_0__0",
-  "joint_screwdrive_segment_0__screw_rotor_right_0__0",
-  "joint_screwdrive_segment_0__screw_rotor_left_0__1",
-  "joint_screwdrive_segment_0__screw_rotor_right_0__1",
-  "joint_screwdrive_segment_0__screw_rotor_left_0__2",
-  "joint_screwdrive_segment_0__screw_rotor_right_0__2",
-  "joint_screwdrive_segment_0__screw_rotor_left_0__3",
-  "joint_screwdrive_segment_0__screw_rotor_right_0__3",
-};
+// URDF names of the two screw rotors of every link: left, then right.
+std::vector<std::string> rotorJointNames(size_t num_links)
+{
+  std::vector<std::string> names;
+  names.reserve(2 * num_links);
+  for (size_t link = 0; link < num_links; ++link) {
+    const std::string suffix = std::to_string(link);
+    names.push_back("joint_screwdrive_segment_0__screw_rotor_left_0__" + suffix);
+    names.push_back("joint_screwdrive_segment_0__screw_rotor_right_0__" + suffix);
+  }
+  return names;
+}
 
 // Moves prev towards target by at most max_rate * dt; max_rate <= 0 disables the limit.
 double rateLimited(double target, double prev, double max_rate, double dt)
@@ -68,43 +74,14 @@ int32_t scaleToInt32(double value, double scale, int32_t min_value, int32_t max_
   return static_cast<int32_t>(std::lround(clamped));
 }
 
-geometry_msgs::msg::Quaternion quaternionFromFrame(const amphix::Mat3 & frame)
+geometry_msgs::msg::Quaternion quaternionFromFrame(const Eigen::Matrix3d & frame)
 {
-  const double trace = frame.v[0][0] + frame.v[1][1] + frame.v[2][2];
+  const Eigen::Quaterniond orientation = Eigen::Quaterniond(frame).normalized();
   geometry_msgs::msg::Quaternion quaternion;
-  if (trace > 0.0) {
-    const double scale = 2.0 * std::sqrt(trace + 1.0);
-    quaternion.w = 0.25 * scale;
-    quaternion.x = (frame.v[2][1] - frame.v[1][2]) / scale;
-    quaternion.y = (frame.v[0][2] - frame.v[2][0]) / scale;
-    quaternion.z = (frame.v[1][0] - frame.v[0][1]) / scale;
-  } else if (frame.v[0][0] > frame.v[1][1] && frame.v[0][0] > frame.v[2][2]) {
-    const double scale = 2.0 * std::sqrt(1.0 + frame.v[0][0] - frame.v[1][1] - frame.v[2][2]);
-    quaternion.w = (frame.v[2][1] - frame.v[1][2]) / scale;
-    quaternion.x = 0.25 * scale;
-    quaternion.y = (frame.v[0][1] + frame.v[1][0]) / scale;
-    quaternion.z = (frame.v[0][2] + frame.v[2][0]) / scale;
-  } else if (frame.v[1][1] > frame.v[2][2]) {
-    const double scale = 2.0 * std::sqrt(1.0 + frame.v[1][1] - frame.v[0][0] - frame.v[2][2]);
-    quaternion.w = (frame.v[0][2] - frame.v[2][0]) / scale;
-    quaternion.x = (frame.v[0][1] + frame.v[1][0]) / scale;
-    quaternion.y = 0.25 * scale;
-    quaternion.z = (frame.v[1][2] + frame.v[2][1]) / scale;
-  } else {
-    const double scale = 2.0 * std::sqrt(1.0 + frame.v[2][2] - frame.v[0][0] - frame.v[1][1]);
-    quaternion.w = (frame.v[1][0] - frame.v[0][1]) / scale;
-    quaternion.x = (frame.v[0][2] + frame.v[2][0]) / scale;
-    quaternion.y = (frame.v[1][2] + frame.v[2][1]) / scale;
-    quaternion.z = 0.25 * scale;
-  }
-
-  const double norm = std::sqrt(
-    quaternion.x * quaternion.x + quaternion.y * quaternion.y +
-    quaternion.z * quaternion.z + quaternion.w * quaternion.w);
-  quaternion.x /= norm;
-  quaternion.y /= norm;
-  quaternion.z /= norm;
-  quaternion.w /= norm;
+  quaternion.x = orientation.x();
+  quaternion.y = orientation.y();
+  quaternion.z = orientation.z();
+  quaternion.w = orientation.w();
   return quaternion;
 }
 
@@ -157,6 +134,23 @@ public:
 private:
   void loadParameters()
   {
+    const int64_t num_links = node_->declare_parameter<int64_t>(
+      "kinematic_controller.num_links", 4);
+    if (num_links < static_cast<int64_t>(amphix::kMinNumLinks)) {
+      throw std::runtime_error(
+              "kinematic_controller.num_links must be at least " +
+              std::to_string(amphix::kMinNumLinks) + ", got " + std::to_string(num_links));
+    }
+    num_links_ = static_cast<size_t>(num_links);
+    num_joints_ = amphix::jointCount(num_links_);
+    num_joint_dofs_ = amphix::jointDofCount(num_links_);
+    num_body_points_ = amphix::bodyPointCount(num_links_);
+    articulation_joint_names_ = articulationJointNames(num_joints_);
+    rotor_joint_names_ = rotorJointNames(num_links_);
+    rotor_positions_.assign(rotor_joint_names_.size(), 0.0);
+
+    model_params_.num_links = num_links_;
+    controller_params_.num_links = num_links_;
     model_params_.link_length = node_->declare_parameter<double>(
       "kinematic_controller.link_length", 0.25);
     model_params_.link_mass = node_->declare_parameter<double>(
@@ -244,12 +238,14 @@ private:
     initial_y_ = node_->declare_parameter<double>("initial_y", 0.0);
     initial_z_ = node_->declare_parameter<double>("initial_z", 0.0);
     initial_yaw_ = node_->declare_parameter<double>("initial_yaw", 0.0);
+    std::vector<int64_t> default_source_indices(num_joint_dofs_);
+    std::iota(default_source_indices.begin(), default_source_indices.end(), 0);
     joint_source_indices_ = node_->declare_parameter<std::vector<int64_t>>(
-      "joint_source_indices", {0, 1, 2, 3, 4, 5});
+      "joint_source_indices", default_source_indices);
     joint_signs_ = node_->declare_parameter<std::vector<double>>(
-      "joint_signs", {1.0, 1.0, 1.0, 1.0, 1.0, 1.0});
+      "joint_signs", std::vector<double>(num_joint_dofs_, 1.0));
     joint_offsets_rad_ = node_->declare_parameter<std::vector<double>>(
-      "joint_offsets_rad", {0.0, 0.0, 0.0, 0.0, 0.0, 0.0});
+      "joint_offsets_rad", std::vector<double>(num_joint_dofs_, 0.0));
     clip_joint_positions_ = node_->declare_parameter<bool>("clip_joint_positions", true);
     joint_position_limit_rad_ = node_->declare_parameter<double>(
       "joint_position_limit_rad", model_params_.joint_limit);
@@ -265,16 +261,20 @@ private:
     joint_angle_limit_ = node_->declare_parameter<int>("joint_angle_limit", 2147483647);
 
     if (
-      joint_source_indices_.size() != kArticulationJointNames.size() ||
-      joint_signs_.size() != kArticulationJointNames.size() ||
-      joint_offsets_rad_.size() != kArticulationJointNames.size())
+      joint_source_indices_.size() != num_joint_dofs_ ||
+      joint_signs_.size() != num_joint_dofs_ ||
+      joint_offsets_rad_.size() != num_joint_dofs_)
     {
       throw std::runtime_error(
-              "joint_source_indices, joint_signs, and joint_offsets_rad must each contain six values");
+              "joint_source_indices, joint_signs, and joint_offsets_rad must each contain " +
+              std::to_string(num_joint_dofs_) + " values for " + std::to_string(num_links_) +
+              " links");
     }
     for (const auto index : joint_source_indices_) {
-      if (index < 0 || index >= static_cast<int64_t>(amphix::kNum3dJointDofs)) {
-        throw std::runtime_error("joint_source_indices values must be in [0, 5]");
+      if (index < 0 || index >= static_cast<int64_t>(num_joint_dofs_)) {
+        throw std::runtime_error(
+                "joint_source_indices values must be in [0, " +
+                std::to_string(num_joint_dofs_ - 1) + "]");
       }
     }
   }
@@ -318,8 +318,8 @@ private:
       orientation.z / norm, orientation.w / norm);
     last_cmd_time_ = node_->now();
     last_control_time_ = node_->now();
-    publishControllerState(asr_sdm_control_msgs::msg::RobotCommand{}, {});
-    publishRobotState(asr_sdm_control_msgs::msg::RobotCommand{}, {});
+    publishControllerState(asr_sdm_control_msgs::msg::RobotCommand{}, zeroJointVelocity());
+    publishRobotState(asr_sdm_control_msgs::msg::RobotCommand{}, zeroJointVelocity());
     SPDLOG_INFO(
       "pose reset to ({:.3f},{:.3f},{:.3f})",
       msg->pose.pose.position.x, msg->pose.pose.position.y, msg->pose.pose.position.z);
@@ -333,73 +333,44 @@ private:
   void resetState(double x, double y, double z, double qx, double qy, double qz, double qw)
   {
     state_ = controller_->makeInitialState();
-    state_.head_position = {x, y, z};
-    state_.head_frame = {{
-      {1.0 - 2.0 * (qy * qy + qz * qz), 2.0 * (qx * qy - qz * qw),
-        2.0 * (qx * qz + qy * qw)},
-      {2.0 * (qx * qy + qz * qw), 1.0 - 2.0 * (qx * qx + qz * qz),
-        2.0 * (qy * qz - qx * qw)},
-      {2.0 * (qx * qz - qy * qw), 2.0 * (qy * qz + qx * qw),
-        1.0 - 2.0 * (qx * qx + qy * qy)}}};
+    state_.head_position = Eigen::Vector3d(x, y, z);
+    state_.head_frame = Eigen::Quaterniond(qw, qx, qy, qz).toRotationMatrix();
     cmd_raw_ = asr_sdm_control_msgs::msg::RobotCommand();
     cmd_cur_ = asr_sdm_control_msgs::msg::RobotCommand();
-    latest_joint_velocity_ = {};
-    rotor_positions_.fill(0.0);
+    latest_joint_velocity_ = zeroJointVelocity();
+    rotor_positions_.assign(rotor_joint_names_.size(), 0.0);
     refreshModelState(cmd_cur_, latest_joint_velocity_);
+  }
+
+  Eigen::VectorXd zeroJointVelocity() const
+  {
+    return Eigen::VectorXd::Zero(static_cast<Eigen::Index>(num_joint_dofs_));
   }
 
   Eigen::VectorXd configurationFromState() const
   {
-    Eigen::Vector3d head_position(
-      state_.head_position.x, state_.head_position.y, state_.head_position.z);
-    Eigen::Matrix3d head_frame;
-    for (int row = 0; row < 3; ++row) {
-      for (int col = 0; col < 3; ++col) {
-        head_frame(row, col) = state_.head_frame.v[row][col];
-      }
-    }
-
-    amphix::AsrSdmKinematicModel::JointVector theta;
-    for (size_t i = 0; i < amphix::kNum3dJointDofs; ++i) {
-      theta[static_cast<int>(i)] = state_.joints.theta[i];
-    }
-    return model_->toConfiguration(head_position, head_frame, theta);
+    return model_->toConfiguration(state_.head_position, state_.head_frame, state_.theta);
   }
 
   Eigen::VectorXd velocityFromState(
     const asr_sdm_control_msgs::msg::RobotCommand & cmd,
-    const amphix::JointVelocity3D & joint_velocity) const
+    const Eigen::VectorXd & joint_velocity) const
   {
-    amphix::AsrSdmKinematicModel::JointVector theta_dot;
-    for (size_t i = 0; i < amphix::kNum3dJointDofs; ++i) {
-      theta_dot[static_cast<int>(i)] = joint_velocity.theta_dot[i];
-    }
     // angular.y / angular.z are pitch / yaw Euler rates; the model integrates body-frame twist.
-    const amphix::Vec3 omega = amphix::headBodyAngularVelocity(
+    const Eigen::Vector3d omega = amphix::headBodyAngularVelocity(
       cmd.vel.angular.y, cmd.vel.angular.z, state_.head_frame);
-    return model_->toVelocity(cmd.vel.linear.x, omega.y, omega.z, theta_dot, omega.x);
+    return model_->toVelocity(cmd.vel.linear.x, omega.y(), omega.z(), joint_velocity, omega.x());
   }
 
   void copyModelGeometryToState()
   {
-    const auto points = model_->computeBodyPoints();
-    const auto frames = model_->computeLinkFrames();
-    for (size_t point = 0; point < amphix::kNum3dPoints; ++point) {
-      state_.body_points[point] = {points[point].x(), points[point].y(), points[point].z()};
-    }
-    for (size_t link = 0; link < amphix::kNum3dLinks; ++link) {
-      for (int row = 0; row < 3; ++row) {
-        for (int col = 0; col < 3; ++col) {
-          state_.link_frames[link].v[row][col] = frames[link](row, col);
-        }
-      }
-      state_.link_axes[link] = {
-        frames[link](0, 0), frames[link](1, 0), frames[link](2, 0)};
-    }
+    state_.body_points = model_->computeBodyPoints();
+    state_.link_frames = model_->computeLinkFrames();
+    state_.link_axes = amphix::linkAxes(state_.link_frames);
   }
 
   void refreshModelState(
-    const asr_sdm_control_msgs::msg::RobotCommand & cmd, const amphix::JointVelocity3D & joint_velocity)
+    const asr_sdm_control_msgs::msg::RobotCommand & cmd, const Eigen::VectorXd & joint_velocity)
   {
     const Eigen::VectorXd q = configurationFromState();
     const Eigen::VectorXd v = velocityFromState(cmd, joint_velocity);
@@ -408,26 +379,14 @@ private:
   }
 
   void advanceModelState(
-    const asr_sdm_control_msgs::msg::RobotCommand & cmd, const amphix::JointVelocity3D & joint_velocity,
+    const asr_sdm_control_msgs::msg::RobotCommand & cmd, const Eigen::VectorXd & joint_velocity,
     double dt)
   {
     const Eigen::VectorXd q = configurationFromState();
     const Eigen::VectorXd v = velocityFromState(cmd, joint_velocity);
     const Eigen::VectorXd q_next = model_->integrateConfiguration(q, v, dt);
 
-    Eigen::Vector3d head_position;
-    Eigen::Matrix3d head_frame;
-    amphix::AsrSdmKinematicModel::JointVector theta;
-    model_->fromConfiguration(q_next, head_position, head_frame, theta);
-    state_.head_position = {head_position.x(), head_position.y(), head_position.z()};
-    for (int row = 0; row < 3; ++row) {
-      for (int col = 0; col < 3; ++col) {
-        state_.head_frame.v[row][col] = head_frame(row, col);
-      }
-    }
-    for (size_t i = 0; i < amphix::kNum3dJointDofs; ++i) {
-      state_.joints.theta[i] = theta[static_cast<int>(i)];
-    }
+    model_->fromConfiguration(q_next, state_.head_position, state_.head_frame, state_.theta);
     state_.time += dt;
     model_->updateKinematics(q_next, v);
     copyModelGeometryToState();
@@ -450,7 +409,7 @@ private:
     }
     last_control_time_ = current_time;
     double diagnostic_mpc_ms = 0.0;
-    amphix::Vec3 diagnostic_error{};
+    Eigen::Vector3d diagnostic_error = Eigen::Vector3d::Zero();
     asr_sdm_control_msgs::msg::RobotCommand diagnostic_mpc_output{};
     asr_sdm_control_msgs::msg::RobotCommand diagnostic_rate_output{};
     bool diagnostic_applied = false;
@@ -479,9 +438,9 @@ private:
     const double ref_speed = std::hypot(
       cmd_raw_.velocity.x, cmd_raw_.velocity.y, cmd_raw_.velocity.z);
     const double position_error = std::hypot(
-      cmd_raw_.position.x - state_.head_position.x,
-      cmd_raw_.position.y - state_.head_position.y,
-      cmd_raw_.position.z - state_.head_position.z);
+      cmd_raw_.position.x - state_.head_position.x(),
+      cmd_raw_.position.y - state_.head_position.y(),
+      cmd_raw_.position.z - state_.head_position.z());
     constexpr double kPlannerMotionEps = 1.0e-3;
     constexpr double kPositionErrorThreshold = 0.05;  // 5cm error threshold
     const bool planner_motion_active =
@@ -531,7 +490,8 @@ private:
         last_compensation_log_ = now;
         SPDLOG_INFO(
           "grampc compensation e=({:.3f},{:.3f},{:.3f}) v={:.3f} wy={:.3f} wz={:.3f}",
-          compensated.position_error.x, compensated.position_error.y, compensated.position_error.z,
+          compensated.position_error.x(), compensated.position_error.y(),
+          compensated.position_error.z(),
           robot_cmd.vel.linear.x, robot_cmd.vel.angular.y, robot_cmd.vel.angular.z);
       }
     } else {
@@ -541,7 +501,7 @@ private:
 
     latest_joint_velocity_ = controller_->computeJointVelocity(robot_cmd, state_);
     if (isZeroCommand(robot_cmd)) {
-      latest_joint_velocity_ = {};
+      latest_joint_velocity_ = zeroJointVelocity();
     }
     advanceModelState(robot_cmd, latest_joint_velocity_, dt);
     publishControllerState(robot_cmd, latest_joint_velocity_);
@@ -560,7 +520,7 @@ private:
         "e=({:.4f},{:.4f},{:.4f}) raw=({:.3f},{:.3f},{:.3f}) "
         "rate=({:.3f},{:.3f},{:.3f}) final=({:.3f},{:.3f},{:.3f})",
         dt, diagnostic_mpc_ms, callback_ms, diagnostic_applied,
-        diagnostic_error.x, diagnostic_error.y, diagnostic_error.z,
+        diagnostic_error.x(), diagnostic_error.y(), diagnostic_error.z(),
         diagnostic_mpc_output.vel.linear.x, diagnostic_mpc_output.vel.angular.y,
         diagnostic_mpc_output.vel.angular.z,
         diagnostic_rate_output.vel.linear.x, diagnostic_rate_output.vel.angular.y,
@@ -571,38 +531,43 @@ private:
   }
 
   void publishControllerState(
-    const asr_sdm_control_msgs::msg::RobotCommand & cmd, const amphix::JointVelocity3D & joint_velocity)
+    const asr_sdm_control_msgs::msg::RobotCommand & cmd, const Eigen::VectorXd & joint_velocity)
   {
+    // time, head position (3), head frame (9), command (3), joint angles, joint rates, body points
+    const size_t theta_offset = 16;
+    const size_t theta_dot_offset = theta_offset + num_joint_dofs_;
+    const size_t points_offset = theta_dot_offset + num_joint_dofs_;
+
     std_msgs::msg::Float64MultiArray msg;
-    msg.data.resize(kStateSize3D, 0.0);
+    msg.data.resize(points_offset + 3 * num_body_points_, 0.0);
     msg.data[0] = state_.time;
-    msg.data[1] = state_.head_position.x;
-    msg.data[2] = state_.head_position.y;
-    msg.data[3] = state_.head_position.z;
+    msg.data[1] = state_.head_position.x();
+    msg.data[2] = state_.head_position.y();
+    msg.data[3] = state_.head_position.z();
 
     size_t index = 4;
-    for (size_t row = 0; row < 3; ++row) {
-      for (size_t col = 0; col < 3; ++col) {
-        msg.data[index++] = state_.head_frame.v[row][col];
+    for (int row = 0; row < 3; ++row) {
+      for (int col = 0; col < 3; ++col) {
+        msg.data[index++] = state_.head_frame(row, col);
       }
     }
     msg.data[13] = cmd.vel.linear.x;
     msg.data[14] = cmd.vel.angular.y;
     msg.data[15] = cmd.vel.angular.z;
-    for (size_t i = 0; i < amphix::kNum3dJointDofs; ++i) {
-      msg.data[16 + i] = state_.joints.theta[i];
-      msg.data[22 + i] = joint_velocity.theta_dot[i];
+    for (size_t i = 0; i < num_joint_dofs_; ++i) {
+      msg.data[theta_offset + i] = state_.theta[i];
+      msg.data[theta_dot_offset + i] = joint_velocity[i];
     }
-    for (size_t point = 0; point < amphix::kNum3dPoints; ++point) {
-      msg.data[28 + 3 * point] = state_.body_points[point].x;
-      msg.data[28 + 3 * point + 1] = state_.body_points[point].y;
-      msg.data[28 + 3 * point + 2] = state_.body_points[point].z;
+    for (size_t point = 0; point < num_body_points_; ++point) {
+      msg.data[points_offset + 3 * point] = state_.body_points[point].x();
+      msg.data[points_offset + 3 * point + 1] = state_.body_points[point].y();
+      msg.data[points_offset + 3 * point + 2] = state_.body_points[point].z();
     }
     pub_controller_state_->publish(msg);
   }
 
   void publishRobotState(
-    const asr_sdm_control_msgs::msg::RobotCommand & cmd, const amphix::JointVelocity3D & joint_velocity,
+    const asr_sdm_control_msgs::msg::RobotCommand & cmd, const Eigen::VectorXd & joint_velocity,
     double dt = 0.0)
   {
     const auto stamp = node_->now();
@@ -610,27 +575,27 @@ private:
 
     sensor_msgs::msg::JointState joint_state;
     joint_state.header.stamp = stamp;
-    joint_state.name.reserve(kArticulationJointNames.size() + kRotorJointNames.size());
-    joint_state.position.reserve(kArticulationJointNames.size() + kRotorJointNames.size());
-    joint_state.velocity.reserve(kArticulationJointNames.size() + kRotorJointNames.size());
-    for (size_t urdf_index = 0; urdf_index < kArticulationJointNames.size(); ++urdf_index) {
+    joint_state.name.reserve(articulation_joint_names_.size() + rotor_joint_names_.size());
+    joint_state.position.reserve(articulation_joint_names_.size() + rotor_joint_names_.size());
+    joint_state.velocity.reserve(articulation_joint_names_.size() + rotor_joint_names_.size());
+    for (size_t urdf_index = 0; urdf_index < articulation_joint_names_.size(); ++urdf_index) {
       const size_t source_index = static_cast<size_t>(joint_source_indices_[urdf_index]);
-      double position = joint_signs_[urdf_index] * state_.joints.theta[source_index] +
+      double position = joint_signs_[urdf_index] * state_.theta[source_index] +
         joint_offsets_rad_[urdf_index];
       if (clip_joint_positions_) {
         position = std::clamp(
           position, -std::abs(joint_position_limit_rad_), std::abs(joint_position_limit_rad_));
       }
-      joint_state.name.push_back(kArticulationJointNames[urdf_index]);
+      joint_state.name.push_back(articulation_joint_names_[urdf_index]);
       joint_state.position.push_back(position);
       joint_state.velocity.push_back(
-        joint_signs_[urdf_index] * joint_velocity.theta_dot[source_index]);
+        joint_signs_[urdf_index] * joint_velocity[source_index]);
     }
     const double omega = cmd.vel.linear.x * screw_velocity_scale_;
-    for (size_t i = 0; i < kRotorJointNames.size(); ++i) {
+    for (size_t i = 0; i < rotor_joint_names_.size(); ++i) {
       const double rotor_omega = ((i % 2) == 0 ? 1.0 : -1.0) * omega;
       rotor_positions_[i] += rotor_omega * dt;
-      joint_state.name.push_back(kRotorJointNames[i]);
+      joint_state.name.push_back(rotor_joint_names_[i]);
       joint_state.position.push_back(rotor_positions_[i]);
       joint_state.velocity.push_back(rotor_omega);
     }
@@ -640,24 +605,19 @@ private:
     odometry.header.stamp = stamp;
     odometry.header.frame_id = world_frame_;
     odometry.child_frame_id = controller_base_frame_;
-    odometry.pose.pose.position.x = state_.head_position.x;
-    odometry.pose.pose.position.y = state_.head_position.y;
-    odometry.pose.pose.position.z = state_.head_position.z;
+    odometry.pose.pose.position.x = state_.head_position.x();
+    odometry.pose.pose.position.y = state_.head_position.y();
+    odometry.pose.pose.position.z = state_.head_position.z();
     odometry.pose.pose.orientation = odom_orientation;
-    const auto forward = amphix::column(state_.head_frame, 0);
-    const auto pitch_axis = amphix::column(state_.head_frame, 1);
-    const auto yaw_axis = amphix::column(state_.head_frame, 2);
-    odometry.twist.twist.linear.x = cmd.vel.linear.x * forward.x;
-    odometry.twist.twist.linear.y = cmd.vel.linear.x * forward.y;
-    odometry.twist.twist.linear.z = cmd.vel.linear.x * forward.z;
-    const auto omega_body = amphix::headBodyAngularVelocity(
+    const Eigen::Vector3d linear = cmd.vel.linear.x * state_.head_frame.col(0);
+    odometry.twist.twist.linear.x = linear.x();
+    odometry.twist.twist.linear.y = linear.y();
+    odometry.twist.twist.linear.z = linear.z();
+    const Eigen::Vector3d angular = state_.head_frame * amphix::headBodyAngularVelocity(
       cmd.vel.angular.y, cmd.vel.angular.z, state_.head_frame);
-    odometry.twist.twist.angular.x =
-      omega_body.x * forward.x + omega_body.y * pitch_axis.x + omega_body.z * yaw_axis.x;
-    odometry.twist.twist.angular.y =
-      omega_body.x * forward.y + omega_body.y * pitch_axis.y + omega_body.z * yaw_axis.y;
-    odometry.twist.twist.angular.z =
-      omega_body.x * forward.z + omega_body.y * pitch_axis.z + omega_body.z * yaw_axis.z;
+    odometry.twist.twist.angular.x = angular.x();
+    odometry.twist.twist.angular.y = angular.y();
+    odometry.twist.twist.angular.z = angular.z();
     pub_odom_->publish(odometry);
   }
 
@@ -668,8 +628,8 @@ private:
     msg.header.frame_id = "front_unit_following_controller_3d";
     const int32_t screw_vel = scaleToInt32(
       cmd.vel.linear.x * screw_velocity_scale_, 1.0, -joint_angle_limit_, joint_angle_limit_);
-    msg.units_cmd.resize(amphix::kNum3dJoints);
-    for (size_t joint = 0; joint < amphix::kNum3dJoints; ++joint) {
+    msg.units_cmd.resize(num_joints_);
+    for (size_t joint = 0; joint < num_joints_; ++joint) {
       auto & unit = msg.units_cmd[joint];
       unit.unit_id = static_cast<int32_t>(joint);
       unit.screw1_vel = screw_vel;
@@ -682,7 +642,8 @@ private:
 
   int32_t scaledJointAngle(size_t index) const
   {
-    const double value = index < state_.joints.theta.size() ? state_.joints.theta[index] : 0.0;
+    const double value =
+      static_cast<Eigen::Index>(index) < state_.theta.size() ? state_.theta[index] : 0.0;
     return scaleToInt32(value, joint_angle_scale_, -joint_angle_limit_, joint_angle_limit_);
   }
 
@@ -696,12 +657,20 @@ private:
   amphix::SimulationState3D state_;
   asr_sdm_control_msgs::msg::RobotCommand cmd_raw_{};
   asr_sdm_control_msgs::msg::RobotCommand cmd_cur_{};
-  amphix::JointVelocity3D latest_joint_velocity_{};
+  Eigen::VectorXd latest_joint_velocity_;
   asr_sdm_control_msgs::msg::RobotCommand last_mpc_cmd_{};
   bool have_last_mpc_cmd_{false};
   double mpc_max_linear_accel_{1.0};
   double mpc_max_angular_accel_{4.0};
-  std::array<double, kRotorJointNames.size()> rotor_positions_{};
+
+  // num_links_ is configured, the other dimensions follow from it.
+  size_t num_links_{0};
+  size_t num_joints_{0};
+  size_t num_joint_dofs_{0};
+  size_t num_body_points_{0};
+  std::vector<std::string> articulation_joint_names_;
+  std::vector<std::string> rotor_joint_names_;
+  std::vector<double> rotor_positions_;
 
   std::string robot_cmd_topic_;
   std::string controller_state_topic_;
