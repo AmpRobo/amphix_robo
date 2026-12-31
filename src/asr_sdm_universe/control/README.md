@@ -16,7 +16,7 @@ libraries called by those nodes.
 
 | Package | Responsibility | Main products |
 |---|---|---|
-| [`asr_sdm_head_following_control`](asr_sdm_head_following_control/) | ROS-independent 2D and 3D head-following algorithms | `front_unit_following_controller_2d_core`, `front_unit_following_controller_3d_core` |
+| [`asr_sdm_head_following_control`](asr_sdm_head_following_control/) | ROS-independent 3D head-following algorithms | `front_unit_following_controller_3d_core` |
 | [`asr_sdm_kinematic_dynamic_model`](asr_sdm_kinematic_dynamic_model/) | Pinocchio kinematic/dynamic model and the retained legacy URDF dynamics utility | `asr_sdm_kinematic_model`, `pinocchio_dynamics_node` |
 | [`asr_sdm_control_manager`](asr_sdm_control_manager/) | ROS 2 topics, parameters, command handling, state integration, and robot-state publication | `asr_sdm_control_manager` |
 
@@ -85,7 +85,7 @@ neutral configuration (or `initial_joint_positions`).
 
 ### Packages that do not publish
 
-- `asr_sdm_head_following_control`: 2D/3D front-unit following libraries; optional demos are offline plots, not ROS nodes
+- `asr_sdm_head_following_control`: 3D front-unit following library; the optional demo is an offline plot, not a ROS node
 - Library part of `asr_sdm_kinematic_dynamic_model`: `AsrSdmKinematicModel`, called directly by the control manager
 
 ### Production interfaces
@@ -173,7 +173,7 @@ robot_cmd
 
 ### 不发布 topic 的包
 
-- `asr_sdm_head_following_control`：2D/3D 前端跟随算法库；可选 demo 是离线绘图，不是 ROS 节点
+- `asr_sdm_head_following_control`：3D 前端跟随算法库；可选 demo 是离线绘图，不是 ROS 节点
 - `asr_sdm_kinematic_dynamic_model` 的库部分：`AsrSdmKinematicModel`，被 control manager 直接调用
 
 ### 正式栈对外接口（最关键的 3 个）

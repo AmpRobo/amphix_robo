@@ -3,7 +3,7 @@
 <package format="3">
   <name>asr_sdm_head_following_control</name>
   <version>0.1.0</version>
-  <description>2D and 3D head-following control algorithms for the ASR-SDM robot.</description>
+  <description>3D head-following control algorithms for the ASR-SDM robot.</description>
   <maintainer email="micheal.wang@hotmail.com">Xiaoyu0601-Wang</maintainer>
   <license>Apache-2.0</license>
 
