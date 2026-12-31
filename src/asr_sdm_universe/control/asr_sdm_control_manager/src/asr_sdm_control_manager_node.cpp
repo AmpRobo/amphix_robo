@@ -6,6 +6,7 @@
 #include "asr_sdm_control_msgs/msg/robot_command.hpp"
 #include "asr_sdm_control_msgs/msg/unit_cmd.hpp"
 
+#include <Eigen/Geometry>
 #include <asr_sdm_log_collector/log_client.hpp>
 #include <geometry_msgs/msg/pose_with_covariance_stamped.hpp>
 #include <nav_msgs/msg/odometry.hpp>
@@ -73,43 +74,14 @@ int32_t scaleToInt32(double value, double scale, int32_t min_value, int32_t max_
   return static_cast<int32_t>(std::lround(clamped));
 }
 
-geometry_msgs::msg::Quaternion quaternionFromFrame(const amphix::Mat3 & frame)
+geometry_msgs::msg::Quaternion quaternionFromFrame(const Eigen::Matrix3d & frame)
 {
-  const double trace = frame.v[0][0] + frame.v[1][1] + frame.v[2][2];
+  const Eigen::Quaterniond orientation = Eigen::Quaterniond(frame).normalized();
   geometry_msgs::msg::Quaternion quaternion;
-  if (trace > 0.0) {
-    const double scale = 2.0 * std::sqrt(trace + 1.0);
-    quaternion.w = 0.25 * scale;
-    quaternion.x = (frame.v[2][1] - frame.v[1][2]) / scale;
-    quaternion.y = (frame.v[0][2] - frame.v[2][0]) / scale;
-    quaternion.z = (frame.v[1][0] - frame.v[0][1]) / scale;
-  } else if (frame.v[0][0] > frame.v[1][1] && frame.v[0][0] > frame.v[2][2]) {
-    const double scale = 2.0 * std::sqrt(1.0 + frame.v[0][0] - frame.v[1][1] - frame.v[2][2]);
-    quaternion.w = (frame.v[2][1] - frame.v[1][2]) / scale;
-    quaternion.x = 0.25 * scale;
-    quaternion.y = (frame.v[0][1] + frame.v[1][0]) / scale;
-    quaternion.z = (frame.v[0][2] + frame.v[2][0]) / scale;
-  } else if (frame.v[1][1] > frame.v[2][2]) {
-    const double scale = 2.0 * std::sqrt(1.0 + frame.v[1][1] - frame.v[0][0] - frame.v[2][2]);
-    quaternion.w = (frame.v[0][2] - frame.v[2][0]) / scale;
-    quaternion.x = (frame.v[0][1] + frame.v[1][0]) / scale;
-    quaternion.y = 0.25 * scale;
-    quaternion.z = (frame.v[1][2] + frame.v[2][1]) / scale;
-  } else {
-    const double scale = 2.0 * std::sqrt(1.0 + frame.v[2][2] - frame.v[0][0] - frame.v[1][1]);
-    quaternion.w = (frame.v[1][0] - frame.v[0][1]) / scale;
-    quaternion.x = (frame.v[0][2] + frame.v[2][0]) / scale;
-    quaternion.y = (frame.v[1][2] + frame.v[2][1]) / scale;
-    quaternion.z = 0.25 * scale;
-  }
-
-  const double norm = std::sqrt(
-    quaternion.x * quaternion.x + quaternion.y * quaternion.y +
-    quaternion.z * quaternion.z + quaternion.w * quaternion.w);
-  quaternion.x /= norm;
-  quaternion.y /= norm;
-  quaternion.z /= norm;
-  quaternion.w /= norm;
+  quaternion.x = orientation.x();
+  quaternion.y = orientation.y();
+  quaternion.z = orientation.z();
+  quaternion.w = orientation.w();
   return quaternion;
 }
 
@@ -361,14 +333,8 @@ private:
   void resetState(double x, double y, double z, double qx, double qy, double qz, double qw)
   {
     state_ = controller_->makeInitialState();
-    state_.head_position = {x, y, z};
-    state_.head_frame = {{
-      {1.0 - 2.0 * (qy * qy + qz * qz), 2.0 * (qx * qy - qz * qw),
-        2.0 * (qx * qz + qy * qw)},
-      {2.0 * (qx * qy + qz * qw), 1.0 - 2.0 * (qx * qx + qz * qz),
-        2.0 * (qy * qz - qx * qw)},
-      {2.0 * (qx * qz - qy * qw), 2.0 * (qy * qz + qx * qw),
-        1.0 - 2.0 * (qx * qx + qy * qy)}}};
+    state_.head_position = Eigen::Vector3d(x, y, z);
+    state_.head_frame = Eigen::Quaterniond(qw, qx, qy, qz).toRotationMatrix();
     cmd_raw_ = asr_sdm_control_msgs::msg::RobotCommand();
     cmd_cur_ = asr_sdm_control_msgs::msg::RobotCommand();
     latest_joint_velocity_ = zeroJointVelocity();
@@ -385,20 +351,11 @@ private:
 
   Eigen::VectorXd configurationFromState() const
   {
-    Eigen::Vector3d head_position(
-      state_.head_position.x, state_.head_position.y, state_.head_position.z);
-    Eigen::Matrix3d head_frame;
-    for (int row = 0; row < 3; ++row) {
-      for (int col = 0; col < 3; ++col) {
-        head_frame(row, col) = state_.head_frame.v[row][col];
-      }
-    }
-
     amphix::AsrSdmKinematicModel::JointVector theta(static_cast<Eigen::Index>(num_joint_dofs_));
     for (size_t i = 0; i < num_joint_dofs_; ++i) {
       theta[static_cast<int>(i)] = state_.joints.theta[i];
     }
-    return model_->toConfiguration(head_position, head_frame, theta);
+    return model_->toConfiguration(state_.head_position, state_.head_frame, theta);
   }
 
   Eigen::VectorXd velocityFromState(
@@ -410,27 +367,16 @@ private:
       theta_dot[static_cast<int>(i)] = joint_velocity.theta_dot[i];
     }
     // angular.y / angular.z are pitch / yaw Euler rates; the model integrates body-frame twist.
-    const amphix::Vec3 omega = amphix::headBodyAngularVelocity(
+    const Eigen::Vector3d omega = amphix::headBodyAngularVelocity(
       cmd.vel.angular.y, cmd.vel.angular.z, state_.head_frame);
-    return model_->toVelocity(cmd.vel.linear.x, omega.y, omega.z, theta_dot, omega.x);
+    return model_->toVelocity(cmd.vel.linear.x, omega.y(), omega.z(), theta_dot, omega.x());
   }
 
   void copyModelGeometryToState()
   {
-    const auto points = model_->computeBodyPoints();
-    const auto frames = model_->computeLinkFrames();
-    for (size_t point = 0; point < num_body_points_; ++point) {
-      state_.body_points[point] = {points[point].x(), points[point].y(), points[point].z()};
-    }
-    for (size_t link = 0; link < num_links_; ++link) {
-      for (int row = 0; row < 3; ++row) {
-        for (int col = 0; col < 3; ++col) {
-          state_.link_frames[link].v[row][col] = frames[link](row, col);
-        }
-      }
-      state_.link_axes[link] = {
-        frames[link](0, 0), frames[link](1, 0), frames[link](2, 0)};
-    }
+    state_.body_points = model_->computeBodyPoints();
+    state_.link_frames = model_->computeLinkFrames();
+    state_.link_axes = amphix::linkAxes(state_.link_frames);
   }
 
   void refreshModelState(
@@ -450,16 +396,8 @@ private:
     const Eigen::VectorXd v = velocityFromState(cmd, joint_velocity);
     const Eigen::VectorXd q_next = model_->integrateConfiguration(q, v, dt);
 
-    Eigen::Vector3d head_position;
-    Eigen::Matrix3d head_frame;
     amphix::AsrSdmKinematicModel::JointVector theta;
-    model_->fromConfiguration(q_next, head_position, head_frame, theta);
-    state_.head_position = {head_position.x(), head_position.y(), head_position.z()};
-    for (int row = 0; row < 3; ++row) {
-      for (int col = 0; col < 3; ++col) {
-        state_.head_frame.v[row][col] = head_frame(row, col);
-      }
-    }
+    model_->fromConfiguration(q_next, state_.head_position, state_.head_frame, theta);
     for (size_t i = 0; i < num_joint_dofs_; ++i) {
       state_.joints.theta[i] = theta[static_cast<int>(i)];
     }
@@ -485,7 +423,7 @@ private:
     }
     last_control_time_ = current_time;
     double diagnostic_mpc_ms = 0.0;
-    amphix::Vec3 diagnostic_error{};
+    Eigen::Vector3d diagnostic_error = Eigen::Vector3d::Zero();
     asr_sdm_control_msgs::msg::RobotCommand diagnostic_mpc_output{};
     asr_sdm_control_msgs::msg::RobotCommand diagnostic_rate_output{};
     bool diagnostic_applied = false;
@@ -514,9 +452,9 @@ private:
     const double ref_speed = std::hypot(
       cmd_raw_.velocity.x, cmd_raw_.velocity.y, cmd_raw_.velocity.z);
     const double position_error = std::hypot(
-      cmd_raw_.position.x - state_.head_position.x,
-      cmd_raw_.position.y - state_.head_position.y,
-      cmd_raw_.position.z - state_.head_position.z);
+      cmd_raw_.position.x - state_.head_position.x(),
+      cmd_raw_.position.y - state_.head_position.y(),
+      cmd_raw_.position.z - state_.head_position.z());
     constexpr double kPlannerMotionEps = 1.0e-3;
     constexpr double kPositionErrorThreshold = 0.05;  // 5cm error threshold
     const bool planner_motion_active =
@@ -566,7 +504,8 @@ private:
         last_compensation_log_ = now;
         SPDLOG_INFO(
           "grampc compensation e=({:.3f},{:.3f},{:.3f}) v={:.3f} wy={:.3f} wz={:.3f}",
-          compensated.position_error.x, compensated.position_error.y, compensated.position_error.z,
+          compensated.position_error.x(), compensated.position_error.y(),
+          compensated.position_error.z(),
           robot_cmd.vel.linear.x, robot_cmd.vel.angular.y, robot_cmd.vel.angular.z);
       }
     } else {
@@ -595,7 +534,7 @@ private:
         "e=({:.4f},{:.4f},{:.4f}) raw=({:.3f},{:.3f},{:.3f}) "
         "rate=({:.3f},{:.3f},{:.3f}) final=({:.3f},{:.3f},{:.3f})",
         dt, diagnostic_mpc_ms, callback_ms, diagnostic_applied,
-        diagnostic_error.x, diagnostic_error.y, diagnostic_error.z,
+        diagnostic_error.x(), diagnostic_error.y(), diagnostic_error.z(),
         diagnostic_mpc_output.vel.linear.x, diagnostic_mpc_output.vel.angular.y,
         diagnostic_mpc_output.vel.angular.z,
         diagnostic_rate_output.vel.linear.x, diagnostic_rate_output.vel.angular.y,
@@ -616,14 +555,14 @@ private:
     std_msgs::msg::Float64MultiArray msg;
     msg.data.resize(points_offset + 3 * num_body_points_, 0.0);
     msg.data[0] = state_.time;
-    msg.data[1] = state_.head_position.x;
-    msg.data[2] = state_.head_position.y;
-    msg.data[3] = state_.head_position.z;
+    msg.data[1] = state_.head_position.x();
+    msg.data[2] = state_.head_position.y();
+    msg.data[3] = state_.head_position.z();
 
     size_t index = 4;
-    for (size_t row = 0; row < 3; ++row) {
-      for (size_t col = 0; col < 3; ++col) {
-        msg.data[index++] = state_.head_frame.v[row][col];
+    for (int row = 0; row < 3; ++row) {
+      for (int col = 0; col < 3; ++col) {
+        msg.data[index++] = state_.head_frame(row, col);
       }
     }
     msg.data[13] = cmd.vel.linear.x;
@@ -634,9 +573,9 @@ private:
       msg.data[theta_dot_offset + i] = joint_velocity.theta_dot[i];
     }
     for (size_t point = 0; point < num_body_points_; ++point) {
-      msg.data[points_offset + 3 * point] = state_.body_points[point].x;
-      msg.data[points_offset + 3 * point + 1] = state_.body_points[point].y;
-      msg.data[points_offset + 3 * point + 2] = state_.body_points[point].z;
+      msg.data[points_offset + 3 * point] = state_.body_points[point].x();
+      msg.data[points_offset + 3 * point + 1] = state_.body_points[point].y();
+      msg.data[points_offset + 3 * point + 2] = state_.body_points[point].z();
     }
     pub_controller_state_->publish(msg);
   }
@@ -680,24 +619,19 @@ private:
     odometry.header.stamp = stamp;
     odometry.header.frame_id = world_frame_;
     odometry.child_frame_id = controller_base_frame_;
-    odometry.pose.pose.position.x = state_.head_position.x;
-    odometry.pose.pose.position.y = state_.head_position.y;
-    odometry.pose.pose.position.z = state_.head_position.z;
+    odometry.pose.pose.position.x = state_.head_position.x();
+    odometry.pose.pose.position.y = state_.head_position.y();
+    odometry.pose.pose.position.z = state_.head_position.z();
     odometry.pose.pose.orientation = odom_orientation;
-    const auto forward = amphix::column(state_.head_frame, 0);
-    const auto pitch_axis = amphix::column(state_.head_frame, 1);
-    const auto yaw_axis = amphix::column(state_.head_frame, 2);
-    odometry.twist.twist.linear.x = cmd.vel.linear.x * forward.x;
-    odometry.twist.twist.linear.y = cmd.vel.linear.x * forward.y;
-    odometry.twist.twist.linear.z = cmd.vel.linear.x * forward.z;
-    const auto omega_body = amphix::headBodyAngularVelocity(
+    const Eigen::Vector3d linear = cmd.vel.linear.x * state_.head_frame.col(0);
+    odometry.twist.twist.linear.x = linear.x();
+    odometry.twist.twist.linear.y = linear.y();
+    odometry.twist.twist.linear.z = linear.z();
+    const Eigen::Vector3d angular = state_.head_frame * amphix::headBodyAngularVelocity(
       cmd.vel.angular.y, cmd.vel.angular.z, state_.head_frame);
-    odometry.twist.twist.angular.x =
-      omega_body.x * forward.x + omega_body.y * pitch_axis.x + omega_body.z * yaw_axis.x;
-    odometry.twist.twist.angular.y =
-      omega_body.x * forward.y + omega_body.y * pitch_axis.y + omega_body.z * yaw_axis.y;
-    odometry.twist.twist.angular.z =
-      omega_body.x * forward.z + omega_body.y * pitch_axis.z + omega_body.z * yaw_axis.z;
+    odometry.twist.twist.angular.x = angular.x();
+    odometry.twist.twist.angular.y = angular.y();
+    odometry.twist.twist.angular.z = angular.z();
     pub_odom_->publish(odometry);
   }
 

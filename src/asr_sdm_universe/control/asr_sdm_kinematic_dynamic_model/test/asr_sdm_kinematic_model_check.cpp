@@ -1,6 +1,7 @@
 #include "asr_sdm_head_following_control/front_unit_following_controller_3d.hpp"
 #include "asr_sdm_kinematic_dynamic_model/asr_sdm_kinematic_model.hpp"
 
+#include <Eigen/Geometry>
 #include <pinocchio/algorithm/joint-configuration.hpp>
 
 #include <algorithm>
@@ -27,22 +28,6 @@ asr_sdm_control_msgs::msg::RobotCommand makeRobotCommand(
   cmd.vel.angular.y = pitch_rate;
   cmd.vel.angular.z = yaw_rate;
   return cmd;
-}
-
-Eigen::Vector3d toEigen(const amphix::Vec3 & v)
-{
-  return Eigen::Vector3d(v.x, v.y, v.z);
-}
-
-Eigen::Matrix3d toEigen(const amphix::Mat3 & m)
-{
-  Eigen::Matrix3d out;
-  for (int row = 0; row < 3; ++row) {
-    for (int col = 0; col < 3; ++col) {
-      out(row, col) = m.v[static_cast<size_t>(row)][static_cast<size_t>(col)];
-    }
-  }
-  return out;
 }
 
 BodyModel::JointVector toEigen(const std::vector<double> & theta)
@@ -83,36 +68,36 @@ amphix::FrontUnitController3DParameters makeControllerParameters(
 Eigen::VectorXd configurationFor(const BodyModel & body_model, const amphix::SimulationState3D & state)
 {
   return body_model.toConfiguration(
-    toEigen(state.head_position), toEigen(state.head_frame), toEigen(state.joints.theta));
+    state.head_position, state.head_frame, toEigen(state.joints.theta));
 }
 
 double maxPointError(
-  const std::vector<amphix::Vec3> & expected, const std::vector<Eigen::Vector3d> & actual)
+  const std::vector<Eigen::Vector3d> & expected, const std::vector<Eigen::Vector3d> & actual)
 {
   if (expected.size() != actual.size()) {
     throw std::runtime_error("body point count mismatch");
   }
   double error = 0.0;
   for (size_t point = 0; point < expected.size(); ++point) {
-    error = std::max(error, (toEigen(expected[point]) - actual[point]).norm());
+    error = std::max(error, (expected[point] - actual[point]).norm());
   }
   return error;
 }
 
 double maxFrameError(
-  const std::vector<amphix::Mat3> & expected, const std::vector<Eigen::Matrix3d> & actual)
+  const std::vector<Eigen::Matrix3d> & expected, const std::vector<Eigen::Matrix3d> & actual)
 {
   if (expected.size() != actual.size()) {
     throw std::runtime_error("link count mismatch");
   }
   double error = 0.0;
   for (size_t link = 0; link < expected.size(); ++link) {
-    error = std::max(error, (toEigen(expected[link]) - actual[link]).cwiseAbs().maxCoeff());
+    error = std::max(error, (expected[link] - actual[link]).cwiseAbs().maxCoeff());
   }
   return error;
 }
 
-amphix::Mat3 randomFrame(std::mt19937 & rng)
+Eigen::Matrix3d randomFrame(std::mt19937 & rng)
 {
   std::normal_distribution<double> normal(0.0, 1.0);
   Eigen::Quaterniond orientation(normal(rng), normal(rng), normal(rng), normal(rng));
@@ -121,14 +106,7 @@ amphix::Mat3 randomFrame(std::mt19937 & rng)
   }
   orientation.normalize();
 
-  const Eigen::Matrix3d rotation = orientation.toRotationMatrix();
-  amphix::Mat3 out{};
-  for (int row = 0; row < 3; ++row) {
-    for (int col = 0; col < 3; ++col) {
-      out.v[static_cast<size_t>(row)][static_cast<size_t>(col)] = rotation(row, col);
-    }
-  }
-  return out;
+  return orientation.toRotationMatrix();
 }
 
 void printModelSummary(const BodyModel & body_model)
@@ -160,8 +138,8 @@ bool checkRandomConfigurations(BodyModel & body_model)
   double frame_error = 0.0;
 
   for (int trial = 0; trial < 5000; ++trial) {
-    const amphix::Vec3 head_position{position(rng), position(rng), position(rng)};
-    const amphix::Mat3 head_frame = randomFrame(rng);
+    const Eigen::Vector3d head_position{position(rng), position(rng), position(rng)};
+    const Eigen::Matrix3d head_frame = randomFrame(rng);
     std::vector<double> theta(body_model.numJointDofs());
     for (auto & value : theta) {
       value = angle(rng);
@@ -173,7 +151,7 @@ bool checkRandomConfigurations(BodyModel & body_model)
       amphix::bodyPoints(head_position, expected_axes, body_model.parameters().link_length);
 
     body_model.updateKinematics(
-      body_model.toConfiguration(toEigen(head_position), toEigen(head_frame), toEigen(theta)));
+      body_model.toConfiguration(head_position, head_frame, toEigen(theta)));
 
     point_error =
       std::max(point_error, maxPointError(expected_points, body_model.computeBodyPoints()));

@@ -55,19 +55,6 @@ std::vector<Vec3> bend(double before, double radius, double angle, double after,
   return way;
 }
 
-amphix::Mat3 toController(const Mat3 & m)
-{
-  amphix::Mat3 out{};
-  for (int r = 0; r < 3; ++r) {
-    for (int c = 0; c < 3; ++c) {
-      out.v[r][c] = m(r, c);
-    }
-  }
-  return out;
-}
-
-Vec3 fromController(const amphix::Vec3 & v) { return Vec3(v.x, v.y, v.z); }
-
 FrontUnitController3DParameters controllerParams()
 {
   FrontUnitController3DParameters p{};
@@ -142,7 +129,7 @@ TEST(BodyModel, JointsFollowAsUnderTheController)
   for (int k = 0; k < 200; ++k) {
     const Mat3 frame = rotation(3.0 * angle(rng), angle(rng));
     SimulationState3D state = controller.makeInitialState();
-    state.head_frame = toController(frame);
+    state.head_frame = frame;
     JointAngles angles;
     for (double & theta : state.joints.theta) {
       theta = angle(rng);
@@ -153,8 +140,8 @@ TEST(BodyModel, JointsFollowAsUnderTheController)
     cmd.vel.angular.y = rate(rng);
     cmd.vel.angular.z = rate(rng);
     const JointVelocity3D expected = controller.computeJointVelocity(cmd, state);
-    const Vec3 omega = frame * fromController(headBodyAngularVelocity(
-        cmd.vel.angular.y, cmd.vel.angular.z, state.head_frame));
+    const Vec3 omega = frame * headBodyAngularVelocity(
+      cmd.vel.angular.y, cmd.vel.angular.z, state.head_frame);
     const JointAngles change = model.follow(frame, angles, 0.4 * frame.col(0), omega);
     for (std::size_t i = 0; i < change.size(); ++i) {
       EXPECT_NEAR(change[i], -expected.theta_dot[i], 1e-9) << "case " << k << " angle " << i;
@@ -168,7 +155,7 @@ TEST(BodyModel, PredictsTheJointAnglesOfADrive)
 {
   const FrontUnitFollowingController3D controller(controllerParams());
   SimulationState3D state = controller.makeInitialState();
-  std::vector<Vec3> head{fromController(state.head_position)};
+  std::vector<Vec3> head{state.head_position};
   std::vector<double> arc{0.0};
   std::vector<std::vector<double>> theta{std::vector<double>(6, 0.0)};
   constexpr double kStep = 0.005;
@@ -188,7 +175,7 @@ TEST(BodyModel, PredictsTheJointAnglesOfADrive)
     const Vec3 position = head.back() + cmd.vel.linear.x * kStep * rotation(yaw, pitch).col(0);
     yaw += cmd.vel.angular.z * kStep;
     pitch += cmd.vel.angular.y * kStep;
-    state.head_frame = toController(rotation(yaw, pitch));
+    state.head_frame = rotation(yaw, pitch);
     head.push_back(position);
     arc.push_back(arc.back() + (head.back() - head[head.size() - 2]).norm());
     theta.emplace_back(state.joints.theta.begin(), state.joints.theta.end());

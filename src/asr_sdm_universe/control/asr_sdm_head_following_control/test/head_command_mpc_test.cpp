@@ -1,5 +1,7 @@
 #include "asr_sdm_head_following_control/head_command_mpc.hpp"
 
+#include <Eigen/Core>
+
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
@@ -65,7 +67,7 @@ int main()
   require(catch_up.command.vel.linear.x > ff.vel.linear.x, "positive along-track error should raise v");
   require(catch_up.command.vel.linear.x <= params.max_linear_velocity + 1.0e-9, "v within limits");
   require(
-    catch_up.position_error.x > 0.3 && std::abs(catch_up.position_error.y) < 1.0e-9,
+    catch_up.position_error.x() > 0.3 && std::abs(catch_up.position_error.y()) < 1.0e-9,
     "position error should match desired minus head");
 
   const auto small = makePlanningCommand(0.05, 0.0, 0.0, 0.1, 0.0, 0.0);
@@ -93,13 +95,13 @@ int main()
   {
     const double yaw_rate = 0.4;
     const double pitch_rate = -0.2;
-    const amphix::Mat3 pitched = amphix::multiply(amphix::rotationZ(0.3), amphix::rotationY(0.6));
-    const amphix::Vec3 body = amphix::headBodyAngularVelocity(pitch_rate, yaw_rate, pitched);
-    const amphix::Vec3 world = amphix::multiply(pitched, body);
-    require(std::abs(world.z - yaw_rate) < 1.0e-9, "world yaw rate must equal commanded yaw rate");
-    require(std::abs(body.y - pitch_rate) < 1.0e-9, "body y rate must equal commanded pitch rate");
+    const Eigen::Matrix3d pitched = amphix::rotationZ(0.3) * amphix::rotationY(0.6);
+    const Eigen::Vector3d body = amphix::headBodyAngularVelocity(pitch_rate, yaw_rate, pitched);
+    const Eigen::Vector3d world = pitched * body;
+    require(std::abs(world.z() - yaw_rate) < 1.0e-9, "world yaw rate must equal commanded yaw rate");
+    require(std::abs(body.y() - pitch_rate) < 1.0e-9, "body y rate must equal commanded pitch rate");
     // Turn rate perpendicular to the heading is what the curvature limit constrains.
-    const double perp = std::hypot(body.y, body.z);
+    const double perp = std::hypot(body.y(), body.z());
     const double expected = std::sqrt(
       pitch_rate * pitch_rate + std::pow(std::cos(0.6) * yaw_rate, 2));
     require(std::abs(perp - expected) < 1.0e-9, "perpendicular rate must match curvature measure");
@@ -108,6 +110,6 @@ int main()
   std::cout << "head_command_mpc_test passed: v_ff=" << ff.vel.linear.x
             << " v_mpc_large=" << catch_up.command.vel.linear.x
             << " v_mpc_small=" << small_out.command.vel.linear.x
-            << " e_x=" << catch_up.position_error.x << std::endl;
+            << " e_x=" << catch_up.position_error.x() << std::endl;
   return 0;
 }

@@ -5,6 +5,8 @@
 
 #include "asr_sdm_control_msgs/msg/robot_command.hpp"
 
+#include <Eigen/Core>
+
 #include <memory>
 
 namespace amphix
@@ -38,7 +40,7 @@ struct HeadCommandMPCParameters
 struct HeadCommandMPCResult
 {
   asr_sdm_control_msgs::msg::RobotCommand command{};
-  Vec3 position_error{};
+  Eigen::Vector3d position_error = Eigen::Vector3d::Zero();
   bool applied{false};
 };
 

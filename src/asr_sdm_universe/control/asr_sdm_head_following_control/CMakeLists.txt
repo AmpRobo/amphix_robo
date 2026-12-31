@@ -11,6 +11,7 @@ endif()
 
 find_package(ament_cmake REQUIRED)
 find_package(asr_sdm_control_msgs REQUIRED)
+find_package(Eigen3 REQUIRED)
 find_package(grampc REQUIRED)
 
 option(BUILD_CONTROLLER_DEMOS "Build the controller plotting demos" OFF)
@@ -31,6 +32,7 @@ target_include_directories(front_unit_following_controller_3d_core PUBLIC
   $<INSTALL_INTERFACE:include>
 )
 target_link_libraries(front_unit_following_controller_3d_core PUBLIC
+  Eigen3::Eigen
   ${asr_sdm_control_msgs_TARGETS}
 )
 
@@ -66,7 +68,7 @@ install(DIRECTORY include/
 )
 
 ament_export_targets(asr_sdm_head_following_control_targets HAS_LIBRARY_TARGET)
-ament_export_dependencies(asr_sdm_control_msgs grampc)
+ament_export_dependencies(asr_sdm_control_msgs Eigen3 grampc)
 
 if(BUILD_CONTROLLER_DEMOS)
   find_package(Python3 REQUIRED COMPONENTS Interpreter Development NumPy)

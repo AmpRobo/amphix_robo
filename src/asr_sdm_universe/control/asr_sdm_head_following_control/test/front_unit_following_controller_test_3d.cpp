@@ -1,5 +1,6 @@
 #include "asr_sdm_head_following_control/front_unit_following_controller_3d.hpp"
 
+#include <Eigen/Core>
 #include <matplot/matplot.h>
 
 #include <algorithm>
@@ -74,7 +75,7 @@ bool has_nonzero_yaw_command(const std::vector<OfflineHeadCommand3D> & commands)
 }
 
 std::vector<double> values_for_point(
-  const std::vector<std::vector<amphix::Vec3>> & samples, size_t point,
+  const std::vector<std::vector<Eigen::Vector3d>> & samples, size_t point,
   char axis, size_t max_count = 0)
 {
   std::vector<double> values;
@@ -83,27 +84,27 @@ std::vector<double> values_for_point(
   for (size_t i = start; i < samples.size(); ++i) {
     const auto & sample = samples[i];
     if (axis == 'x') {
-      values.push_back(sample[point].x);
+      values.push_back(sample[point].x());
     } else if (axis == 'y') {
-      values.push_back(sample[point].y);
+      values.push_back(sample[point].y());
     } else {
-      values.push_back(sample[point].z);
+      values.push_back(sample[point].z());
     }
   }
   return values;
 }
 
 std::array<std::vector<double>, 3> values_for_body(
-  const std::vector<amphix::Vec3> & body)
+  const std::vector<Eigen::Vector3d> & body)
 {
   std::array<std::vector<double>, 3> values;
   for (auto & axis_values : values) {
     axis_values.reserve(body.size());
   }
   for (const auto & p : body) {
-    values[0].push_back(p.x);
-    values[1].push_back(p.y);
-    values[2].push_back(p.z);
+    values[0].push_back(p.x());
+    values[1].push_back(p.y());
+    values[2].push_back(p.z());
   }
   return values;
 }
@@ -118,20 +119,16 @@ void update_line3(
 }
 
 std::array<std::array<double, 2>, 3> body_history_limits(
-  const std::vector<std::vector<amphix::Vec3>> & samples,
-  const std::vector<amphix::Vec3> & initial_points, size_t max_count,
+  const std::vector<std::vector<Eigen::Vector3d>> & samples,
+  const std::vector<Eigen::Vector3d> & initial_points, size_t max_count,
   double margin)
 {
-  amphix::Vec3 min_value = initial_points[0];
-  amphix::Vec3 max_value = initial_points[0];
+  Eigen::Vector3d min_value = initial_points[0];
+  Eigen::Vector3d max_value = initial_points[0];
 
-  auto expand = [&](const amphix::Vec3 & p) {
-    min_value.x = std::min(min_value.x, p.x);
-    min_value.y = std::min(min_value.y, p.y);
-    min_value.z = std::min(min_value.z, p.z);
-    max_value.x = std::max(max_value.x, p.x);
-    max_value.y = std::max(max_value.y, p.y);
-    max_value.z = std::max(max_value.z, p.z);
+  auto expand = [&](const Eigen::Vector3d & p) {
+    min_value = min_value.cwiseMin(p);
+    max_value = max_value.cwiseMax(p);
   };
 
   for (const auto & p : initial_points) {
@@ -152,9 +149,9 @@ std::array<std::array<double, 2>, 3> body_history_limits(
   };
 
   return {
-    axis_limits(min_value.x, max_value.x),
-    axis_limits(min_value.y, max_value.y),
-    axis_limits(min_value.z, max_value.z)};
+    axis_limits(min_value.x(), max_value.x()),
+    axis_limits(min_value.y(), max_value.y()),
+    axis_limits(min_value.z(), max_value.z())};
 }
 
 void append_joint_history(
@@ -184,7 +181,7 @@ double rms_lagged_difference(
 }
 
 SpatialRms lagged_spatial_rms(
-  const std::vector<std::vector<amphix::Vec3>> & samples,
+  const std::vector<std::vector<Eigen::Vector3d>> & samples,
   size_t reference_point, size_t follower_point, size_t lag_steps, size_t start_index = 0)
 {
   if (samples.size() <= lag_steps) {
@@ -197,10 +194,11 @@ SpatialRms lagged_spatial_rms(
   size_t count = 0;
   const size_t first = std::max(lag_steps, start_index);
   for (size_t i = first; i < samples.size(); ++i) {
-    const amphix::Vec3 error = samples[i][follower_point] - samples[i - lag_steps][reference_point];
-    xyz_sum += amphix::dot(error, error);
-    xy_sum += error.x * error.x + error.y * error.y;
-    z_sum += error.z * error.z;
+    const Eigen::Vector3d error =
+      samples[i][follower_point] - samples[i - lag_steps][reference_point];
+    xyz_sum += error.squaredNorm();
+    xy_sum += error.head<2>().squaredNorm();
+    z_sum += error.z() * error.z();
     ++count;
   }
   if (count == 0) {
@@ -213,18 +211,18 @@ SpatialRms lagged_spatial_rms(
 }
 
 std::vector<double> lagged_spatial_error_history(
-  const std::vector<std::vector<amphix::Vec3>> & samples,
+  const std::vector<std::vector<Eigen::Vector3d>> & samples,
   size_t reference_point, size_t follower_point, size_t lag_steps)
 {
   std::vector<double> errors(samples.size(), 0.0);
   for (size_t i = lag_steps; i < samples.size(); ++i) {
-    errors[i] = amphix::norm(samples[i][follower_point] - samples[i - lag_steps][reference_point]);
+    errors[i] = (samples[i][follower_point] - samples[i - lag_steps][reference_point]).norm();
   }
   return errors;
 }
 
 double max_lagged_spatial_error(
-  const std::vector<std::vector<amphix::Vec3>> & samples,
+  const std::vector<std::vector<Eigen::Vector3d>> & samples,
   size_t reference_point, size_t follower_point, size_t lag_steps)
 {
   if (samples.size() <= lag_steps) {
@@ -235,23 +233,23 @@ double max_lagged_spatial_error(
   for (size_t i = lag_steps; i < samples.size(); ++i) {
     max_error = std::max(
       max_error,
-      amphix::norm(samples[i][follower_point] - samples[i - lag_steps][reference_point]));
+      (samples[i][follower_point] - samples[i - lag_steps][reference_point]).norm());
   }
   return max_error;
 }
 
 std::vector<double> cumulative_path_distance(
-  const std::vector<std::vector<amphix::Vec3>> & samples, size_t point)
+  const std::vector<std::vector<Eigen::Vector3d>> & samples, size_t point)
 {
   std::vector<double> distances(samples.size(), 0.0);
   for (size_t i = 1; i < samples.size(); ++i) {
-    distances[i] = distances[i - 1] + amphix::norm(samples[i][point] - samples[i - 1][point]);
+    distances[i] = distances[i - 1] + (samples[i][point] - samples[i - 1][point]).norm();
   }
   return distances;
 }
 
-amphix::Vec3 interpolate_point_at_distance(
-  const std::vector<std::vector<amphix::Vec3>> & samples,
+Eigen::Vector3d interpolate_point_at_distance(
+  const std::vector<std::vector<Eigen::Vector3d>> & samples,
   const std::vector<double> & distances, size_t point, double target_distance, size_t upper_index)
 {
   size_t hi = std::min(upper_index, distances.size() - 1);
@@ -269,7 +267,7 @@ amphix::Vec3 interpolate_point_at_distance(
 }
 
 SpatialPathLagRms path_lagged_spatial_rms(
-  const std::vector<std::vector<amphix::Vec3>> & samples,
+  const std::vector<std::vector<Eigen::Vector3d>> & samples,
   size_t reference_point, size_t follower_point, double lag_distance, size_t start_index = 1)
 {
   if (samples.size() < 2 || lag_distance <= 0.0) {
@@ -287,12 +285,12 @@ SpatialPathLagRms path_lagged_spatial_rms(
       continue;
     }
 
-    const amphix::Vec3 reference = interpolate_point_at_distance(
+    const Eigen::Vector3d reference = interpolate_point_at_distance(
       samples, distances, reference_point, distances[i] - lag_distance, i);
-    const amphix::Vec3 error = samples[i][follower_point] - reference;
-    xyz_sum += amphix::dot(error, error);
-    xy_sum += error.x * error.x + error.y * error.y;
-    z_sum += error.z * error.z;
+    const Eigen::Vector3d error = samples[i][follower_point] - reference;
+    xyz_sum += error.squaredNorm();
+    xy_sum += error.head<2>().squaredNorm();
+    z_sum += error.z() * error.z();
     ++count;
   }
 
@@ -307,23 +305,23 @@ SpatialPathLagRms path_lagged_spatial_rms(
     count};
 }
 
-double max_abs_z_extent(const std::vector<std::vector<amphix::Vec3>> & samples)
+double max_abs_z_extent(const std::vector<std::vector<Eigen::Vector3d>> & samples)
 {
   double max_z = 0.0;
   for (const auto & sample : samples) {
     for (const auto & p : sample) {
-      max_z = std::max(max_z, std::abs(p.z));
+      max_z = std::max(max_z, std::abs(p.z()));
     }
   }
   return max_z;
 }
 
-std::vector<double> adjacent_axis_angles(const std::vector<amphix::Mat3> & link_frames)
+std::vector<double> adjacent_axis_angles(const std::vector<Eigen::Matrix3d> & link_frames)
 {
   const auto axes = amphix::linkAxes(link_frames);
   std::vector<double> angles(amphix::jointCount(axes.size()));
   for (size_t i = 0; i < angles.size(); ++i) {
-    angles[i] = std::acos(std::clamp(amphix::dot(axes[i], axes[i + 1]), -1.0, 1.0));
+    angles[i] = std::acos(std::clamp(axes[i].dot(axes[i + 1]), -1.0, 1.0));
   }
   return angles;
 }
@@ -363,7 +361,7 @@ int main()
 
   std::vector<std::vector<double>> theta_history(amphix::jointDofCount(num_links));
   std::vector<double> time_history;
-  std::vector<std::vector<amphix::Vec3>> body_history;
+  std::vector<std::vector<Eigen::Vector3d>> body_history;
   std::vector<double> v_history;
   std::vector<double> pitch_rate_history;
   std::vector<double> yaw_rate_history;
@@ -644,7 +642,7 @@ int main()
     const double arc_radius = arc_v / arc_yaw_rate;
     const double arc_lag = 2.0 * arc_radius * std::asin(link_length / (2.0 * arc_radius));
     const auto arc_cmd = makeRobotCommand(arc_v, 0.0, arc_yaw_rate);
-    std::vector<std::vector<amphix::Vec3>> arc_samples;
+    std::vector<std::vector<Eigen::Vector3d>> arc_samples;
     arc_samples.reserve(arc_steps);
 
     for (size_t k = 0; k < arc_steps; ++k) {
@@ -751,7 +749,7 @@ int main()
       p.damping = lam;
       amphix::FrontUnitFollowingController3D ctrl(p);
       amphix::SimulationState3D st = ctrl.makeInitialState();
-      std::vector<std::vector<amphix::Vec3>> samples;
+      std::vector<std::vector<Eigen::Vector3d>> samples;
       samples.reserve(arc_steps);
       for (size_t k = 0; k < arc_steps; ++k) {
         ctrl.step(arc_cmd, arc_dt, st);
@@ -785,7 +783,7 @@ int main()
       arc_params.max_curvature = 2.0;
       amphix::FrontUnitFollowingController3D ctrl(arc_params);
       amphix::SimulationState3D st = ctrl.makeInitialState();
-      std::vector<std::vector<amphix::Vec3>> samples;
+      std::vector<std::vector<Eigen::Vector3d>> samples;
       samples.reserve(arc_steps);
       const auto cmd = makeRobotCommand(velocity, 0.0, arc_yaw_rate);
       const double radius = std::abs(velocity / arc_yaw_rate);
@@ -848,7 +846,7 @@ int main()
     bool stable = true;
     for (size_t k = 0; k < limit_steps; ++k) {
       controller.step(limit_cmd, limit_dt, limit_state);
-      const double tail_norm = amphix::norm(limit_state.body_points[4]);
+      const double tail_norm = limit_state.body_points[4].norm();
 
       // 检查所有关节角在限位内
       for (size_t j = 0; j < num_joints; ++j) {
@@ -863,7 +861,7 @@ int main()
     // 验证所有点在合理范围（不 NaN、不无限）
     bool all_finite = true;
     for (const auto & pt : limit_state.body_points) {
-      all_finite = all_finite && std::isfinite(pt.x) && std::isfinite(pt.y) && std::isfinite(pt.z);
+      all_finite = all_finite && pt.allFinite();
     }
 
     const bool limit_ok = stable && all_finite;
@@ -890,7 +888,7 @@ int main()
     table_params.damping = 0.0;
     amphix::FrontUnitFollowingController3D table_ctrl(table_params);
     amphix::SimulationState3D table_hist_state = table_ctrl.makeInitialState();
-    std::vector<std::vector<amphix::Vec3>> table_samples;
+    std::vector<std::vector<Eigen::Vector3d>> table_samples;
     for (size_t k = 0; k < table_steps; ++k) {
       const double t = k * table_dt;
       const double yaw_rate = -table_omega_0 * std::cos(table_curvature_lambda * pi_value * t / 60.0);
