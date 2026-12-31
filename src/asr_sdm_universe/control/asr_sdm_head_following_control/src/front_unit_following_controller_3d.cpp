@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
+#include <string>
 
 namespace amphix
 {
@@ -152,33 +154,33 @@ Vec3 headBodyAngularVelocity(double pitch_rate, double yaw_rate, const Mat3 & fr
   return {-yaw_rate * std::sin(pitch), pitch_rate, yaw_rate * std::cos(pitch)};
 }
 
-std::array<Mat3, kNum3dLinks> linkFrames(
-  const Mat3 & head_frame, const std::array<double, kNum3dJointDofs> & theta)
+std::vector<Mat3> linkFrames(const Mat3 & head_frame, const std::vector<double> & theta)
 {
-  std::array<Mat3, kNum3dLinks> frames{};
+  const size_t num_joints = theta.size() / 2;
+  std::vector<Mat3> frames(num_joints + 1);
   frames[0] = head_frame;
-  for (size_t i = 0; i < kNum3dJoints; ++i) {
+  for (size_t i = 0; i < num_joints; ++i) {
     frames[i + 1] =
       multiply(multiply(frames[i], rotationZ(-theta[yawIndex(i)])), rotationY(-theta[pitchIndex(i)]));
   }
   return frames;
 }
 
-std::array<Vec3, kNum3dLinks> linkAxes(const std::array<Mat3, kNum3dLinks> & frames)
+std::vector<Vec3> linkAxes(const std::vector<Mat3> & frames)
 {
-  std::array<Vec3, kNum3dLinks> axes{};
-  for (size_t i = 0; i < kNum3dLinks; ++i) {
+  std::vector<Vec3> axes(frames.size());
+  for (size_t i = 0; i < frames.size(); ++i) {
     axes[i] = column(frames[i], 0);
   }
   return axes;
 }
 
-std::array<Vec3, kNum3dPoints> bodyPoints(
-  const Vec3 & head_point, const std::array<Vec3, kNum3dLinks> & axes, double link_length)
+std::vector<Vec3> bodyPoints(
+  const Vec3 & head_point, const std::vector<Vec3> & axes, double link_length)
 {
-  std::array<Vec3, kNum3dPoints> points{};
+  std::vector<Vec3> points(bodyPointCount(axes.size()));
   points[0] = head_point;
-  for (size_t i = 0; i < kNum3dLinks; ++i) {
+  for (size_t i = 0; i < axes.size(); ++i) {
     points[i + 1] = points[i] - link_length * axes[i];
   }
   return points;
@@ -193,6 +195,11 @@ FrontUnitFollowingController3D::FrontUnitFollowingController3D(
   const FrontUnitController3DParameters & params)
 : params_(params)
 {
+  if (params_.num_links < kMinNumLinks) {
+    throw std::invalid_argument(
+            "num_links must be at least " + std::to_string(kMinNumLinks) + ", got " +
+            std::to_string(params_.num_links));
+  }
 }
 
 SimulationState3D FrontUnitFollowingController3D::makeInitialState() const
@@ -201,7 +208,7 @@ SimulationState3D FrontUnitFollowingController3D::makeInitialState() const
   state.time = 0.0;
   state.head_position = {0.0, 0.0, 0.0};
   state.head_frame = identityFrame();
-  state.joints.theta.fill(0.0);
+  state.joints.theta.assign(jointDofCount(params_.num_links), 0.0);
   state.link_frames = linkFrames(state.head_frame, state.joints.theta);
   state.link_axes = linkAxes(state.link_frames);
   state.body_points = bodyPoints(state.head_position, state.link_axes, params_.link_length);
@@ -327,9 +334,18 @@ Vec2 FrontUnitFollowingController3D::computePitchYawRateReference(
 JointVelocity3D FrontUnitFollowingController3D::computeJointVelocity(
   const asr_sdm_control_msgs::msg::RobotCommand & cmd, const SimulationState3D & state) const
 {
+  const size_t num_links = params_.num_links;
+  const size_t num_dofs = jointDofCount(num_links);
+  if (state.joints.theta.size() != num_dofs) {
+    throw std::invalid_argument(
+            "state has " + std::to_string(state.joints.theta.size()) + " joint angles, expected " +
+            std::to_string(num_dofs));
+  }
+
   const asr_sdm_control_msgs::msg::RobotCommand limited_cmd =
     limitCommand(cmd, headPitch(state.head_frame));
   JointVelocity3D output;
+  output.theta_dot.assign(num_dofs, 0.0);
   const auto frames = linkFrames(state.head_frame, state.joints.theta);
   const auto axes = linkAxes(frames);
   const Vec3 head_axis = column(state.head_frame, 0);
@@ -337,13 +353,13 @@ JointVelocity3D FrontUnitFollowingController3D::computeJointVelocity(
   const Vec3 headOmega = multiply(state.head_frame, headBodyAngularVelocity(
     limited_cmd.vel.angular.y, limited_cmd.vel.angular.z, state.head_frame));
 
-  std::array<Vec3, kNum3dLinks + 1> jointPointVel{};
-  std::array<Vec3, kNum3dLinks> linkOmega{};
+  std::vector<Vec3> jointPointVel(bodyPointCount(num_links));
+  std::vector<Vec3> linkOmega(num_links);
   jointPointVel[0] = head_velocity;
   linkOmega[0] = headOmega;
   jointPointVel[1] = jointPointVel[0] - params_.link_length * cross(linkOmega[0], axes[0]);
 
-  for (size_t j = 0; j < kNum3dJoints; ++j) {
+  for (size_t j = 0; j < jointCount(num_links); ++j) {
     const size_t ds = j + 1;
     const Vec2 rate = computePitchYawRateReference(
       frames[ds], state.joints.theta[pitchIndex(j)], axes[ds],
@@ -356,7 +372,7 @@ JointVelocity3D FrontUnitFollowingController3D::computeJointVelocity(
     Vec3 jp, jy;
     pitchYawJacobianColumns(frames[ds], state.joints.theta[pitchIndex(j)], jp, jy);
     linkOmega[ds] = linkOmega[j] + pitchRate * jp + yawRate * jy;
-    if (ds < kNum3dLinks) {
+    if (ds < num_links) {
       jointPointVel[ds + 1] = jointPointVel[j + 1] -
         params_.link_length * cross(linkOmega[ds], axes[ds]);
     }
@@ -371,7 +387,7 @@ JointVelocity3D FrontUnitFollowingController3D::step(
     limitCommand(cmd, headPitch(state.head_frame));
   const JointVelocity3D output = computeJointVelocity(limited_cmd, state);
   const double jointLimit = std::abs(params_.joint_limit);
-  for (size_t joint = 0; joint < kNum3dJoints; ++joint) {
+  for (size_t joint = 0; joint < jointCount(params_.num_links); ++joint) {
     state.joints.theta[pitchIndex(joint)] = saturate(
       state.joints.theta[pitchIndex(joint)] + output.theta_dot[pitchIndex(joint)] * dt,
       jointLimit);

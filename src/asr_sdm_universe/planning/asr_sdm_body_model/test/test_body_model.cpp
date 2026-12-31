@@ -71,6 +71,7 @@ Vec3 fromController(const amphix::Vec3 & v) { return Vec3(v.x, v.y, v.z); }
 FrontUnitController3DParameters controllerParams()
 {
   FrontUnitController3DParameters p{};
+  p.num_links = 4;
   p.link_length = 0.25;
   p.damping = 0.02;
   p.joint_rate_limit = 100.0;

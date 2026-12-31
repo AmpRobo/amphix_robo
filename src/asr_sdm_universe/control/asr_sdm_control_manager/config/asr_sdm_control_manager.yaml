@@ -16,6 +16,9 @@
     initial_yaw: 0.0
 
     kinematic_controller:
+      # Joints (num_links - 1), body points (num_links + 1) and joint angles (2 per joint, yaw then
+      # pitch) follow from it. The joint_* lists below need one value per joint angle.
+      num_links: 4
       link_length: 0.25
       link_mass: 1.5
       link_radius: 0.05

@@ -48,7 +48,7 @@ int main()
   params.Nhor = 16;
   params.max_linear_velocity = 1.0;
   amphix::HeadCommandMPC mpc(params);
-  amphix::FrontUnitFollowingController3D controller({0.25, 2.0, 1.57, 1.2, 1.0e-6, 0.02});
+  amphix::FrontUnitFollowingController3D controller({4, 0.25, 2.0, 1.57, 1.2, 1.0e-6, 0.02});
   amphix::SimulationState3D state = controller.makeInitialState();
 
   const auto teleop = makeFeedforward(0.12, 0.0, 0.2);

@@ -3,16 +3,30 @@
 
 #include "asr_sdm_control_msgs/msg/robot_command.hpp"
 
-#include <array>
 #include <cstddef>
+#include <vector>
 
 namespace amphix
 {
 
-constexpr size_t kNum3dJoints = 3;
-constexpr size_t kNum3dLinks = 4;
-constexpr size_t kNum3dPoints = kNum3dLinks + 1;
-constexpr size_t kNum3dJointDofs = 2 * kNum3dJoints;
+// The number of links is configured (kinematic_controller.num_links of asr_sdm_control_manager).
+// Every other dimension of the body follows from it.
+constexpr size_t kMinNumLinks = 2;
+
+constexpr size_t jointCount(size_t num_links)
+{
+  return num_links - 1;
+}
+
+constexpr size_t bodyPointCount(size_t num_links)
+{
+  return num_links + 1;
+}
+
+constexpr size_t jointDofCount(size_t num_links)
+{
+  return 2 * jointCount(num_links);
+}
 
 // Each physical serial joint pair is yaw first, then pitch.
 constexpr size_t yawIndex(size_t joint)
@@ -46,17 +60,18 @@ struct Mat3
 struct JointState3D
 {
   // theta[2*j] = yaw, theta[2*j + 1] = pitch
-  std::array<double, kNum3dJointDofs> theta{};
+  std::vector<double> theta;
 };
 
 struct JointVelocity3D
 {
   // theta_dot[2*j] = yaw rate, theta_dot[2*j + 1] = pitch rate
-  std::array<double, kNum3dJointDofs> theta_dot{};
+  std::vector<double> theta_dot;
 };
 
 struct FrontUnitController3DParameters
 {
+  size_t num_links = 0;  // has to be set, at least kMinNumLinks
   double link_length;
   double joint_rate_limit;
   double joint_limit;
@@ -71,15 +86,16 @@ struct FrontUnitController3DParameters
   double max_yaw_rate = 0.5;
 };
 
+// Sized by FrontUnitFollowingController3D::makeInitialState().
 struct SimulationState3D
 {
   double time{0.0};
   Vec3 head_position{0.0, 0.0, 0.0};
   Mat3 head_frame{};
   JointState3D joints{};
-  std::array<Mat3, kNum3dLinks> link_frames{};
-  std::array<Vec3, kNum3dLinks> link_axes{};
-  std::array<Vec3, kNum3dPoints> body_points{};
+  std::vector<Mat3> link_frames;
+  std::vector<Vec3> link_axes;
+  std::vector<Vec3> body_points;
 };
 
 Vec3 operator+(const Vec3 & a, const Vec3 & b);
@@ -107,17 +123,17 @@ double headPitch(const Mat3 & frame);
 // velocity (x, y, z), including the roll-cancelling x component when the head is pitched.
 Vec3 headBodyAngularVelocity(double pitch_rate, double yaw_rate, const Mat3 & frame);
 
-std::array<Mat3, kNum3dLinks> linkFrames(
-  const Mat3 & head_frame, const std::array<double, kNum3dJointDofs> & theta);
-std::array<Vec3, kNum3dLinks> linkAxes(const std::array<Mat3, kNum3dLinks> & frames);
-std::array<Vec3, kNum3dPoints> bodyPoints(
-  const Vec3 & head_point, const std::array<Vec3, kNum3dLinks> & axes, double link_length);
+std::vector<Mat3> linkFrames(const Mat3 & head_frame, const std::vector<double> & theta);
+std::vector<Vec3> linkAxes(const std::vector<Mat3> & frames);
+std::vector<Vec3> bodyPoints(
+  const Vec3 & head_point, const std::vector<Vec3> & axes, double link_length);
 
 double saturate(double value, double limit);
 
 class FrontUnitFollowingController3D
 {
 public:
+  // Throws std::invalid_argument if params.num_links is less than kMinNumLinks.
   explicit FrontUnitFollowingController3D(const FrontUnitController3DParameters & params);
 
   SimulationState3D makeInitialState() const;

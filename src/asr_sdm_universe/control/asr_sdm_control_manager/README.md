@@ -126,6 +126,7 @@ Override with `--ros-args -p name:=value` or edit the yaml.
 | `max_pitch_rate` | `0.35` |
 | `max_yaw_rate` | `0.35` |
 | `publish_control_cmd` | `false` |
+| `kinematic_controller.num_links` | `4` (joints, body points and joint angles follow from it) |
 | `link_length` | `0.25` |
 | `joint_signs` | `[-1.0, -1.0, -1.0, -1.0, -1.0, -1.0]` |
 | `joint_rate_limit` | `2.0` |
@@ -256,6 +257,7 @@ ros2 run asr_sdm_head_following_control front_unit_following_controller_test_3d
 | `max_pitch_rate` | `0.35` |
 | `max_yaw_rate` | `0.35` |
 | `publish_control_cmd` | `false` |
+| `kinematic_controller.num_links` | `4`（关节数、体节点数、关节角数均由它推导） |
 | `link_length` | `0.25` |
 | `joint_signs` | `[-1.0, -1.0, -1.0, -1.0, -1.0, -1.0]` |
 | `joint_rate_limit` | `2.0` |
