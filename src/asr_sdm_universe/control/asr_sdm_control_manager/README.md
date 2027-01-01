@@ -35,6 +35,8 @@ Main link with teleop / planning: `/control/asr_sdm/robot_cmd`.
 | `/control/asr_sdm/controller_state_3d` | `std_msgs/msg/Float64MultiArray` | Internal controller state |
 | `/control/asr_sdm/control_cmd_3d` | `asr_sdm_control_msgs/msg/ActuatorCmd` | Hardware command; **off by default** (`publish_control_cmd: false`) |
 
+`ActuatorCmd.units_cmd` contains one entry per link. The tail receives both screw speeds and zero joint angles.
+
 YAML keys:
 
 ```yaml
@@ -164,6 +166,8 @@ Override with `--ros-args -p name:=value` or edit the yaml.
 | `/control/joint_states` | `sensor_msgs/msg/JointState` | 关节状态（供给 `robot_state_publisher`） |
 | `/control/asr_sdm/controller_state_3d` | `std_msgs/msg/Float64MultiArray` | 内部控制状态 |
 | `/control/asr_sdm/control_cmd_3d` | `asr_sdm_control_msgs/msg/ActuatorCmd` | 硬件指令；**默认不发布**（`publish_control_cmd: false`） |
+
+`ActuatorCmd.units_cmd` 每节一条指令。尾节保留两个螺旋速度，两个关节角均为零。
 
 对应 yaml 键：
 

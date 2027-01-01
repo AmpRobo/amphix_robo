@@ -10,6 +10,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <stdexcept>
 
 namespace
 {
@@ -23,9 +24,13 @@ class ActuatorTeleop : public rclcpp::Node
 {
 public:
   ActuatorTeleop()
-  : Node("asr_sdm_actuator_teleop"), deadzone_(declare_parameter("deadzone", 0.08))
+  : Node("asr_sdm_actuator_teleop"), deadzone_(declare_parameter("deadzone", 0.08)),
+    num_links_(declare_parameter("num_links", 4))
   {
-    pub_ = create_publisher<ActuatorCmd>("/robot/asr_sdm/actuator_cmd", 1);
+    if (num_links_ < 2) {
+      throw std::invalid_argument("num_links must be at least 2");
+    }
+    pub_ = create_publisher<ActuatorCmd>("/control/asr_sdm/control_cmd_3d", 1);
     // Start only after the first valid input. Repeat the stop while input is absent.
     watchdog_ = create_wall_timer(kInputTimeout, [this]() {onTimeout();}, nullptr, false);
     sub_ = create_subscription<Joy>("joy", 1, [this](const Joy & joy) {onJoy(joy);});
@@ -132,13 +137,13 @@ private:
     ActuatorCmd cmd;
     cmd.header.stamp = now();
     cmd.header.frame_id = "teleop";
-    cmd.units_cmd.resize(4);
-    for (int i = 0; i < 4; ++i) {
+    cmd.units_cmd.resize(num_links_);
+    for (size_t i = 0; i < cmd.units_cmd.size(); ++i) {
       auto & unit = cmd.units_cmd[i];
       unit.unit_id = i;
       unit.screw1_vel = speed;
       unit.screw2_vel = -speed;
-      if (i < 3) {  // The tail has no following joint pair. Encode angles in mrad.
+      if (i + 1 < cmd.units_cmd.size() && i < angles_.size() / 2) {
         unit.joint1_angle = std::lround(1000.0 * angles_[2 * i]);
         unit.joint2_angle = std::lround(1000.0 * angles_[2 * i + 1]);
       }
@@ -147,6 +152,7 @@ private:
   }
 
   const double deadzone_;
+  const int num_links_;
   std::mutex mutex_;
   Mode mode_{Mode::Active};
   std::optional<Clock::time_point> last_input_;

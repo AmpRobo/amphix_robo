@@ -628,14 +628,16 @@ private:
     msg.header.frame_id = "front_unit_following_controller_3d";
     const int32_t screw_vel = scaleToInt32(
       cmd.vel.linear.x * screw_velocity_scale_, 1.0, -joint_angle_limit_, joint_angle_limit_);
-    msg.units_cmd.resize(num_joints_);
-    for (size_t joint = 0; joint < num_joints_; ++joint) {
-      auto & unit = msg.units_cmd[joint];
-      unit.unit_id = static_cast<int32_t>(joint);
+    msg.units_cmd.resize(num_links_);
+    for (size_t i = 0; i < msg.units_cmd.size(); ++i) {
+      auto & unit = msg.units_cmd[i];
+      unit.unit_id = static_cast<int32_t>(i);
       unit.screw1_vel = screw_vel;
       unit.screw2_vel = -screw_vel;
-      unit.joint1_angle = scaledJointAngle(amphix::yawIndex(joint));
-      unit.joint2_angle = scaledJointAngle(amphix::pitchIndex(joint));
+      if (i < num_joints_) {
+        unit.joint1_angle = scaledJointAngle(amphix::yawIndex(i));
+        unit.joint2_angle = scaledJointAngle(amphix::pitchIndex(i));
+      }
     }
     pub_control_cmd_->publish(msg);
   }

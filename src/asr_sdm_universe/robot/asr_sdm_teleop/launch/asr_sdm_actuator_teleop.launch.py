@@ -6,6 +6,8 @@ from pathlib import Path
 import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument
+from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 
@@ -15,6 +17,7 @@ def generate_launch_description():
         cfg = yaml.safe_load(f)
 
     return LaunchDescription([
+        DeclareLaunchArgument('num_links', default_value='4'),
         Node(
             package='joy',
             executable='game_controller_node',
@@ -24,7 +27,8 @@ def generate_launch_description():
         Node(
             package='asr_sdm_teleop',
             executable='asr_sdm_actuator_teleop',
-            parameters=[{'deadzone': cfg['teleop']['deadzone']}],
+            parameters=[{'deadzone': cfg['teleop']['deadzone'],
+                         'num_links': LaunchConfiguration('num_links')}],
             output='screen',
         ),
     ])
