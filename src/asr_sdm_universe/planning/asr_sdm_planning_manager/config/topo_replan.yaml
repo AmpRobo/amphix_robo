@@ -115,19 +115,11 @@
 
     # The body behind the head. The trajectory is the way of the head; in a turn
     # the units behind it leave it, the tail swinging out by up to a decimetre.
-    # Where they go is calculated from the joint angles (/control/joint_states)
-    # and the rule the controller turns the joints by (asr_sdm_body_model), and
-    # checked against the map.
+    # Where they go is calculated from the joint angles (/control/joint_states,
+    # for the joints in /robot_description) and the rule the controller
+    # turns the joints by (asr_sdm_body_model), and checked against the map.
     body:
       check: true
-      # Yaw and pitch joint of each joint unit, from the head backwards.
-      joint_names:
-        - joint_joint_unit_a__joint_unit_cross__0
-        - joint_joint_unit_cross__joint_unit_b__0
-        - joint_joint_unit_a__joint_unit_cross__1
-        - joint_joint_unit_cross__joint_unit_b__1
-        - joint_joint_unit_a__joint_unit_cross__2
-        - joint_joint_unit_cross__joint_unit_b__2
       joint_states_timeout: 0.5  # [s] older: only the head is checked
       # Of the axis of the body to the map, which esdf_map.obstacles_inflation has
       # inflated by a voxel (0.1 m) already: the robot is 0.05 m thick to each side.

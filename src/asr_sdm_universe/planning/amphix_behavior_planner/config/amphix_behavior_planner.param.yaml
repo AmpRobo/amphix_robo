@@ -14,20 +14,16 @@
       deceleration: 0.4             # [m/s^2] DECELERATE action (ACC_SPEED)
       # The reference point is the odometry frame, in the head. The links follow it.
       front_length: 0.1             # [m] reference point to nose (CAR_FRONT)
-      rear_length: 1.1              # [m] reference point to tail, along the body (CAR_REAR)
+      # [m] reference point to tail, along the body (CAR_REAR). Made longer if the joints in the
+      # robot description need it.
+      rear_length: 1.1
       radius: 0.1                   # [m] half width (0.05), and what the axis of the body may be off by
 
     # Where the body is behind the head, from the joint angles and the rule the controller turns the
     # joints by. Without joint states, or with steering, the body is taken to lie on the path.
     body:
-      # Yaw and pitch joint of each joint unit, from the head backwards. Empty: never.
-      joint_names:
-        - joint_joint_unit_a__joint_unit_cross__0
-        - joint_joint_unit_cross__joint_unit_b__0
-        - joint_joint_unit_a__joint_unit_cross__1
-        - joint_joint_unit_cross__joint_unit_b__1
-        - joint_joint_unit_a__joint_unit_cross__2
-        - joint_joint_unit_cross__joint_unit_b__2
+      # Which joints there are is taken from the robot description. false: never use them.
+      use_joint_states: true
       joint_states_timeout: 0.5     # [s] older joint states count as none
       # Lengths of the robot [m] (asr_sdm.urdf), and those the controller calculates with
       # (kinematic_controller.link_length, damping, joint_limit of asr_sdm_control_manager). Same as

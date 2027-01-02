@@ -6,6 +6,9 @@
     initialpose_topic: /control/initial_pose
     odom_topic: /control/asr_sdm/odom
     joint_state_topic: /control/joint_states
+    # URDF from robot_state_publisher. The number of units and the joint names come from it, the
+    # controller does not start without it.
+    robot_description_topic: /robot_description
 
     world_frame: world
     controller_base_frame: base
@@ -16,9 +19,6 @@
     initial_yaw: 0.0
 
     kinematic_controller:
-      # Joints (num_links - 1), body points (num_links + 1) and joint angles (2 per joint, yaw then
-      # pitch) follow from it. The joint_* lists below need one value per joint angle.
-      num_links: 4
       link_length: 0.25
       link_mass: 1.5
       link_radius: 0.05
@@ -31,9 +31,11 @@
       curvature_velocity_epsilon: 0.001
       damping: 0.02
 
-    joint_source_indices: [0, 1, 2, 3, 4, 5]
-    joint_signs: [-1.0, -1.0, -1.0, -1.0, -1.0, -1.0]
-    joint_offsets_rad: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    # From the joint angles of the controller to those of the URDF. Only for a robot that needs other
+    # values than the default, with one per joint angle (yaw, pitch of each joint):
+    #   joint_source_indices   default 0, 1, 2, ...
+    #   joint_signs            default -1.0: the URDF joints turn the other way
+    #   joint_offsets_rad      default 0.0
     clip_joint_positions: true
     joint_position_limit_rad: 1.5707963267948966
 

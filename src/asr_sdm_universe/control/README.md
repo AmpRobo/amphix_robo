@@ -53,13 +53,14 @@ Launch name: `asr_sdm_kinematic_controller`. Topic names come from
 |---|---|---|
 | `/control/asr_sdm/robot_cmd` | `asr_sdm_control_msgs/msg/RobotCommand` | Velocity command in `vel`. Uses `vel.linear.x` (forward), `vel.angular.y` (pitch rate), `vel.angular.z` (yaw rate) |
 | `/control/initial_pose` | `geometry_msgs/msg/PoseWithCovarianceStamped` | Reset pose (e.g. RViz 2D Pose Estimate) |
+| `/robot_description` | `std_msgs/msg/String` (latched) | URDF from `robot_state_publisher`. `num_links` and the joint names come from it; the controller starts once it is there |
 
 **Publish**
 
 | Topic | Type | Role |
 |---|---|---|
 | `/control/asr_sdm/odom` | `nav_msgs/msg/Odometry` | Integrated controller odometry (`world` → `base`) |
-| `/control/joint_states` | `sensor_msgs/msg/JointState` | 6 articulation joints + 8 screw rotors for `robot_state_publisher` |
+| `/control/joint_states` | `sensor_msgs/msg/JointState` | Yaw and pitch of every joint + two screw rotors of every unit (6 + 8 for 4 units) for `robot_state_publisher` |
 | `/control/asr_sdm/controller_state_3d` | `asr_sdm_control_msgs/msg/ControllerState` | Internal controller state: head pose, command, `2·(num_links − 1)` joint positions and velocities, `num_links + 1` body points |
 | `/control/asr_sdm/control_cmd_3d` | `asr_sdm_control_msgs/msg/ActuatorCmd` | Hardware command for every unit: screw velocities [rad/s] and, except for the tail unit, joint positions [rad]; **off by default** (`publish_control_cmd: false`) |
 
@@ -145,13 +146,14 @@ robot_cmd
 |---|---|---|
 | `/control/asr_sdm/robot_cmd` | `asr_sdm_control_msgs/msg/RobotCommand` | 速度指令在 `vel`。只用 `vel.linear.x`（前进）、`vel.angular.y`（俯仰角速度）、`vel.angular.z`（偏航角速度） |
 | `/control/initial_pose` | `geometry_msgs/msg/PoseWithCovarianceStamped` | 重置位姿（如 RViz 2D Pose Estimate） |
+| `/robot_description` | `std_msgs/msg/String`（latched） | `robot_state_publisher` 发布的 URDF。`num_links` 和关节名由它得出；收到后控制器才启动 |
 
 **Publish**
 
 | Topic | 类型 | 内容 |
 |---|---|---|
 | `/control/asr_sdm/odom` | `nav_msgs/msg/Odometry` | 控制器积分得到的里程计（`world` → `base`） |
-| `/control/joint_states` | `sensor_msgs/msg/JointState` | 6 个关节 + 8 个螺旋桨关节，供给 `robot_state_publisher` |
+| `/control/joint_states` | `sensor_msgs/msg/JointState` | 每个关节的偏航和俯仰 + 每个单元的两个螺旋桨（4 个单元时为 6 + 8），供给 `robot_state_publisher` |
 | `/control/asr_sdm/controller_state_3d` | `asr_sdm_control_msgs/msg/ControllerState` | 内部控制状态：头部位姿、指令、`2·(num_links − 1)` 个关节角与角速度、`num_links + 1` 个体节点 |
 | `/control/asr_sdm/control_cmd_3d` | `asr_sdm_control_msgs/msg/ActuatorCmd` | 每个单元的硬件指令：螺旋桨角速度 [rad/s]，以及除尾部单元外的关节角 [rad]；**默认不发布**（`publish_control_cmd: false`） |
 

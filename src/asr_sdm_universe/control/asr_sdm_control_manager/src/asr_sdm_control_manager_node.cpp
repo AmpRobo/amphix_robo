@@ -9,6 +9,7 @@
 
 #include <Eigen/Geometry>
 #include <asr_sdm_log_collector/log_client.hpp>
+#include <asr_sdm_robot_layout/robot_layout_subscription.hpp>
 #include <geometry_msgs/msg/point.hpp>
 #include <geometry_msgs/msg/pose_with_covariance_stamped.hpp>
 #include <nav_msgs/msg/odometry.hpp>
@@ -30,32 +31,6 @@ namespace
 {
 
 constexpr double kUrdfJointLimit = 1.5707963267948966;
-
-// URDF names of the two joints of every articulation: yaw, then pitch.
-std::vector<std::string> articulationJointNames(size_t num_joints)
-{
-  std::vector<std::string> names;
-  names.reserve(2 * num_joints);
-  for (size_t joint = 0; joint < num_joints; ++joint) {
-    const std::string suffix = std::to_string(joint);
-    names.push_back("joint_joint_unit_a__joint_unit_cross__" + suffix);
-    names.push_back("joint_joint_unit_cross__joint_unit_b__" + suffix);
-  }
-  return names;
-}
-
-// URDF names of the two screw rotors of every link: left, then right.
-std::vector<std::string> rotorJointNames(size_t num_links)
-{
-  std::vector<std::string> names;
-  names.reserve(2 * num_links);
-  for (size_t link = 0; link < num_links; ++link) {
-    const std::string suffix = std::to_string(link);
-    names.push_back("joint_screwdrive_segment_0__screw_rotor_left_0__" + suffix);
-    names.push_back("joint_screwdrive_segment_0__screw_rotor_right_0__" + suffix);
-  }
-  return names;
-}
 
 // Moves prev towards target by at most max_rate * dt; max_rate <= 0 disables the limit.
 double rateLimited(double target, double prev, double max_rate, double dt)
@@ -92,10 +67,10 @@ geometry_msgs::msg::Point toPointMsg(const Eigen::Vector3d & position)
 class AsrSdmControlManager
 {
 public:
-  void init(const rclcpp::Node::SharedPtr & nh)
+  void init(const rclcpp::Node::SharedPtr & nh, const amphix::RobotLayout & layout)
   {
     node_ = nh;
-    loadParameters();
+    loadParameters(layout);
 
     model_ = std::make_unique<amphix::AsrSdmKinematicModel>(model_params_);
     controller_ = std::make_unique<amphix::FrontUnitFollowingController3D>(controller_params_);
@@ -134,20 +109,18 @@ public:
   }
 
 private:
-  void loadParameters()
+  void loadParameters(const amphix::RobotLayout & layout)
   {
-    const int64_t num_links = node_->declare_parameter<int64_t>(
-      "kinematic_controller.num_links", 4);
-    if (num_links < static_cast<int64_t>(amphix::kMinNumLinks)) {
+    num_links_ = layout.numUnits();
+    if (num_links_ < amphix::kMinNumLinks) {
       throw std::runtime_error(
-              "kinematic_controller.num_links must be at least " +
-              std::to_string(amphix::kMinNumLinks) + ", got " + std::to_string(num_links));
+              "the robot has to have at least " + std::to_string(amphix::kMinNumLinks) +
+              " units, the robot description has " + std::to_string(num_links_));
     }
-    num_links_ = static_cast<size_t>(num_links);
     num_joints_ = amphix::jointCount(num_links_);
     num_joint_dofs_ = amphix::jointDofCount(num_links_);
-    articulation_joint_names_ = articulationJointNames(num_joints_);
-    rotor_joint_names_ = rotorJointNames(num_links_);
+    articulation_joint_names_ = layout.joint_names;
+    rotor_joint_names_ = layout.screw_names;
     rotor_positions_.assign(rotor_joint_names_.size(), 0.0);
 
     model_params_.num_links = num_links_;
@@ -244,7 +217,7 @@ private:
     joint_source_indices_ = node_->declare_parameter<std::vector<int64_t>>(
       "joint_source_indices", default_source_indices);
     joint_signs_ = node_->declare_parameter<std::vector<double>>(
-      "joint_signs", std::vector<double>(num_joint_dofs_, 1.0));
+      "joint_signs", std::vector<double>(num_joint_dofs_, -1.0));
     joint_offsets_rad_ = node_->declare_parameter<std::vector<double>>(
       "joint_offsets_rad", std::vector<double>(num_joint_dofs_, 0.0));
     clip_joint_positions_ = node_->declare_parameter<bool>("clip_joint_positions", true);
@@ -639,12 +612,12 @@ private:
   double mpc_max_linear_accel_{1.0};
   double mpc_max_angular_accel_{4.0};
 
-  // num_links_ is configured, the other dimensions follow from it.
+  // num_links_ is from the robot description, the other dimensions follow from it.
   size_t num_links_{0};
   size_t num_joints_{0};
   size_t num_joint_dofs_{0};
-  std::vector<std::string> articulation_joint_names_;
-  std::vector<std::string> rotor_joint_names_;
+  std::vector<std::string> articulation_joint_names_;  // in the URDF, yaw and pitch of each joint
+  std::vector<std::string> rotor_joint_names_;         // in the URDF, left and right of each link
   std::vector<double> rotor_positions_;
 
   std::string robot_cmd_topic_;
@@ -692,8 +665,11 @@ int main(int argc, char ** argv)
   auto nh = std::make_shared<rclcpp::Node>("control_manager_node");
   amphix::log::initialize("asr_sdm_control_manager");
 
+  // Every size in the controller follows from the robot description, so it starts with that.
   AsrSdmControlManager control_manager;
-  control_manager.init(nh);
+  const amphix::RobotLayoutSubscription layout_subscription(
+    *nh, nh->declare_parameter<std::string>("robot_description_topic", "/robot_description"),
+    [&](const amphix::RobotLayout & layout) {control_manager.init(nh, layout);});
 
   rclcpp::executors::MultiThreadedExecutor executor;
   executor.add_node(nh);

@@ -29,6 +29,7 @@ find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
 find_package(Eigen3 REQUIRED)
 find_package(asr_sdm_body_model REQUIRED)
+find_package(asr_sdm_robot_layout REQUIRED)
 find_package(hyp_despot REQUIRED)
 
 # The model runs on the CPU only. A CUDA build of hyp_despot still carries relocatable device
@@ -78,6 +79,7 @@ target_link_libraries(amphix_behavior_planner_core PUBLIC
 add_executable(behavior_planner_node src/behavior_planner_node.cpp)
 target_link_libraries(behavior_planner_node PRIVATE
   amphix_behavior_planner_core
+  asr_sdm_robot_layout::asr_sdm_robot_layout
   ${asr_sdm_planning_msgs_TARGETS}
   rclcpp::rclcpp
   tf2::tf2

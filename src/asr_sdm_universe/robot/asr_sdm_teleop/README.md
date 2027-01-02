@@ -13,6 +13,8 @@ ros2 launch asr_sdm_teleop asr_sdm_actuator_teleop.launch.py
 
 This launches the gamepad driver and the teleop node. The node converts `/joy` messages directly into `asr_sdm_control_msgs/msg/ActuatorCmd` commands on `/robot/asr_sdm/actuator_cmd`. Use only one publisher on this topic.
 
+The number of units comes from `/robot_description`; until it is there, the node sends nothing. The launch file starts `robot_state_publisher` with the `asr_sdm` model for that. If one is running already, add `description:=disable`. All screws are driven, but the gamepad has controls for the first three joints only. Further joints get no command.
+
 To send `RobotCommand` to the kinematic controller instead, use `asr_sdm_teleop.launch.py`.
 
 ### Controls

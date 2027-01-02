@@ -9,6 +9,7 @@
 ///   ~/input/objects    autoware_perception_msgs/PredictedObjects  agents and their predicted paths
 ///   ~/input/corridor   asr_sdm_planning_msgs/ReferenceCorridor   free space beside the path
 ///   ~/input/joint_states  sensor_msgs/JointState                where the body is behind the head
+///   ~/input/robot_description  std_msgs/String (latched)        URDF: how many joints it has
 /// Publishes
 ///   ~/output/velocity_command  asr_sdm_planning_msgs/VelocityCommand  once per control period
 ///   ~/output/detour_request    asr_sdm_planning_msgs/DetourRequest      while a detour is wanted
@@ -40,6 +41,7 @@
 #include <asr_sdm_planning_msgs/msg/detour_request.hpp>
 #include <asr_sdm_planning_msgs/msg/reference_corridor.hpp>
 #include <asr_sdm_planning_msgs/msg/velocity_command.hpp>
+#include <asr_sdm_robot_layout/robot_layout_subscription.hpp>
 #include <autoware_perception_msgs/msg/predicted_objects.hpp>
 #include <autoware_perception_msgs/msg/shape.hpp>
 #include <nav_msgs/msg/odometry.hpp>
@@ -188,10 +190,12 @@ public:
         objects_received_ = now();
       });
 
-    if (!joint_names_.empty()) {
-      joints_sub_ = create_subscription<sensor_msgs::msg::JointState>(
-        "~/input/joint_states", rclcpp::QoS(10),
-        [this](sensor_msgs::msg::JointState::ConstSharedPtr msg) {onJointStates(*msg);});
+    if (declare_parameter<bool>("body.use_joint_states", true)) {
+      layout_sub_ = std::make_unique<RobotLayoutSubscription>(
+        *this, "~/input/robot_description", [this](const RobotLayout & layout) {
+          std::lock_guard<std::mutex> lock(mutex_);
+          new_layout_ = layout;
+        });
     }
 
     command_pub_ = create_publisher<VelocityCommand>("~/output/velocity_command", rclcpp::QoS(10));
@@ -243,8 +247,6 @@ private:
     r.radius = declare_parameter<double>("robot.radius", r.radius);
 
     body_model::BodyModelParams & bm = p.model.body;
-    joint_names_ =
-      declare_parameter<std::vector<std::string>>("body.joint_names", std::vector<std::string>{});
     joint_states_timeout_ = declare_parameter<double>("body.joint_states_timeout", 0.5);
     bm.front_length = declare_parameter<double>("body.front_length", bm.front_length);
     bm.first_joint = declare_parameter<double>("body.first_joint", bm.first_joint);
@@ -255,12 +257,6 @@ private:
       declare_parameter<double>("body.control_link_length", bm.control_link_length);
     bm.control_damping = declare_parameter<double>("body.control_damping", bm.control_damping);
     bm.joint_limit = declare_parameter<double>("body.joint_limit", bm.joint_limit);
-    if (joint_names_.size() % 2 != 0) {
-      throw std::invalid_argument("body.joint_names needs yaw and pitch of every joint");
-    }
-    if (!joint_names_.empty()) {
-      bm.num_joints = static_cast<int>(joint_names_.size() / 2);
-    }
 
     ModelParams & m = p.model;
     m.crash_penalty = declare_parameter<double>("model.crash_penalty", m.crash_penalty);
@@ -369,7 +365,7 @@ private:
 
   void declareDetour(const PlannerParams & params)
   {
-    DetourParams d;
+    DetourParams & d = detour_params_;
     const bool enabled = declare_parameter<bool>("detour.enabled", false);
     d.lookahead = declare_parameter<double>("detour.lookahead", d.lookahead);
     d.max_agent_speed = declare_parameter<double>("detour.max_agent_speed", d.max_agent_speed);
@@ -396,6 +392,50 @@ private:
     }
     detour_planner_ =
       std::make_unique<DetourPlanner>(params.model, d, params.solver.discount, params.solver.seed);
+  }
+
+  /// Plans with the body of this robot from now on. The planners start over: they are made for a
+  /// number of joints.
+  void useLayout(const RobotLayout & layout)
+  {
+    PlannerParams params = planner_->params();
+    const int num_joints = static_cast<int>(layout.numJoints());
+    constexpr int kMaxJoints = (VelocityPomdp::kMaxCorners - 2) / 2;
+    body_model::BodyModelParams body = params.model.body;
+    body.num_joints = num_joints;
+    RobotParams & r = params.model.robot;
+    if (r.rear_length < body.rearLength()) {
+      RCLCPP_INFO(
+        get_logger(), "robot.rear_length %.2f m is too short for %d joints, using %.2f m",
+        r.rear_length, num_joints, body.rearLength());
+      r.rear_length = body.rearLength();
+    }
+    const bool use_angles = num_joints >= 1 && num_joints <= kMaxJoints;
+    if (use_angles) {
+      params.model.body = body;
+    } else {
+      RCLCPP_ERROR(
+        get_logger(), "the robot has %d joints, the joint angles can be used of 1 to %d: the body "
+        "is taken to lie on the path behind the head", num_joints, kMaxJoints);
+    }
+
+    planner_.reset();  // there can only be one
+    planner_ = std::make_unique<BehaviorPlanner>(params);
+    if (!path_points_.empty()) {
+      planner_->setPath(path_points_, path_times_);
+    }
+    if (detour_planner_) {
+      detour_planner_ = std::make_unique<DetourPlanner>(
+        params.model, detour_params_, params.solver.discount, params.solver.seed);
+    }
+    body_known_.reset();
+    if (use_angles) {
+      joints_sub_ = create_subscription<sensor_msgs::msg::JointState>(
+        "~/input/joint_states", rclcpp::QoS(10),
+        [this, names = layout.joint_names](sensor_msgs::msg::JointState::ConstSharedPtr msg) {
+          onJointStates(*msg, names);
+        });
+    }
   }
 
   /// Transform from `source` to `target`; identity when either is empty or they are equal.
@@ -456,10 +496,12 @@ private:
     return agents;
   }
 
-  void onJointStates(const sensor_msgs::msg::JointState & msg)
+  /// `names`: yaw and pitch of each joint, from the head on.
+  void onJointStates(
+    const sensor_msgs::msg::JointState & msg, const std::vector<std::string> & names)
   {
     body_model::JointAngles angles;
-    for (const std::string & name : joint_names_) {
+    for (const std::string & name : names) {
       const auto it = std::find(msg.name.begin(), msg.name.end(), name);
       const auto i = static_cast<std::size_t>(it - msg.name.begin());
       if (i >= msg.position.size()) {
@@ -481,8 +523,10 @@ private:
     rclcpp::Time odom_received;
     rclcpp::Time objects_received;
     RobotObservation robot;
+    std::optional<RobotLayout> new_layout;
     {
       std::lock_guard<std::mutex> lock(mutex_);
+      new_layout.swap(new_layout_);
       path_msg = path_msg_;
       odom_msg = odom_msg_;
       objects_msg = objects_msg_;
@@ -493,6 +537,9 @@ private:
       if (!joint_angles_.empty() && (now() - joints_received_).seconds() <= joint_states_timeout_) {
         robot.joint_angles = joint_angles_;
       }
+    }
+    if (new_layout) {
+      useLayout(*new_layout);
     }
     const rclcpp::Time stamp = now();
 
@@ -868,6 +915,7 @@ private:
 
   std::unique_ptr<BehaviorPlanner> planner_;
   std::unique_ptr<DetourPlanner> detour_planner_;  ///< null when disabled
+  DetourParams detour_params_;
   std::optional<Detour> detour_;                   ///< requested in this cycle
   std::unique_ptr<tf2_ros::Buffer> tf_buffer_;
   std::shared_ptr<tf2_ros::TransformListener> tf_listener_;
@@ -875,7 +923,8 @@ private:
   rclcpp::Subscription<nav_msgs::msg::Path>::SharedPtr path_sub_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
   rclcpp::Subscription<PredictedObjects>::SharedPtr objects_sub_;
-  rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr joints_sub_;
+  std::unique_ptr<RobotLayoutSubscription> layout_sub_;
+  rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr joints_sub_;  ///< with the layout
   rclcpp::Publisher<VelocityCommand>::SharedPtr command_pub_;
   rclcpp::Publisher<MarkerArray>::SharedPtr marker_pub_;
   rclcpp::Subscription<ReferenceCorridor>::SharedPtr corridor_sub_;
@@ -895,7 +944,7 @@ private:
   body_model::JointAngles joint_angles_;   ///< empty before the first joint state
   rclcpp::Time joints_received_;
 
-  std::vector<std::string> joint_names_;   ///< yaw and pitch of each joint, from the head on
+  std::optional<RobotLayout> new_layout_;  ///< until the next cycle uses it
   double joint_states_timeout_ = 0.5;
   std::optional<bool> body_known_;         ///< whether the last cycle knew the joint angles
   std::string frame_id_;

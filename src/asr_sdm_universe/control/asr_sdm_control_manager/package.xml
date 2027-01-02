@@ -21,6 +21,7 @@
   <depend>asr_sdm_head_following_control</depend>
   <depend>grampc</depend>
   <depend>asr_sdm_log_collector</depend>
+  <depend>asr_sdm_robot_layout</depend>
 
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>

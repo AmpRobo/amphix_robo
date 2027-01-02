@@ -214,7 +214,8 @@ The trajectory is the way of the head, and `manager.clearance_threshold` keeps o
 the map. The units behind leave its track in turns: the tail swings out, by up to a decimetre in the
 tight ones. With `body.check: true` (default) the planner calculates from the joint angles
 (`/control/joint_states`) where they go ([`asr_sdm_body_model`](../asr_sdm_body_model/)) and checks
-the axis of the body, too (`body_clearance.hpp`):
+the axis of the body, too (`body_clearance.hpp`). Which joints there are comes from
+`/robot_description`; until it is there, only the head is checked:
 
 - **The trajectory being followed**, at 20 Hz, as far as the map is known. Where the body would come
   closer to the inflated map than `body.clearance`, the trajectory is optimized again and moved aside
@@ -397,7 +398,7 @@ knot 状态精确固定。偏航/俯仰角速度在段内采样点上由 \(v, a\
 轨迹是头部的路径，`manager.clearance_threshold` 只保证头部避开地图障碍。后面的单元在转弯时会离开头部
 的轨迹：机尾向外甩，急弯处可达 0.1 m。`body.check: true`（默认）时，规划器用关节角
 （`/control/joint_states`）推算机身的位置（[`asr_sdm_body_model`](../asr_sdm_body_model/)），并检查
-机身轴线（`body_clearance.hpp`）：
+机身轴线（`body_clearance.hpp`）。关节由 `/robot_description` 得出，收到之前只检查头部：
 
 - **正在执行的轨迹**：20 Hz，检查到已知地图的边缘。机身离膨胀后地图的距离会小于 `body.clearance` 时，
   重新优化轨迹，让头部在该处多让出机身所缺的距离。没有空间时保持原轨迹，1 秒后再试。

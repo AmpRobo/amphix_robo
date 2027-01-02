@@ -25,6 +25,7 @@
   <depend>tf2_ros</depend>
   <depend>eigen</depend>
   <depend>asr_sdm_body_model</depend>
+  <depend>asr_sdm_robot_layout</depend>
   <depend>hyp_despot</depend>
 
   <exec_depend>rclpy</exec_depend>
