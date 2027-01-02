@@ -117,7 +117,7 @@ This file documents the topic names used by the launch. Initial pose and control
 Without a gamepad, publish a RobotCommand (using `vel`) to exercise the controller:
 
 ```bash
-ros2 topic pub --rate 20 /control/asr_sdm/robot_cmd asr_sdm_control_msgs/msg/RobotCommand \
+ros2 topic pub --rate 20 /control/asr_sdm/robot_cmd amphix_control_msgs/msg/RobotCommand \
   "{vel: {linear: {x: 0.50, y: 0.0, z: 0.0}, angular: {x: 0.0, y: 0.0, z: 0.20}}}"
 ```
 
@@ -274,7 +274,7 @@ config/planning_simulator.yaml
 无手柄时可用 topic 直接发速度测试控制器：
 
 ```bash
-ros2 topic pub --rate 20 /control/asr_sdm/robot_cmd asr_sdm_control_msgs/msg/RobotCommand \
+ros2 topic pub --rate 20 /control/asr_sdm/robot_cmd amphix_control_msgs/msg/RobotCommand \
   "{vel: {linear: {x: 0.50, y: 0.0, z: 0.0}, angular: {x: 0.0, y: 0.0, z: 0.20}}}"
 ```
 

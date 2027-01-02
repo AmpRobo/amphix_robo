@@ -22,7 +22,7 @@ find_package(rclcpp REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
-find_package(asr_sdm_control_msgs REQUIRED)
+find_package(amphix_control_msgs REQUIRED)
 find_package(asr_sdm_kinematic_dynamic_model REQUIRED)
 find_package(asr_sdm_head_following_control REQUIRED)
 find_package(asr_sdm_log_collector REQUIRED)
@@ -38,7 +38,7 @@ target_link_libraries(asr_sdm_control_manager PUBLIC
   asr_sdm_head_following_control::head_command_mpc
   asr_sdm_log_collector::asr_sdm_log_client
   asr_sdm_robot_layout::asr_sdm_robot_layout
-  ${asr_sdm_control_msgs_TARGETS}
+  ${amphix_control_msgs_TARGETS}
   ${geometry_msgs_TARGETS}
   ${nav_msgs_TARGETS}
   ${sensor_msgs_TARGETS}

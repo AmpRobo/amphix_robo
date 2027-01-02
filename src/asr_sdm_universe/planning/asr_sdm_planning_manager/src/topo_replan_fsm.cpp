@@ -96,9 +96,9 @@ void TopoReplanFSM::init(const std::shared_ptr<rclcpp::Node> & nh)
     "/planning_vis/region_valuation", 1);
 
   if (planning_manager_->useBehaviorPlanner()) {
-    detour_sub_ = node_->create_subscription<asr_sdm_planning_msgs::msg::DetourRequest>(
+    detour_sub_ = node_->create_subscription<amphix_planning_msgs::msg::DetourRequest>(
       "/planning/detour_request", 1,
-      [this](const asr_sdm_planning_msgs::msg::DetourRequest::SharedPtr msg) {
+      [this](const amphix_planning_msgs::msg::DetourRequest::SharedPtr msg) {
         std::lock_guard<std::mutex> lock(mutex_);
         pending_detour_ = *msg;
       });
@@ -115,11 +115,11 @@ void TopoReplanFSM::tryDetour()
   // taken, and a robot that has come to a stop is run into by an agent that keeps
   // coming.
   constexpr double kPatience = 0.3;  // [s] by then the next request is on its way
-  const asr_sdm_planning_msgs::msg::DetourRequest request = *pending_detour_;
+  const amphix_planning_msgs::msg::DetourRequest request = *pending_detour_;
   pending_detour_.reset();
   const rclcpp::Time begin = node_->now();
   const uint64_t epoch = goal_epoch_.load(std::memory_order_acquire);
-  for (const asr_sdm_planning_msgs::msg::DetourOption & option : request.options) {
+  for (const amphix_planning_msgs::msg::DetourOption & option : request.options) {
     // Decided on a path that has been replaced meanwhile: the next request is
     // about the new one.
     if (request.path_stamp != planning_manager_->referenceStamp()) return;
@@ -661,7 +661,7 @@ bool TopoReplanFSM::callSearchAndOptimization()
 }
 
 bool TopoReplanFSM::callTopologicalTraj(
-  int step, const asr_sdm_planning_msgs::msg::DetourOption * detour)
+  int step, const amphix_planning_msgs::msg::DetourOption * detour)
 {
   const uint64_t epoch = goal_epoch_.load(std::memory_order_acquire);
   if (goalSuperseded(epoch)) return false;

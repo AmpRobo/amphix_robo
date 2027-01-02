@@ -11,9 +11,9 @@
 #include "geometry_msgs/msg/point.hpp"
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
 #include "nav_msgs/msg/odometry.hpp"
-#include "asr_sdm_control_msgs/msg/robot_command.hpp"
-#include "asr_sdm_planning_msgs/msg/trajectory_clock.hpp"
-#include "asr_sdm_planning_msgs/msg/velocity_command.hpp"
+#include "amphix_control_msgs/msg/robot_command.hpp"
+#include "amphix_planning_msgs/msg/trajectory_clock.hpp"
+#include "amphix_planning_msgs/msg/velocity_command.hpp"
 #include "std_msgs/msg/empty.hpp"
 #include "visualization_msgs/msg/marker.hpp"
 
@@ -28,11 +28,11 @@
 std::shared_ptr<rclcpp::Node> g_node;
 
 rclcpp::Publisher<visualization_msgs::msg::Marker>::SharedPtr cmd_vis_pub, traj_pub;
-rclcpp::Publisher<asr_sdm_control_msgs::msg::RobotCommand>::SharedPtr pos_cmd_pub;
+rclcpp::Publisher<amphix_control_msgs::msg::RobotCommand>::SharedPtr pos_cmd_pub;
 
 nav_msgs::msg::Odometry odom;
 
-asr_sdm_control_msgs::msg::RobotCommand cmd;
+amphix_control_msgs::msg::RobotCommand cmd;
 // double pos_gain[3] = {5.7, 5.7, 6.2};
 // double vel_gain[3] = {3.4, 3.4, 4.0};
 double pos_gain[3] = {5.7, 5.7, 6.2};
@@ -60,7 +60,7 @@ vector<Eigen::Vector3d> traj_cmd_, traj_real_;
 // Speed decisions of the behavior planner. When enabled, trajectories are
 // sampled on traj_clock_ instead of the wall time, and the planner follows the
 // same clock through /planning/trajectory_clock.
-using asr_sdm_planning_msgs::msg::VelocityCommand;
+using amphix_planning_msgs::msg::VelocityCommand;
 bool use_behavior_planner_ = false;
 double command_timeout_ = 1.0;
 amphix::TrajectoryClock traj_clock_;
@@ -71,7 +71,7 @@ rclcpp::Time velocity_cmd_received_;
 // behavior planner's command was about that path (or the path changed).
 builtin_interfaces::msg::Time reference_stamp_;
 rclcpp::Time reference_matched_;
-rclcpp::Publisher<asr_sdm_planning_msgs::msg::TrajectoryClock>::SharedPtr clock_pub_;
+rclcpp::Publisher<amphix_planning_msgs::msg::TrajectoryClock>::SharedPtr clock_pub_;
 
 // Now, on the time line of Bspline.start_time.
 rclcpp::Time trajNow()
@@ -358,7 +358,7 @@ void tickTrajectoryClock(const rclcpp::Time & time_now)
   traj_clock_.advance(speedDecision(time_now), ref_speed, (time_now - last_tick_).seconds());
   last_tick_ = time_now;
 
-  asr_sdm_planning_msgs::msg::TrajectoryClock msg;
+  amphix_planning_msgs::msg::TrajectoryClock msg;
   msg.header.stamp = time_now;
   msg.trajectory_time = trajNow();
   msg.rate = traj_clock_.rate();
@@ -411,7 +411,7 @@ void cmdCallback()
     pos_f = pos;
   }
 
-  cmd.trajectory_flag = asr_sdm_control_msgs::msg::RobotCommand::TRAJECTORY_STATUS_READY;
+  cmd.trajectory_flag = amphix_control_msgs::msg::RobotCommand::TRAJECTORY_STATUS_READY;
   if (use_behavior_planner_) {
     const double rate = traj_clock_.rate();
     acc = rate * rate * acc + traj_clock_.rateDot() * vel;
@@ -425,7 +425,7 @@ void cmdCallback()
       acc.setZero();
       yawdot = 0.0;
       pitchdot = 0.0;
-      cmd.trajectory_flag = asr_sdm_control_msgs::msg::RobotCommand::TRAJECTORY_STATUS_EMPTY;
+      cmd.trajectory_flag = amphix_control_msgs::msg::RobotCommand::TRAJECTORY_STATUS_EMPTY;
     }
   }
 
@@ -517,7 +517,7 @@ int main(int argc, char ** argv)
 
   cmd_vis_pub =
     node->create_publisher<visualization_msgs::msg::Marker>("planning/position_cmd_vis", 10);
-  pos_cmd_pub = node->create_publisher<asr_sdm_control_msgs::msg::RobotCommand>("/position_cmd", 50);
+  pos_cmd_pub = node->create_publisher<amphix_control_msgs::msg::RobotCommand>("/position_cmd", 50);
   traj_pub = node->create_publisher<visualization_msgs::msg::Marker>("planning/travel_traj", 10);
 
   use_behavior_planner_ = node->declare_parameter("behavior.enable", false);
@@ -532,7 +532,7 @@ int main(int argc, char ** argv)
   if (use_behavior_planner_) {
     traj_clock_.setParams(clock_params);
     traj_clock_.setTime(last_tick_.nanoseconds());
-    clock_pub_ = node->create_publisher<asr_sdm_planning_msgs::msg::TrajectoryClock>(
+    clock_pub_ = node->create_publisher<amphix_planning_msgs::msg::TrajectoryClock>(
       "/planning/trajectory_clock", 10);
     velocity_command_sub = node->create_subscription<VelocityCommand>(
       "/planning/velocity_command", 10, velocityCommandCallback);

@@ -150,10 +150,10 @@ SimulationState3D FrontUnitFollowingController3D::makeInitialState() const
   return state;
 }
 
-asr_sdm_control_msgs::msg::RobotCommand FrontUnitFollowingController3D::toHeadFollowingCommand(
-  const asr_sdm_control_msgs::msg::RobotCommand & cmd) const
+amphix_control_msgs::msg::RobotCommand FrontUnitFollowingController3D::toHeadFollowingCommand(
+  const amphix_control_msgs::msg::RobotCommand & cmd) const
 {
-  asr_sdm_control_msgs::msg::RobotCommand head_cmd = cmd;
+  amphix_control_msgs::msg::RobotCommand head_cmd = cmd;
 
   // Head-following command from cmd.vel: forward along head x, pitch about y,
   // yaw about z. Linear is world-frame velocity; angular.y/z are planned rates.
@@ -171,10 +171,10 @@ asr_sdm_control_msgs::msg::RobotCommand FrontUnitFollowingController3D::toHeadFo
   return head_cmd;
 }
 
-asr_sdm_control_msgs::msg::RobotCommand FrontUnitFollowingController3D::limitCommand(
-  const asr_sdm_control_msgs::msg::RobotCommand & cmd, double pitch) const
+amphix_control_msgs::msg::RobotCommand FrontUnitFollowingController3D::limitCommand(
+  const amphix_control_msgs::msg::RobotCommand & cmd, double pitch) const
 {
-  asr_sdm_control_msgs::msg::RobotCommand limited_cmd = cmd;
+  amphix_control_msgs::msg::RobotCommand limited_cmd = cmd;
   // Match the MPC path-curvature measure: sqrt(ωp² + cos²(pitch)·ωy²).
   // Using hypot(ωp, ωy) over-penalizes yaw when pitched and forces unnecessary
   // speed-ups that overshoot the reference during 3D turns.
@@ -268,7 +268,7 @@ Eigen::Vector2d FrontUnitFollowingController3D::computePitchYawRateReference(
 }
 
 Eigen::VectorXd FrontUnitFollowingController3D::computeJointVelocity(
-  const asr_sdm_control_msgs::msg::RobotCommand & cmd, const SimulationState3D & state) const
+  const amphix_control_msgs::msg::RobotCommand & cmd, const SimulationState3D & state) const
 {
   const size_t num_links = params_.num_links;
   const auto num_dofs = static_cast<Eigen::Index>(jointDofCount(num_links));
@@ -278,7 +278,7 @@ Eigen::VectorXd FrontUnitFollowingController3D::computeJointVelocity(
             std::to_string(num_dofs));
   }
 
-  const asr_sdm_control_msgs::msg::RobotCommand limited_cmd =
+  const amphix_control_msgs::msg::RobotCommand limited_cmd =
     limitCommand(cmd, headPitch(state.head_frame));
   Eigen::VectorXd theta_dot = Eigen::VectorXd::Zero(num_dofs);
   const auto frames = linkFrames(state.head_frame, state.theta);
@@ -316,9 +316,9 @@ Eigen::VectorXd FrontUnitFollowingController3D::computeJointVelocity(
 }
 
 Eigen::VectorXd FrontUnitFollowingController3D::step(
-  const asr_sdm_control_msgs::msg::RobotCommand & cmd, double dt, SimulationState3D & state) const
+  const amphix_control_msgs::msg::RobotCommand & cmd, double dt, SimulationState3D & state) const
 {
-  const asr_sdm_control_msgs::msg::RobotCommand limited_cmd =
+  const amphix_control_msgs::msg::RobotCommand limited_cmd =
     limitCommand(cmd, headPitch(state.head_frame));
   const Eigen::VectorXd theta_dot = computeJointVelocity(limited_cmd, state);
   const double jointLimit = std::abs(params_.joint_limit);

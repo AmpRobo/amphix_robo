@@ -18,7 +18,7 @@
   <!-- <build_depend>vision_msgs</build_depend>  ROS2 标准检测消息 -->
   <build_depend>OpenCV</build_depend>
   <build_depend>std_msgs</build_depend>
-  <build_depend>asr_sdm_perception_msgs</build_depend>
+  <build_depend>amphix_perception_msgs</build_depend>
 
   <!-- 运行依赖（与构建依赖一致） -->
   <exec_depend>rclcpp</exec_depend>
@@ -27,7 +27,7 @@
   <!-- <exec_depend>vision_msgs</exec_depend> -->
   <exec_depend>OpenCV</exec_depend>
   <exec_depend>std_msgs</exec_depend>
-  <exec_depend>asr_sdm_perception_msgs</exec_depend>
+  <exec_depend>amphix_perception_msgs</exec_depend>
 
   <member_of_group>rosidl_interface_packages</member_of_group>
 

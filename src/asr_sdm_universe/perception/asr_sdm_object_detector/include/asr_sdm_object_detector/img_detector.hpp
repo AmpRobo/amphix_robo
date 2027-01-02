@@ -6,8 +6,8 @@
 #include <opencv2/opencv.hpp>
 #include <rclcpp/rclcpp.hpp>
 
-#include "asr_sdm_perception_msgs/msg/traffic_light_roi.hpp"
-#include "asr_sdm_perception_msgs/msg/traffic_light_roi_array.hpp"
+#include "amphix_perception_msgs/msg/traffic_light_roi.hpp"
+#include "amphix_perception_msgs/msg/traffic_light_roi_array.hpp"
 #include <sensor_msgs/msg/image.hpp>
 
 // cv_bridge header differs between Ubuntu versions:
@@ -50,7 +50,7 @@ private:
   std::vector<std::string> class_names_;
 
   rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr img_sub_;
-  rclcpp::Publisher<asr_sdm_perception_msgs::msg::TrafficLightRoiArray>::SharedPtr roi_pub_;
+  rclcpp::Publisher<amphix_perception_msgs::msg::TrafficLightRoiArray>::SharedPtr roi_pub_;
 
   bool is_processing_;
   bool test_mode_;

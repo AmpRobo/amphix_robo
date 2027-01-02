@@ -1,11 +1,11 @@
-#include "asr_sdm_control_msgs/encode_msgs.h"
-#include <asr_sdm_control_msgs/comm_types.h>
+#include "amphix_control_msgs/encode_msgs.h"
+#include <amphix_control_msgs/comm_types.h>
 #include <cstring>
 
-namespace asr_sdm_control_msgs
+namespace amphix_control_msgs
 {
 
-void encodeSO3Command(const asr_sdm_control_msgs::msg::SO3Command & so3_command,
+void encodeSO3Command(const amphix_control_msgs::msg::SO3Command & so3_command,
                       std::vector<uint8_t> & output)
 {
   struct SO3_CMD_INPUT so3_cmd_input;
@@ -42,7 +42,7 @@ void encodeSO3Command(const asr_sdm_control_msgs::msg::SO3Command & so3_command,
   memcpy(&output[0], &so3_cmd_input, sizeof(so3_cmd_input));
 }
 
-void encodeTRPYCommand(const asr_sdm_control_msgs::msg::TRPYCommand & trpy_command,
+void encodeTRPYCommand(const amphix_control_msgs::msg::TRPYCommand & trpy_command,
                        std::vector<uint8_t> & output)
 {
   struct TRPY_CMD trpy_cmd_input;
@@ -58,7 +58,7 @@ void encodeTRPYCommand(const asr_sdm_control_msgs::msg::TRPYCommand & trpy_comma
   memcpy(&output[0], &trpy_cmd_input, sizeof(trpy_cmd_input));
 }
 
-void encodePPRGains(const asr_sdm_control_msgs::msg::Gains & gains,
+void encodePPRGains(const amphix_control_msgs::msg::Gains & gains,
                     std::vector<uint8_t> & output)
 {
   struct PPR_GAINS ppr_gains;

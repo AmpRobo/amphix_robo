@@ -1,7 +1,7 @@
 #ifndef FRONT_UNIT_FOLLOWING_CONTROLLER_3D_HPP_
 #define FRONT_UNIT_FOLLOWING_CONTROLLER_3D_HPP_
 
-#include "asr_sdm_control_msgs/msg/robot_command.hpp"
+#include "amphix_control_msgs/msg/robot_command.hpp"
 
 #include <Eigen/Core>
 
@@ -99,17 +99,17 @@ public:
   explicit FrontUnitFollowingController3D(const FrontUnitController3DParameters & params);
 
   SimulationState3D makeInitialState() const;
-  asr_sdm_control_msgs::msg::RobotCommand toHeadFollowingCommand(
-    const asr_sdm_control_msgs::msg::RobotCommand & cmd) const;
+  amphix_control_msgs::msg::RobotCommand toHeadFollowingCommand(
+    const amphix_control_msgs::msg::RobotCommand & cmd) const;
   // pitch is retained for existing callers; angular limiting uses commanded rates directly.
-  asr_sdm_control_msgs::msg::RobotCommand limitCommand(
-    const asr_sdm_control_msgs::msg::RobotCommand & cmd, double pitch = 0.0) const;
+  amphix_control_msgs::msg::RobotCommand limitCommand(
+    const amphix_control_msgs::msg::RobotCommand & cmd, double pitch = 0.0) const;
   // Joint rates, ordered like SimulationState3D::theta.
   Eigen::VectorXd computeJointVelocity(
-    const asr_sdm_control_msgs::msg::RobotCommand & cmd, const SimulationState3D & state) const;
+    const amphix_control_msgs::msg::RobotCommand & cmd, const SimulationState3D & state) const;
   // Advances the state by dt and returns the joint rates of this step.
   Eigen::VectorXd step(
-    const asr_sdm_control_msgs::msg::RobotCommand & cmd, double dt, SimulationState3D & state) const;
+    const amphix_control_msgs::msg::RobotCommand & cmd, double dt, SimulationState3D & state) const;
 
 private:
   static void pitchYawJacobianColumns(

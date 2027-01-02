@@ -36,7 +36,7 @@ ImgDetectorNode::ImgDetectorNode(const rclcpp::NodeOptions & options)
   }
 
   roi_pub_ =
-    this->create_publisher<asr_sdm_perception_msgs::msg::TrafficLightRoiArray>("/output/rois", 10);
+    this->create_publisher<amphix_perception_msgs::msg::TrafficLightRoiArray>("/output/rois", 10);
 
   if (!test_mode_) {
     img_sub_ = this->create_subscription<sensor_msgs::msg::Image>(
@@ -252,14 +252,14 @@ void ImgDetectorNode::imageCallback(const sensor_msgs::msg::Image::ConstSharedPt
   RCLCPP_INFO(this->get_logger(), "After NMS: %zu boxes kept", keep.size());
 
   // build
-  asr_sdm_perception_msgs::msg::TrafficLightRoiArray out_msg;
+  amphix_perception_msgs::msg::TrafficLightRoiArray out_msg;
   out_msg.header = msg->header;
   // out_msg.image = *msg;
 
   for (int idx : keep) {
     const cv::Rect & box = boxes[idx];
 
-    asr_sdm_perception_msgs::msg::TrafficLightRoi roi;
+    amphix_perception_msgs::msg::TrafficLightRoi roi;
     roi.roi.x_offset = static_cast<uint32_t>(box.x);  // 类型转换
     roi.roi.y_offset = static_cast<uint32_t>(box.y);
     roi.roi.width = static_cast<uint32_t>(box.width);

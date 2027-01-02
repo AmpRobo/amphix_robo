@@ -23,7 +23,7 @@ find_package(geometry_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(visualization_msgs REQUIRED)
-find_package(asr_sdm_planning_msgs REQUIRED)
+find_package(amphix_planning_msgs REQUIRED)
 find_package(autoware_perception_msgs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
@@ -80,7 +80,7 @@ add_executable(behavior_planner_node src/behavior_planner_node.cpp)
 target_link_libraries(behavior_planner_node PRIVATE
   amphix_behavior_planner_core
   asr_sdm_robot_layout::asr_sdm_robot_layout
-  ${asr_sdm_planning_msgs_TARGETS}
+  ${amphix_planning_msgs_TARGETS}
   rclcpp::rclcpp
   tf2::tf2
   tf2_ros::tf2_ros

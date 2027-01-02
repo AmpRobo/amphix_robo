@@ -7,12 +7,12 @@
 ///                                                    pose stamps: when its trajectory is there
 ///   ~/input/odometry   nav_msgs/Odometry                          pose, speed, heading = body +x
 ///   ~/input/objects    autoware_perception_msgs/PredictedObjects  agents and their predicted paths
-///   ~/input/corridor   asr_sdm_planning_msgs/ReferenceCorridor   free space beside the path
+///   ~/input/corridor   amphix_planning_msgs/ReferenceCorridor   free space beside the path
 ///   ~/input/joint_states  sensor_msgs/JointState                where the body is behind the head
 ///   ~/input/robot_description  std_msgs/String (latched)        URDF: how many joints it has
 /// Publishes
-///   ~/output/velocity_command  asr_sdm_planning_msgs/VelocityCommand  once per control period
-///   ~/output/detour_request    asr_sdm_planning_msgs/DetourRequest      while a detour is wanted
+///   ~/output/velocity_command  amphix_planning_msgs/VelocityCommand  once per control period
+///   ~/output/detour_request    amphix_planning_msgs/DetourRequest      while a detour is wanted
 ///   ~/debug/markers            visualization_msgs/MarkerArray           robot, agents, intentions
 ///
 /// Odometry and objects in another frame than the path are transformed with tf2.
@@ -37,10 +37,10 @@
 #include <tf2_ros/buffer.h>
 #include <tf2_ros/transform_listener.h>
 
-#include <asr_sdm_planning_msgs/msg/detour_option.hpp>
-#include <asr_sdm_planning_msgs/msg/detour_request.hpp>
-#include <asr_sdm_planning_msgs/msg/reference_corridor.hpp>
-#include <asr_sdm_planning_msgs/msg/velocity_command.hpp>
+#include <amphix_planning_msgs/msg/detour_option.hpp>
+#include <amphix_planning_msgs/msg/detour_request.hpp>
+#include <amphix_planning_msgs/msg/reference_corridor.hpp>
+#include <amphix_planning_msgs/msg/velocity_command.hpp>
 #include <asr_sdm_robot_layout/robot_layout_subscription.hpp>
 #include <autoware_perception_msgs/msg/predicted_objects.hpp>
 #include <autoware_perception_msgs/msg/shape.hpp>
@@ -58,10 +58,10 @@ namespace amphix::behavior_planner
 namespace
 {
 
-using asr_sdm_planning_msgs::msg::DetourOption;
-using asr_sdm_planning_msgs::msg::DetourRequest;
-using asr_sdm_planning_msgs::msg::ReferenceCorridor;
-using asr_sdm_planning_msgs::msg::VelocityCommand;
+using amphix_planning_msgs::msg::DetourOption;
+using amphix_planning_msgs::msg::DetourRequest;
+using amphix_planning_msgs::msg::ReferenceCorridor;
+using amphix_planning_msgs::msg::VelocityCommand;
 using autoware_perception_msgs::msg::PredictedObjects;
 using autoware_perception_msgs::msg::Shape;
 using visualization_msgs::msg::Marker;

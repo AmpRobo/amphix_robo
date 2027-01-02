@@ -20,10 +20,10 @@ using BodyModel = amphix::AsrSdmKinematicModel;
 constexpr double kTolerance = 1.0e-6;
 constexpr double kVelocityTolerance = 1.0e-6;
 
-asr_sdm_control_msgs::msg::RobotCommand makeRobotCommand(
+amphix_control_msgs::msg::RobotCommand makeRobotCommand(
   double linear_velocity, double pitch_rate, double yaw_rate)
 {
-  asr_sdm_control_msgs::msg::RobotCommand cmd;
+  amphix_control_msgs::msg::RobotCommand cmd;
   cmd.vel.linear.x = linear_velocity;
   cmd.vel.angular.y = pitch_rate;
   cmd.vel.angular.z = yaw_rate;

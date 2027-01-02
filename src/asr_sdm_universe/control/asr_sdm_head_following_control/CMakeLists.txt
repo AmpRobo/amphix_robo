@@ -10,7 +10,7 @@ if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 endif()
 
 find_package(ament_cmake REQUIRED)
-find_package(asr_sdm_control_msgs REQUIRED)
+find_package(amphix_control_msgs REQUIRED)
 find_package(Eigen3 REQUIRED)
 find_package(grampc REQUIRED)
 
@@ -25,7 +25,7 @@ target_include_directories(front_unit_following_controller_3d_core PUBLIC
 )
 target_link_libraries(front_unit_following_controller_3d_core PUBLIC
   Eigen3::Eigen
-  ${asr_sdm_control_msgs_TARGETS}
+  ${amphix_control_msgs_TARGETS}
 )
 
 add_library(head_command_mpc STATIC
@@ -39,7 +39,7 @@ target_include_directories(head_command_mpc PUBLIC
 target_link_libraries(head_command_mpc PUBLIC
   front_unit_following_controller_3d_core
   grampc::grampc_s
-  ${asr_sdm_control_msgs_TARGETS}
+  ${amphix_control_msgs_TARGETS}
 )
 
 install(TARGETS
@@ -56,7 +56,7 @@ install(DIRECTORY include/
 )
 
 ament_export_targets(asr_sdm_head_following_control_targets HAS_LIBRARY_TARGET)
-ament_export_dependencies(asr_sdm_control_msgs Eigen3 grampc)
+ament_export_dependencies(amphix_control_msgs Eigen3 grampc)
 
 if(BUILD_CONTROLLER_DEMOS)
   find_package(Matplot++ QUIET)

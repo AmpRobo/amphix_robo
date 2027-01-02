@@ -11,7 +11,7 @@ find_package(rclcpp_components REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
-find_package(asr_sdm_control_msgs REQUIRED)
+find_package(amphix_control_msgs REQUIRED)
 find_package(Eigen3 REQUIRED)
 
 # Core controller (pure Eigen).
@@ -27,7 +27,7 @@ target_include_directories(so3_control_component PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(so3_control_component SO3Control Eigen3::Eigen)
 ament_target_dependencies(so3_control_component
-  rclcpp rclcpp_components nav_msgs sensor_msgs std_msgs asr_sdm_control_msgs)
+  rclcpp rclcpp_components nav_msgs sensor_msgs std_msgs amphix_control_msgs)
 
 rclcpp_components_register_node(so3_control_component
   PLUGIN "SO3ControlComponent"
@@ -47,6 +47,6 @@ install(DIRECTORY config
   OPTIONAL)
 
 ament_export_include_directories(include)
-ament_export_dependencies(rclcpp asr_sdm_control_msgs)
+ament_export_dependencies(rclcpp amphix_control_msgs)
 
 ament_package()

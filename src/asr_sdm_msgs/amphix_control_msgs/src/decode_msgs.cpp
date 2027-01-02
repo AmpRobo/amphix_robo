@@ -1,13 +1,13 @@
-#include "asr_sdm_control_msgs/decode_msgs.h"
-#include <asr_sdm_control_msgs/comm_types.h>
+#include "amphix_control_msgs/decode_msgs.h"
+#include <amphix_control_msgs/comm_types.h>
 #include <Eigen/Geometry>
 #include <cstring>
 
-namespace asr_sdm_control_msgs
+namespace amphix_control_msgs
 {
 
 bool decodeOutputData(const std::vector<uint8_t> & data,
-                      asr_sdm_control_msgs::msg::OutputData & output)
+                      amphix_control_msgs::msg::OutputData & output)
 {
   struct OUTPUT_DATA output_data;
   if (data.size() != sizeof(output_data))
@@ -54,7 +54,7 @@ bool decodeOutputData(const std::vector<uint8_t> & data,
 }
 
 bool decodeStatusData(const std::vector<uint8_t> & data,
-                      asr_sdm_control_msgs::msg::StatusData & status)
+                      amphix_control_msgs::msg::StatusData & status)
 {
   struct STATUS_DATA status_data;
   if (data.size() != sizeof(status_data))
@@ -69,7 +69,7 @@ bool decodeStatusData(const std::vector<uint8_t> & data,
 }
 
 bool decodePPROutputData(const std::vector<uint8_t> & data,
-                         asr_sdm_control_msgs::msg::PPROutputData & output)
+                         amphix_control_msgs::msg::PPROutputData & output)
 {
   struct PPR_OUTPUT_DATA output_data;
   if (data.size() != sizeof(output_data))

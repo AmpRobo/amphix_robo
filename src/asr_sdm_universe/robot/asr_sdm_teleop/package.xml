@@ -13,7 +13,7 @@
   <depend>sensor_msgs</depend>
   <depend>geometry_msgs</depend>
   <depend>std_msgs</depend>
-  <depend>asr_sdm_control_msgs</depend>
+  <depend>amphix_control_msgs</depend>
   <depend>asr_sdm_robot_layout</depend>
 
   <exec_depend>asr_sdm</exec_depend>

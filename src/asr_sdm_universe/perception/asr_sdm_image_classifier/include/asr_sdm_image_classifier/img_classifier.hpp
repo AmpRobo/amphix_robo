@@ -6,8 +6,8 @@
 #include <opencv2/imgproc.hpp>
 #include <rclcpp/rclcpp.hpp>
 
-#include "asr_sdm_perception_msgs/msg/traffic_light_roi.hpp"
-#include "asr_sdm_perception_msgs/msg/traffic_light_roi_array.hpp"
+#include "amphix_perception_msgs/msg/traffic_light_roi.hpp"
+#include "amphix_perception_msgs/msg/traffic_light_roi_array.hpp"
 #include <sensor_msgs/image_encodings.hpp>
 #include <sensor_msgs/msg/image.hpp>
 #include <std_msgs/msg/string.hpp>
@@ -62,7 +62,7 @@ public:
 private:
   // void syncedCallback(
   //   const sensor_msgs::msg::Image::ConstSharedPtr & image_msg,
-  //   const asr_sdm_perception_msgs::msg::TrafficLightRoiArray::ConstSharedPtr & roi_msg
+  //   const amphix_perception_msgs::msg::TrafficLightRoiArray::ConstSharedPtr & roi_msg
   // );
 
   // 工具函数
@@ -74,7 +74,7 @@ private:
   // ROS 回调&逻辑
   void imageCallback(
     const sensor_msgs::msg::Image::ConstSharedPtr & img_sub_,
-    const asr_sdm_perception_msgs::msg::TrafficLightRoiArray::ConstSharedPtr & roi_sub_);
+    const amphix_perception_msgs::msg::TrafficLightRoiArray::ConstSharedPtr & roi_sub_);
   void runTestMode();
   void processTestImage(const std::string & image_path);
   void classifyAndAnnotate(const cv::Mat & input_img, cv::Mat & out_img, std::string & top_label);
@@ -93,14 +93,14 @@ private:
   bool publish_debug_image_{true};
 
   typedef message_filters::sync_policies::ApproximateTime<
-    sensor_msgs::msg::Image, asr_sdm_perception_msgs::msg::TrafficLightRoiArray>
+    sensor_msgs::msg::Image, amphix_perception_msgs::msg::TrafficLightRoiArray>
     MySyncPolicy;
   typedef message_filters::Synchronizer<MySyncPolicy> Sync;
   std::shared_ptr<Sync> sync_;
 
   message_filters::Subscriber<sensor_msgs::msg::Image> img_sub_;
-  message_filters::Subscriber<asr_sdm_perception_msgs::msg::TrafficLightRoiArray> roi_sub_;
-  // rclcpp::Subscription < asr_sdm_perception_msgs::msg::TrafficLightRoiArray::SharedPtr img_sub_;
+  message_filters::Subscriber<amphix_perception_msgs::msg::TrafficLightRoiArray> roi_sub_;
+  // rclcpp::Subscription < amphix_perception_msgs::msg::TrafficLightRoiArray::SharedPtr img_sub_;
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr label_pub_;
   rclcpp::Publisher<sensor_msgs::msg::Image>::SharedPtr debug_image_pub_;
 };

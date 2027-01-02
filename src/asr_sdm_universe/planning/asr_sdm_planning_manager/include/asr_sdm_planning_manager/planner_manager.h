@@ -20,9 +20,9 @@
 #include <asr_sdm_planning_manager/detour_check.hpp>
 #include <asr_sdm_planning_manager/keep_out.hpp>
 #include <asr_sdm_planning_manager/reference_corridor.hpp>
-#include <asr_sdm_planning_msgs/msg/detour_option.hpp>
-#include <asr_sdm_planning_msgs/msg/reference_corridor.hpp>
-#include <asr_sdm_planning_msgs/msg/trajectory_clock.hpp>
+#include <amphix_planning_msgs/msg/detour_option.hpp>
+#include <amphix_planning_msgs/msg/reference_corridor.hpp>
+#include <amphix_planning_msgs/msg/trajectory_clock.hpp>
 #include <asr_sdm_robot_layout/robot_layout_subscription.hpp>
 #include <nav_msgs/msg/path.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
@@ -99,7 +99,7 @@ public:
   // detour is now the local trajectory. False leaves the trajectory as it is;
   // the side is then closed for behavior.detour.closed_time, unless aborted.
   bool planDetour(
-    const asr_sdm_planning_msgs::msg::DetourOption & request, double start_rate,
+    const amphix_planning_msgs::msg::DetourOption & request, double start_rate,
     const std::function<bool()> & aborted = {});
   // Publish the free space beside the reference path, for the robot at position.
   void publishCorridor(const Eigen::Vector3d & position);
@@ -140,7 +140,7 @@ private:
   double traj_rate_ = 1.0;
   // Own group: ticks must arrive while the FSM timer is inside a plan.
   rclcpp::CallbackGroup::SharedPtr traj_clock_group_;
-  rclcpp::Subscription<asr_sdm_planning_msgs::msg::TrajectoryClock>::SharedPtr traj_clock_sub_;
+  rclcpp::Subscription<amphix_planning_msgs::msg::TrajectoryClock>::SharedPtr traj_clock_sub_;
   rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr reference_path_pub_;
   builtin_interfaces::msg::Time reference_stamp_;
   void initBehaviorInterface();
@@ -160,7 +160,7 @@ private:
   double detour_closed_time_ = 3.0;
   // Per steering side (VelocityCommand.STEERING_*), until when it is closed.
   std::array<rclcpp::Time, 9> side_closed_until_;
-  rclcpp::Publisher<asr_sdm_planning_msgs::msg::ReferenceCorridor>::SharedPtr corridor_pub_;
+  rclcpp::Publisher<amphix_planning_msgs::msg::ReferenceCorridor>::SharedPtr corridor_pub_;
   // Those the trajectory has passed at t_now, and those the agent has left.
   void dropOldKeepOuts(double t_now);
   // No obstacle closer than clearance, as far as the map is known.

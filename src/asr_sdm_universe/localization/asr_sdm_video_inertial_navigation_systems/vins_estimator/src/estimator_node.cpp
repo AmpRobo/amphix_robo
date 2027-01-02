@@ -12,7 +12,7 @@
 #include "estimator.h"
 #include "parameters.h"
 #include "utility/visualization.h"
-#include <asr_sdm_perception_msgs/msg/sparse_rot.hpp>
+#include <amphix_perception_msgs/msg/sparse_rot.hpp>
 #include <std_msgs/msg/float64.hpp>
 
 
@@ -219,7 +219,7 @@ void td_estimate_callback(const std_msgs::msg::Float64::SharedPtr msg)
 }
 
 
-void sparse_rot_callback(const asr_sdm_perception_msgs::msg::SparseRot::SharedPtr msg)
+void sparse_rot_callback(const amphix_perception_msgs::msg::SparseRot::SharedPtr msg)
 {
     if (!msg->success || msg->n_meas < 30) return;
 
@@ -388,7 +388,7 @@ int main(int argc, char **argv)
     auto sub_restart = n->create_subscription<std_msgs::msg::Bool>("/feature_tracker/restart", rclcpp::QoS(rclcpp::KeepLast(2000)), restart_callback);
     auto sub_relo_points = n->create_subscription<sensor_msgs::msg::PointCloud>("/pose_graph/match_points", rclcpp::QoS(rclcpp::KeepLast(2000)), relocalization_callback);
     // D2.1: subscribe to sparse_align rotation from feature_tracker (launch remaps to /{ns}/sparse_rot)
-    auto sub_sparse_rot = n->create_subscription<asr_sdm_perception_msgs::msg::SparseRot>(
+    auto sub_sparse_rot = n->create_subscription<amphix_perception_msgs::msg::SparseRot>(
         "/feature_tracker/sparse_rot", rclcpp::QoS(rclcpp::KeepLast(2000)), sparse_rot_callback);
     // D2.2: subscribe to td pre-calibration from feature_tracker (launch remaps to /{ns}/td_estimate)
     auto sub_td_estimate = n->create_subscription<std_msgs::msg::Float64>(

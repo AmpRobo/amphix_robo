@@ -80,7 +80,7 @@ public:
   enum Action : int { kKeep = 0, kAccelerate = 1, kDecelerate = 2 };
   static constexpr int kNumSpeedActions = 3;
   /// Steering part of an action: yaw rate left / 0 / right times pitch rate up / 0 / down.
-  /// Same values as the STEERING_* constants of asr_sdm_planning_msgs/msg/VelocityCommand.
+  /// Same values as the STEERING_* constants of amphix_planning_msgs/msg/VelocityCommand.
   enum Steering : int
   {
     kCenter = 0,

@@ -1,6 +1,6 @@
 int32 order
 int64 traj_id
-# On the trajectory clock (asr_sdm_planning_msgs/TrajectoryClock) when a behavior planner sets the
+# On the trajectory clock (amphix_planning_msgs/TrajectoryClock) when a behavior planner sets the
 # speed, wall time otherwise.
 builtin_interfaces/Time start_time
 # header.stamp of the reference path this trajectory follows (/planning/reference_path); zero

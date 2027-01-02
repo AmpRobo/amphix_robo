@@ -16,20 +16,20 @@ void require(bool condition, const char * message)
   }
 }
 
-asr_sdm_control_msgs::msg::RobotCommand makeFeedforward(double v, double pitch_rate, double yaw_rate)
+amphix_control_msgs::msg::RobotCommand makeFeedforward(double v, double pitch_rate, double yaw_rate)
 {
-  asr_sdm_control_msgs::msg::RobotCommand cmd;
+  amphix_control_msgs::msg::RobotCommand cmd;
   cmd.vel.linear.x = v;
   cmd.vel.angular.y = pitch_rate;
   cmd.vel.angular.z = yaw_rate;
   return cmd;
 }
 
-asr_sdm_control_msgs::msg::RobotCommand makePlanningCommand(
+amphix_control_msgs::msg::RobotCommand makePlanningCommand(
   double px, double py, double pz, double vx, double vy, double vz)
 {
-  asr_sdm_control_msgs::msg::RobotCommand cmd = makeFeedforward(std::hypot(vx, vy, vz), 0.0, 0.0);
-  cmd.trajectory_flag = asr_sdm_control_msgs::msg::RobotCommand::TRAJECTORY_STATUS_READY;
+  amphix_control_msgs::msg::RobotCommand cmd = makeFeedforward(std::hypot(vx, vy, vz), 0.0, 0.0);
+  cmd.trajectory_flag = amphix_control_msgs::msg::RobotCommand::TRAJECTORY_STATUS_READY;
   cmd.position.x = px;
   cmd.position.y = py;
   cmd.position.z = pz;
