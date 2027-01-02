@@ -27,6 +27,6 @@ def generate_launch_description():
                         # {'uart_can.uart_baudrate': 115200},
                         # {'imu_wheeltec_n100.uart_port': '/dev/ttyS4'},
                         # {'imu_wheeltec_n100.uart_baudrate': 115200},
-                        {'topic_asr_sdm_cmd': '~/asr_sdm_cmd'}]
+                        ]
         ),
     ])

@@ -198,7 +198,7 @@ private:
     controller_state_topic_ = node_->declare_parameter<std::string>(
       "controller_state_topic", "/control/asr_sdm/controller_state_3d");
     control_cmd_topic_ = node_->declare_parameter<std::string>(
-      "control_cmd_topic", "/control/asr_sdm/control_cmd_3d");
+      "control_cmd_topic", "/robot/asr_sdm/actuator_cmd");
     initialpose_topic_ = node_->declare_parameter<std::string>(
       "initialpose_topic", "/control/initial_pose");
     odom_topic_ = node_->declare_parameter<std::string>(

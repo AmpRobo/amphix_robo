@@ -62,7 +62,7 @@ Launch name: `asr_sdm_kinematic_controller`. Topic names come from
 | `/control/asr_sdm/odom` | `nav_msgs/msg/Odometry` | Integrated controller odometry (`world` → `base`) |
 | `/control/joint_states` | `sensor_msgs/msg/JointState` | Yaw and pitch of every joint + two screw rotors of every unit (6 + 8 for 4 units) for `robot_state_publisher` |
 | `/control/asr_sdm/controller_state_3d` | `asr_sdm_control_msgs/msg/ControllerState` | Internal controller state: head pose, command, `2·(num_links − 1)` joint positions and velocities, `num_links + 1` body points |
-| `/control/asr_sdm/control_cmd_3d` | `asr_sdm_control_msgs/msg/ActuatorCmd` | Hardware command for every unit: screw velocities [rad/s] and, except for the tail unit, joint positions [rad]; **off by default** (`publish_control_cmd: false`) |
+| `/robot/asr_sdm/actuator_cmd` | `asr_sdm_control_msgs/msg/ActuatorCmd` | Hardware command for every unit: screw velocities [rad/s] and, except for the tail unit, joint positions [rad]; **off by default** (`publish_control_cmd: false`). `asr_sdm_actuator_teleop` publishes on the same topic: use only one of them |
 
 Control period defaults to 20 ms. If no `robot_cmd` arrives within
 `cmd_timeout_sec` (0.3 s), the command is zeroed.
@@ -155,7 +155,7 @@ robot_cmd
 | `/control/asr_sdm/odom` | `nav_msgs/msg/Odometry` | 控制器积分得到的里程计（`world` → `base`） |
 | `/control/joint_states` | `sensor_msgs/msg/JointState` | 每个关节的偏航和俯仰 + 每个单元的两个螺旋桨（4 个单元时为 6 + 8），供给 `robot_state_publisher` |
 | `/control/asr_sdm/controller_state_3d` | `asr_sdm_control_msgs/msg/ControllerState` | 内部控制状态：头部位姿、指令、`2·(num_links − 1)` 个关节角与角速度、`num_links + 1` 个体节点 |
-| `/control/asr_sdm/control_cmd_3d` | `asr_sdm_control_msgs/msg/ActuatorCmd` | 每个单元的硬件指令：螺旋桨角速度 [rad/s]，以及除尾部单元外的关节角 [rad]；**默认不发布**（`publish_control_cmd: false`） |
+| `/robot/asr_sdm/actuator_cmd` | `asr_sdm_control_msgs/msg/ActuatorCmd` | 每个单元的硬件指令：螺旋桨角速度 [rad/s]，以及除尾部单元外的关节角 [rad]；**默认不发布**（`publish_control_cmd: false`）。`asr_sdm_actuator_teleop` 也发布到这个话题，两者只能用一个 |
 
 控制周期默认 20 ms。`robot_cmd` 超过 `cmd_timeout_sec`（0.3 s）无新消息会清零指令。
 

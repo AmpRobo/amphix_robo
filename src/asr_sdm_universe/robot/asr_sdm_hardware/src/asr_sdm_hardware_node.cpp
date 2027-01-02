@@ -125,7 +125,7 @@ public:
     }
 
     // Declare the topic name parameter with default value
-    this->declare_parameter<std::string>("topic_asr_sdm_cmd", "~/input/asr_sdm_cmd");
+    this->declare_parameter<std::string>("topic_asr_sdm_cmd", "/robot/asr_sdm/actuator_cmd");
     // Get the topic name parameter
     std::string topic_asr_sdm_cmd =
       this->get_parameter("topic_asr_sdm_cmd").get_parameter_value().get<std::string>();

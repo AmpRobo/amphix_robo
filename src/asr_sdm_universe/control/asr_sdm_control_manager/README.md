@@ -34,7 +34,7 @@ Main link with teleop / planning: `/control/asr_sdm/robot_cmd`.
 | `/control/asr_sdm/odom` | `nav_msgs/msg/Odometry` | Controller odometry |
 | `/control/joint_states` | `sensor_msgs/msg/JointState` | Joint states for `robot_state_publisher` |
 | `/control/asr_sdm/controller_state_3d` | `asr_sdm_control_msgs/msg/ControllerState` | Internal controller state: head pose, command, joint positions and velocities, body points |
-| `/control/asr_sdm/control_cmd_3d` | `asr_sdm_control_msgs/msg/ActuatorCmd` | Hardware command for every unit: screw velocities [rad/s] and, except for the tail unit, joint positions [rad]; **off by default** (`publish_control_cmd: false`) |
+| `/robot/asr_sdm/actuator_cmd` | `asr_sdm_control_msgs/msg/ActuatorCmd` | Hardware command for every unit: screw velocities [rad/s] and, except for the tail unit, joint positions [rad]; **off by default** (`publish_control_cmd: false`). `asr_sdm_actuator_teleop` publishes on the same topic: use only one of them |
 
 YAML keys:
 
@@ -45,7 +45,7 @@ topics:
   initialpose: /control/initial_pose
   robot_cmd: /control/asr_sdm/robot_cmd
   controller_state: /control/asr_sdm/controller_state_3d
-  control_cmd: /control/asr_sdm/control_cmd_3d
+  control_cmd: /robot/asr_sdm/actuator_cmd
 ```
 
 #### Controller library and optional demo
@@ -125,7 +125,7 @@ Override with `--ros-args -p name:=value` or edit the yaml.
 | `odom_topic` | `/control/asr_sdm/odom` |
 | `joint_state_topic` | `/control/joint_states` |
 | `controller_state_topic` | `/control/asr_sdm/controller_state_3d` |
-| `control_cmd_topic` | `/control/asr_sdm/control_cmd_3d` |
+| `control_cmd_topic` | `/robot/asr_sdm/actuator_cmd` |
 | `control_period_ms` | `20` |
 | `cmd_timeout_sec` | `0.3` |
 | `max_linear_velocity` | `0.12` |
@@ -172,7 +172,7 @@ Override with `--ros-args -p name:=value` or edit the yaml.
 | `/control/asr_sdm/odom` | `nav_msgs/msg/Odometry` | 控制器里程计 |
 | `/control/joint_states` | `sensor_msgs/msg/JointState` | 关节状态（供给 `robot_state_publisher`） |
 | `/control/asr_sdm/controller_state_3d` | `asr_sdm_control_msgs/msg/ControllerState` | 内部控制状态：头部位姿、指令、关节角与角速度、体节点 |
-| `/control/asr_sdm/control_cmd_3d` | `asr_sdm_control_msgs/msg/ActuatorCmd` | 每个单元的硬件指令：螺旋桨角速度 [rad/s]，以及除尾部单元外的关节角 [rad]；**默认不发布**（`publish_control_cmd: false`） |
+| `/robot/asr_sdm/actuator_cmd` | `asr_sdm_control_msgs/msg/ActuatorCmd` | 每个单元的硬件指令：螺旋桨角速度 [rad/s]，以及除尾部单元外的关节角 [rad]；**默认不发布**（`publish_control_cmd: false`）。`asr_sdm_actuator_teleop` 也发布到这个话题，两者只能用一个 |
 
 对应 yaml 键：
 
@@ -183,7 +183,7 @@ topics:
   initialpose: /control/initial_pose
   robot_cmd: /control/asr_sdm/robot_cmd
   controller_state: /control/asr_sdm/controller_state_3d
-  control_cmd: /control/asr_sdm/control_cmd_3d
+  control_cmd: /robot/asr_sdm/actuator_cmd
 ```
 
 #### 控制算法库和可选演示程序
@@ -261,7 +261,7 @@ ros2 run asr_sdm_head_following_control front_unit_following_controller_test_3d
 | `odom_topic` | `/control/asr_sdm/odom` |
 | `joint_state_topic` | `/control/joint_states` |
 | `controller_state_topic` | `/control/asr_sdm/controller_state_3d` |
-| `control_cmd_topic` | `/control/asr_sdm/control_cmd_3d` |
+| `control_cmd_topic` | `/robot/asr_sdm/actuator_cmd` |
 | `control_period_ms` | `20` |
 | `cmd_timeout_sec` | `0.3` |
 | `max_linear_velocity` | `0.12` |

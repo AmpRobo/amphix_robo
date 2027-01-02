@@ -22,7 +22,7 @@
       joint_states: /control/joint_states
       robot_cmd: /control/asr_sdm/robot_cmd
       controller_state: /control/asr_sdm/controller_state_3d
-      control_cmd: /control/asr_sdm/control_cmd_3d
+      control_cmd: /robot/asr_sdm/actuator_cmd
       goal_pose: /goal_pose
       add_static_obstacle: /simulator/planning_simulator/add_static_obstacle
 

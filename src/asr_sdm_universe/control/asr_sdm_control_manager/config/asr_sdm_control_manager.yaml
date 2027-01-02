@@ -2,7 +2,8 @@
   ros__parameters:
     robot_cmd_topic: /control/asr_sdm/robot_cmd
     controller_state_topic: /control/asr_sdm/controller_state_3d
-    control_cmd_topic: /control/asr_sdm/control_cmd_3d
+    # Commands to the hardware, the same topic as from asr_sdm_actuator_teleop.
+    control_cmd_topic: /robot/asr_sdm/actuator_cmd
     initialpose_topic: /control/initial_pose
     odom_topic: /control/asr_sdm/odom
     joint_state_topic: /control/joint_states
@@ -71,4 +72,6 @@
       curvature_safety_margin: 0.9
       diagnostics_period_ms: 20
 
+    # true: the controller drives the hardware. Nothing else may publish on control_cmd_topic then, so
+    # do not run asr_sdm_actuator_teleop with it.
     publish_control_cmd: false
