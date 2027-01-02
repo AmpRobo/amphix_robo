@@ -25,6 +25,7 @@ Main link with teleop / planning: `/control/asr_sdm/robot_cmd`.
 |---|---|---|
 | `/control/asr_sdm/robot_cmd` | `asr_sdm_control_msgs/msg/RobotCommand` | Velocity command in `vel` (teleop / planning) |
 | `/control/initial_pose` | `geometry_msgs/msg/PoseWithCovarianceStamped` | Reset pose (e.g. RViz 2D Pose Estimate). `asr_sdm_planning_manager` listens on the same topic and drops the current plan |
+| `/robot/robot_description` | `std_msgs/msg/String` (latched) | URDF from `robot_state_publisher`. The number of units and the joint names come from it ([`asr_sdm_robot_layout`](../../common/asr_sdm_robot_layout/)); the controller starts once it is there |
 
 **Publish**
 
@@ -32,8 +33,8 @@ Main link with teleop / planning: `/control/asr_sdm/robot_cmd`.
 |---|---|---|
 | `/control/asr_sdm/odom` | `nav_msgs/msg/Odometry` | Controller odometry |
 | `/control/joint_states` | `sensor_msgs/msg/JointState` | Joint states for `robot_state_publisher` |
-| `/control/asr_sdm/controller_state_3d` | `std_msgs/msg/Float64MultiArray` | Internal controller state |
-| `/control/asr_sdm/control_cmd_3d` | `asr_sdm_control_msgs/msg/ActuatorCmd` | Hardware command; **off by default** (`publish_control_cmd: false`) |
+| `/control/asr_sdm/controller_state_3d` | `asr_sdm_control_msgs/msg/ControllerState` | Internal controller state: head pose, command, joint positions and velocities, body points |
+| `/robot/asr_sdm/actuator_cmd` | `asr_sdm_control_msgs/msg/ActuatorCmd` | Hardware command for every unit: screw velocities [rad/s] and, except for the tail unit, joint positions [rad]; **off by default** (`publish_control_cmd: false`). `asr_sdm_actuator_teleop` publishes on the same topic: use only one of them |
 
 YAML keys:
 
@@ -44,7 +45,7 @@ topics:
   initialpose: /control/initial_pose
   robot_cmd: /control/asr_sdm/robot_cmd
   controller_state: /control/asr_sdm/controller_state_3d
-  control_cmd: /control/asr_sdm/control_cmd_3d
+  control_cmd: /robot/asr_sdm/actuator_cmd
 ```
 
 #### Controller library and optional demo
@@ -79,6 +80,13 @@ ros2 launch asr_sdm_control_manager asr_sdm_control_manager.launch.py
 ```
 
 Optional: `config_file:=/path/to.yaml` (same schema as `config/asr_sdm_control_manager.yaml`).
+
+The controller waits for `/robot/robot_description`. `planning_simulator` publishes it; on its own, start the
+robot model as well:
+
+```bash
+ros2 launch asr_sdm asr_sdm_description.launch.py
+```
 
 With `planning_simulator`:
 
@@ -117,16 +125,16 @@ Override with `--ros-args -p name:=value` or edit the yaml.
 | `odom_topic` | `/control/asr_sdm/odom` |
 | `joint_state_topic` | `/control/joint_states` |
 | `controller_state_topic` | `/control/asr_sdm/controller_state_3d` |
-| `control_cmd_topic` | `/control/asr_sdm/control_cmd_3d` |
+| `control_cmd_topic` | `/robot/asr_sdm/actuator_cmd` |
 | `control_period_ms` | `20` |
 | `cmd_timeout_sec` | `0.3` |
 | `max_linear_velocity` | `0.12` |
 | `max_pitch_rate` | `0.35` |
 | `max_yaw_rate` | `0.35` |
 | `publish_control_cmd` | `false` |
-| `kinematic_controller.num_links` | `4` (joints, body points and joint angles follow from it) |
+| `robot_description_topic` | `/robot/robot_description` |
 | `link_length` | `0.25` |
-| `joint_signs` | `[-1.0, -1.0, -1.0, -1.0, -1.0, -1.0]` |
+| `joint_signs` | `-1.0` for every joint angle; when set, one value per joint angle |
 | `joint_rate_limit` | `2.0` |
 | `joint_limit` | `1.0` |
 | `max_curvature` | `1.2` |
@@ -155,6 +163,7 @@ Override with `--ros-args -p name:=value` or edit the yaml.
 |---|---|---|
 | `/control/asr_sdm/robot_cmd` | `asr_sdm_control_msgs/msg/RobotCommand` | 速度指令在 `vel`（teleop / planning） |
 | `/control/initial_pose` | `geometry_msgs/msg/PoseWithCovarianceStamped` | 重置位姿（如 RViz 2D Pose Estimate）。`asr_sdm_planning_manager` 订阅同一话题并丢掉当前规划 |
+| `/robot/robot_description` | `std_msgs/msg/String`（latched） | `robot_state_publisher` 发布的 URDF。单元数和关节名由它得出（[`asr_sdm_robot_layout`](../../common/asr_sdm_robot_layout/)）；收到后控制器才启动 |
 
 **Publish（输出）**
 
@@ -162,8 +171,8 @@ Override with `--ros-args -p name:=value` or edit the yaml.
 |---|---|---|
 | `/control/asr_sdm/odom` | `nav_msgs/msg/Odometry` | 控制器里程计 |
 | `/control/joint_states` | `sensor_msgs/msg/JointState` | 关节状态（供给 `robot_state_publisher`） |
-| `/control/asr_sdm/controller_state_3d` | `std_msgs/msg/Float64MultiArray` | 内部控制状态 |
-| `/control/asr_sdm/control_cmd_3d` | `asr_sdm_control_msgs/msg/ActuatorCmd` | 硬件指令；**默认不发布**（`publish_control_cmd: false`） |
+| `/control/asr_sdm/controller_state_3d` | `asr_sdm_control_msgs/msg/ControllerState` | 内部控制状态：头部位姿、指令、关节角与角速度、体节点 |
+| `/robot/asr_sdm/actuator_cmd` | `asr_sdm_control_msgs/msg/ActuatorCmd` | 每个单元的硬件指令：螺旋桨角速度 [rad/s]，以及除尾部单元外的关节角 [rad]；**默认不发布**（`publish_control_cmd: false`）。`asr_sdm_actuator_teleop` 也发布到这个话题，两者只能用一个 |
 
 对应 yaml 键：
 
@@ -174,7 +183,7 @@ topics:
   initialpose: /control/initial_pose
   robot_cmd: /control/asr_sdm/robot_cmd
   controller_state: /control/asr_sdm/controller_state_3d
-  control_cmd: /control/asr_sdm/control_cmd_3d
+  control_cmd: /robot/asr_sdm/actuator_cmd
 ```
 
 #### 控制算法库和可选演示程序
@@ -208,6 +217,12 @@ ros2 launch asr_sdm_control_manager asr_sdm_control_manager.launch.py
 ```
 
 可选：`config_file:=/path/to.yaml`（与 `config/asr_sdm_control_manager.yaml` 同 schema）。
+
+控制器会等待 `/robot/robot_description`。`planning_simulator` 会发布它；单独启动时需要同时启动机器人模型：
+
+```bash
+ros2 launch asr_sdm asr_sdm_description.launch.py
+```
 
 与 `planning_simulator` 一起：
 
@@ -246,16 +261,16 @@ ros2 run asr_sdm_head_following_control front_unit_following_controller_test_3d
 | `odom_topic` | `/control/asr_sdm/odom` |
 | `joint_state_topic` | `/control/joint_states` |
 | `controller_state_topic` | `/control/asr_sdm/controller_state_3d` |
-| `control_cmd_topic` | `/control/asr_sdm/control_cmd_3d` |
+| `control_cmd_topic` | `/robot/asr_sdm/actuator_cmd` |
 | `control_period_ms` | `20` |
 | `cmd_timeout_sec` | `0.3` |
 | `max_linear_velocity` | `0.12` |
 | `max_pitch_rate` | `0.35` |
 | `max_yaw_rate` | `0.35` |
 | `publish_control_cmd` | `false` |
-| `kinematic_controller.num_links` | `4`（关节数、体节点数、关节角数均由它推导） |
+| `robot_description_topic` | `/robot/robot_description` |
 | `link_length` | `0.25` |
-| `joint_signs` | `[-1.0, -1.0, -1.0, -1.0, -1.0, -1.0]` |
+| `joint_signs` | 每个关节角均为 `-1.0`；设置时每个关节角给一个值 |
 | `joint_rate_limit` | `2.0` |
 | `joint_limit` | `1.0` |
 | `max_curvature` | `1.2` |

@@ -26,6 +26,7 @@ def generate_launch_description():
                 'use_sim_time': use_sim_time,
             },
         ],
+        remappings=[('robot_description', '/robot/robot_description')],
     )
 
     return launch.LaunchDescription([

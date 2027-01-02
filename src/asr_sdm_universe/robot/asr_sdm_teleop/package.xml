@@ -14,7 +14,9 @@
   <depend>geometry_msgs</depend>
   <depend>std_msgs</depend>
   <depend>asr_sdm_control_msgs</depend>
+  <depend>asr_sdm_robot_layout</depend>
 
+  <exec_depend>asr_sdm</exec_depend>
   <exec_depend>joy</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>

@@ -14,6 +14,7 @@ endif()
 find_package(ament_cmake REQUIRED)
 find_package(rosidl_default_generators REQUIRED)
 find_package(rclcpp REQUIRED)
+find_package(builtin_interfaces REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
@@ -23,9 +24,11 @@ find_package(Eigen3 REQUIRED)
 # Message & Service
 rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/UnitCmd.msg"
-  "msg/UnitStatus.msg"
   "msg/ActuatorCmd.msg"
+  "msg/ActuatorStatus.msg"
+  "msg/UnitStatus.msg"
   "msg/RobotStatus.msg"
+  "msg/ControllerState.msg"
   "msg/AuxCommand.msg"
   "msg/Corrections.msg"
   "msg/Gains.msg"
@@ -44,6 +47,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/DubinsPath.msg"
   "srv/PlanPath.srv"
   DEPENDENCIES
+  builtin_interfaces
   std_msgs
   geometry_msgs
   nav_msgs
@@ -99,5 +103,5 @@ endif()
 
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
 ament_export_include_directories(include)
-ament_export_dependencies(rosidl_default_runtime geometry_msgs nav_msgs std_msgs Eigen3)
+ament_export_dependencies(rosidl_default_runtime builtin_interfaces geometry_msgs nav_msgs std_msgs Eigen3)
 ament_package()

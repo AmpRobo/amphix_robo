@@ -87,7 +87,10 @@ def generate_launch_description():
         name="joint_state_publisher",
         output="screen",
         parameters=[{"rate": 30.0}],
-        remappings=[("joint_states", "/control/joint_states")],
+        remappings=[
+            ("joint_states", "/control/joint_states"),
+            ("robot_description", "/robot/robot_description"),
+        ],
         condition=IfCondition(PythonExpression(["'", control, "' == 'disable'"])),
     )
 

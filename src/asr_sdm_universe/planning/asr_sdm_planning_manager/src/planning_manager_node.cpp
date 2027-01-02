@@ -369,8 +369,8 @@ void PlanningManager::initPlanModules(const std::shared_ptr<rclcpp::Node> & nh)
 
 void PlanningManager::initBodyCheck()
 {
-  const bool check = node_->declare_parameter("body.check", false);
-  if (!check) return;
+  body_check_ = node_->declare_parameter("body.check", false);
+  if (!body_check_) return;
 
   body_model::BodyModelParams p;
   p.front_length = node_->declare_parameter("body.front_length", p.front_length);
@@ -382,26 +382,44 @@ void PlanningManager::initBodyCheck()
     node_->declare_parameter("body.control_link_length", p.control_link_length);
   p.control_damping = node_->declare_parameter("body.control_damping", p.control_damping);
   p.joint_limit = node_->declare_parameter("body.joint_limit", p.joint_limit);
-  joint_names_ = node_->declare_parameter("body.joint_names", std::vector<std::string>{});
   body_clearance_ = node_->declare_parameter("body.clearance", body_clearance_);
   body_stop_clearance_ = node_->declare_parameter("body.stop_clearance", body_stop_clearance_);
   joint_states_timeout_ =
     node_->declare_parameter("body.joint_states_timeout", joint_states_timeout_);
-  if (joint_names_.empty() || joint_names_.size() % 2 != 0) {
-    SPDLOG_ERROR("body.joint_names needs yaw and pitch of every joint; the body is not checked");
-    return;
-  }
-  p.num_joints = static_cast<int>(joint_names_.size() / 2);
-  body_model_ = std::make_unique<body_model::BodyModel>(p);
-
   joint_group_ = node_->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
+  layout_sub_ = std::make_unique<RobotLayoutSubscription>(
+    *node_, "/robot/robot_description",
+    [this, p](const RobotLayout & layout) mutable {
+      if (layout.numJoints() < 1) {
+        SPDLOG_WARN("the robot has no joints: only the head is kept clear of the map");
+        return;
+      }
+      p.num_joints = static_cast<int>(layout.numJoints());
+      body_model_ = std::make_unique<body_model::BodyModel>(p);
+      subscribeJointStates(layout.joint_names);
+      SPDLOG_INFO(
+        "the body is kept {:.2f} m from the inflated map, {} joints", body_clearance_,
+        p.num_joints);
+    },
+    joint_group_);
+  if (body_clearance_ >= pp_.clearance_ - 0.5 * voxelResolution(esdf_map_)) {
+    SPDLOG_WARN(
+      "body.clearance {:.2f} m is hardly less than manager.clearance_threshold {:.2f} m: the way of "
+      "the head will not leave the body that much room everywhere",
+      body_clearance_, pp_.clearance_);
+  }
+}
+
+// names: yaw and pitch of each joint, from the head backwards.
+void PlanningManager::subscribeJointStates(const std::vector<std::string> & names)
+{
   rclcpp::SubscriptionOptions options;
   options.callback_group = joint_group_;
   joint_sub_ = node_->create_subscription<sensor_msgs::msg::JointState>(
     "/control/joint_states", 10,
-    [this](const sensor_msgs::msg::JointState::SharedPtr msg) {
+    [this, names](const sensor_msgs::msg::JointState::SharedPtr msg) {
       body_model::JointAngles angles;
-      for (const std::string & name : joint_names_) {
+      for (const std::string & name : names) {
         const auto it = std::find(msg->name.begin(), msg->name.end(), name);
         const size_t i = static_cast<size_t>(it - msg->name.begin());
         if (i >= msg->position.size()) return;  // of another part of the robot
@@ -412,14 +430,6 @@ void PlanningManager::initBodyCheck()
       joint_angles_received_ = node_->now();
     },
     options);
-  if (body_clearance_ >= pp_.clearance_ - 0.5 * voxelResolution(esdf_map_)) {
-    SPDLOG_WARN(
-      "body.clearance {:.2f} m is hardly less than manager.clearance_threshold {:.2f} m: the way of "
-      "the head will not leave the body that much room everywhere",
-      body_clearance_, pp_.clearance_);
-  }
-  SPDLOG_INFO(
-    "the body is kept {:.2f} m from the inflated map, {} joints", body_clearance_, p.num_joints);
 }
 
 void PlanningManager::initBehaviorInterface()
@@ -1083,7 +1093,8 @@ bool PlanningManager::topoReplan(bool collide, const std::function<bool()> & abo
 
 std::optional<body_model::JointAngles> PlanningManager::jointAngles()
 {
-  if (!body_model_) return std::nullopt;
+  if (!body_check_) return std::nullopt;
+  // With angles there is a body_model_, too: the joint states are subscribed to after it.
   std::lock_guard<std::mutex> lock(joint_mutex_);
   const bool known =
     joint_angles_ && (node_->now() - joint_angles_received_).seconds() <= joint_states_timeout_;

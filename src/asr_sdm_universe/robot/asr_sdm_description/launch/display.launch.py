@@ -35,6 +35,7 @@ def generate_launch_description():
         parameters=[{
             'use_sim_time': use_sim_time,
         }],
+        remappings=[('robot_description', '/robot/robot_description')],
     )
     joint_state_publisher_gui_node = launch_ros.actions.Node(
         package='joint_state_publisher_gui',
@@ -44,6 +45,7 @@ def generate_launch_description():
         parameters=[{
             'use_sim_time': use_sim_time,
         }],
+        remappings=[('robot_description', '/robot/robot_description')],
     )
     rviz_node = launch_ros.actions.Node(
         package='rviz2',

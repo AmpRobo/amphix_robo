@@ -1,4 +1,5 @@
 #include "asr_sdm_control_msgs/msg/actuator_cmd.hpp"
+#include "asr_sdm_robot_layout/robot_layout_subscription.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "sensor_msgs/msg/joy.hpp"
 
@@ -6,6 +7,8 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <memory>
 #include <mutex>
@@ -18,12 +21,17 @@ using ActuatorCmd = asr_sdm_control_msgs::msg::ActuatorCmd;
 using Joy = sensor_msgs::msg::Joy;
 using Clock = std::chrono::steady_clock;
 constexpr auto kInputTimeout = 300ms;
+// The gamepad has two sticks and a D-pad, one for each of the first three joints.
+constexpr size_t kMaxControlledJoints = 3;
 
 class ActuatorTeleop : public rclcpp::Node
 {
 public:
   ActuatorTeleop()
-  : Node("asr_sdm_actuator_teleop"), deadzone_(declare_parameter("deadzone", 0.08))
+  : Node("asr_sdm_actuator_teleop"), deadzone_(declare_parameter("deadzone", 0.08)),
+    layout_sub_(
+      *this, "/robot/robot_description",
+      [this](const amphix::RobotLayout & layout) {onLayout(layout);})
   {
     pub_ = create_publisher<ActuatorCmd>("/robot/asr_sdm/actuator_cmd", 1);
     // Start only after the first valid input. Repeat the stop while input is absent.
@@ -52,6 +60,17 @@ public:
 private:
   enum class Mode {Active, ScrewsStopped, WaitingForRelease, ShuttingDown};
 
+  void onLayout(const amphix::RobotLayout & layout)
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    num_units_ = layout.numUnits();
+    if (layout.numJoints() > kMaxControlledJoints) {
+      RCLCPP_WARN(
+        get_logger(), "The gamepad controls the first %zu of %zu joints, the others get no command",
+        kMaxControlledJoints, layout.numJoints());
+    }
+  }
+
   void onTimeout()
   {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -66,7 +85,7 @@ private:
   void onJoy(const Joy & joy)
   {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (mode_ == Mode::ShuttingDown) {
+    if (mode_ == Mode::ShuttingDown || num_units_ == 0) {
       return;
     }
 
@@ -107,7 +126,7 @@ private:
     } else if (released) {
       mode_ = Mode::Active;
     }
-    const int speed = mode_ == Mode::Active ? std::lround(20.0 * (axes[4] - axes[5])) : 0;
+    const double speed = mode_ == Mode::Active ? 20.0 * (axes[4] - axes[5]) : 0.0;
 
     if (buttons[3]) {  // Triangle
       angles_.fill(0.0);
@@ -127,20 +146,20 @@ private:
     publish(speed);
   }
 
-  void publish(int speed)
+  // speed: left screw [rad/s], the right screw turns the other way.
+  void publish(double speed)
   {
     ActuatorCmd cmd;
     cmd.header.stamp = now();
     cmd.header.frame_id = "teleop";
-    cmd.units_cmd.resize(4);
-    for (int i = 0; i < 4; ++i) {
+    cmd.units_cmd.resize(num_units_);
+    for (size_t i = 0; i < num_units_; ++i) {
       auto & unit = cmd.units_cmd[i];
-      unit.unit_id = i;
-      unit.screw1_vel = speed;
-      unit.screw2_vel = -speed;
-      if (i < 3) {  // The tail has no following joint pair. Encode angles in mrad.
-        unit.joint1_angle = std::lround(1000.0 * angles_[2 * i]);
-        unit.joint2_angle = std::lround(1000.0 * angles_[2 * i + 1]);
+      unit.unit_id = static_cast<uint8_t>(i);
+      unit.screw_velocities = {speed, -speed};
+      // The tail has no following joint pair.
+      if (i + 1 < num_units_ && i < kMaxControlledJoints) {
+        unit.joint_positions = {angles_[2 * i], angles_[2 * i + 1]};
       }
     }
     pub_->publish(cmd);
@@ -150,7 +169,9 @@ private:
   std::mutex mutex_;
   Mode mode_{Mode::Active};
   std::optional<Clock::time_point> last_input_;
-  std::array<double, 6> angles_{};
+  size_t num_units_{0};  // 0 until the robot description is there
+  std::array<double, 2 * kMaxControlledJoints> angles_{};  // yaw, pitch of each joint [rad]
+  amphix::RobotLayoutSubscription layout_sub_;
   rclcpp::Publisher<ActuatorCmd>::SharedPtr pub_;
   rclcpp::TimerBase::SharedPtr watchdog_;
   rclcpp::Subscription<Joy>::SharedPtr sub_;

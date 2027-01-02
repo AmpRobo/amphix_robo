@@ -11,7 +11,9 @@ source install/local_setup.bash
 ros2 launch asr_sdm_teleop asr_sdm_actuator_teleop.launch.py
 ```
 
-This launches the gamepad driver and the teleop node. The node converts `/joy` messages directly into `asr_sdm_control_msgs/msg/ActuatorCmd` commands on `/robot/asr_sdm/actuator_cmd`. Use only one publisher on this topic.
+This launches the gamepad driver and the teleop node. The node converts `/joy` messages directly into `asr_sdm_control_msgs/msg/ActuatorCmd` commands on `/robot/asr_sdm/actuator_cmd`. `asr_sdm_hardware` listens there. Use only one publisher on this topic: `asr_sdm_control_manager` sends its commands there as well when `publish_control_cmd` is `true`.
+
+The number of units comes from `/robot/robot_description`; until it is there, the node sends nothing. The launch file starts `robot_state_publisher` with the `asr_sdm` model for that. If one is running already, add `description:=disable`. All screws are driven, but the gamepad has controls for the first three joints only. Further joints get no command.
 
 To send `RobotCommand` to the kinematic controller instead, use `asr_sdm_teleop.launch.py`.
 
@@ -49,7 +51,7 @@ With both triggers released, press D-pad left. The 14th value (`buttons[13]`) sh
 ros2 topic echo /robot/asr_sdm/actuator_cmd
 ```
 
-Tap △ to reset the targets, then briefly hold D-pad left. For `unit_id: 1`, `joint1_angle` (yaw, in milliradians) should increase and hold on release. `joint2_angle` (pitch) should stay at zero.
+Tap △ to reset the targets, then briefly hold D-pad left. For `unit_id: 1`, the first value of `joint_positions` (yaw, in radians) should increase and hold on release. The second value (pitch) should stay at zero. The tail unit (`unit_id: 3`) has no joint behind it, so its `joint_positions` is empty.
 
 ### Input loss and recovery
 
@@ -59,6 +61,6 @@ When input resumes, release × and both triggers. The node holds the joint targe
 
 ### Stop and exit
 
-Release both triggers, center the sticks and release the D-pad. Verify that `screw1_vel` and `screw2_vel` are zero for all four units. Press `Ctrl+C` in the launch terminal, then stop the topic monitor with `Ctrl+C`.
+Release both triggers, center the sticks and release the D-pad. Verify that both `screw_velocities` (left and right, in rad/s) are zero for all four units. Press `Ctrl+C` in the launch terminal, then stop the topic monitor with `Ctrl+C`.
 
 On normal shutdown, the node sends a final zero-speed command with the last joint targets. A forced kill or power loss can prevent this command from reaching the receiver.

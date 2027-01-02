@@ -49,7 +49,7 @@ Visualization Manager:
       Collision Enabled: false
       Description File: ""
       Description Source: Topic
-      Description Topic: /robot_description
+      Description Topic: /robot/robot_description
       Enabled: true
       Name: RobotModel
       TF Prefix: ""

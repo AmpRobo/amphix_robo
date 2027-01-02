@@ -10,7 +10,6 @@
   <buildtool_depend>ament_cmake</buildtool_depend>
 
   <depend>rclcpp</depend>
-  <depend>std_msgs</depend>
   <depend>geometry_msgs</depend>
   <depend>sensor_msgs</depend>
   <depend>nav_msgs</depend>
@@ -22,6 +21,7 @@
   <depend>asr_sdm_head_following_control</depend>
   <depend>grampc</depend>
   <depend>asr_sdm_log_collector</depend>
+  <depend>asr_sdm_robot_layout</depend>
 
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>

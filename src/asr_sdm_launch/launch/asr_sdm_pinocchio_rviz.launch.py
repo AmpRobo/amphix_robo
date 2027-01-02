@@ -36,6 +36,7 @@ def generate_launch_description():
         name="robot_state_publisher",
         output="screen",
         parameters=[{"robot_description": robot_description}],
+        remappings=[("robot_description", "/robot/robot_description")],
     )
 
     joint_state_publisher = Node(
@@ -43,6 +44,7 @@ def generate_launch_description():
         executable="joint_state_publisher",
         name="joint_state_publisher",
         output="screen",
+        remappings=[("robot_description", "/robot/robot_description")],
     )
 
     pinocchio_dynamics_node = Node(

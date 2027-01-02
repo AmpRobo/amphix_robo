@@ -60,9 +60,12 @@ blocks, for another 3 s at full speed.
   (`PlanningContext::body`), and once for every detour that is compared. The search only looks them
   up. `robot.radius` has 0.05 m around the axis of the body for what is left: errors of the
   prediction, the tracking of the head, slip.
-- **Without joint angles** (none for `body.joint_states_timeout`, or `body.joint_names` empty) the
-  body is taken to lie on the path like a rope pulled along: four links, from `rear_length` behind the
-  reference point to `front_length` in front of it. A new reference path starts at the head; behind
+- **How many joints** there are comes from `~/input/robot_description`. If the body is longer than
+  `robot.rear_length` with them, its length is used instead. The joint angles can be used of up to 12
+  joints.
+- **Without joint angles** (none for `body.joint_states_timeout`, no robot description, or
+  `body.use_joint_states: false`) the body is taken to lie on the path like a rope pulled along: four
+  links, from `rear_length` behind the reference point to `front_length` in front of it. A new reference path starts at the head; behind
   its start the links lie where the head has been, which the planner remembers from the odometry.
   With `steering`, which leaves the path, the links are taken as straight along the heading. The log
   says which of the two is in use.
@@ -289,7 +292,8 @@ Checks outside the POMDP, on the observed state (Context-POMDP `WorldSimulator::
 | `~/input/path` | `nav_msgs/msg/Path` | Reference path. Its frame is the planning frame. Pose stamps, if any, are when its trajectory is there (see [Speed limit](#speed-limit)). Set `path_transient_local: true` for a latched publisher |
 | `~/input/odometry` | `nav_msgs/msg/Odometry` | Robot position; speed = norm of the twist; heading = body +x of the orientation |
 | `~/input/objects` | `autoware_perception_msgs/msg/PredictedObjects` | Agents: pose, twist (object frame), shape, `predicted_paths` with confidences. Optional: without it the road is treated as free |
-| `~/input/joint_states` | `sensor_msgs/msg/JointState` | Angles of the joints named in `body.joint_names`; other names are ignored. Optional, see [Body](#body) |
+| `~/input/joint_states` | `sensor_msgs/msg/JointState` | Angles of the joints in the robot description; other names are ignored. Optional, see [Body](#body) |
+| `~/input/robot_description` | `std_msgs/msg/String` | URDF from `robot_state_publisher` (latched): which joints there are. Optional, see [Body](#body) |
 | `~/input/corridor` | `asr_sdm_planning_msgs/msg/ReferenceCorridor` | Free space beside the reference path, where the path without detours is, and sides that are closed. Only with `detour.enabled` |
 | `~/output/detour_request` | `asr_sdm_planning_msgs/msg/DetourRequest` | Side, rough shape and keep-out spheres of the detours worth taking, best first, every cycle while one is wanted. Only with `detour.enabled` |
 | `~/output/velocity_command` | `asr_sdm_planning_msgs/msg/VelocityCommand` | `target_speed`, `acceleration`, `action`, `steering`, `yaw_rate` / `pitch_rate`, measured and target offsets, `mode`, progress on the path, search statistics |
@@ -300,8 +304,8 @@ Odometry and objects in another frame are transformed into the path frame with t
 `launch/amphix_behavior_planner.launch.py` remaps them to `/planning/reference_path`,
 `/visual_slam/odom`, `/perception/object_recognition/objects` and
 `/planning/velocity_command` (launch arguments `path_topic`, `odom_topic`, `objects_topic`,
-`command_topic`, `joint_states_topic`, `corridor_topic`, `detour_topic`, plus `steering`, `detour` and
-`path_transient_local`).
+`command_topic`, `joint_states_topic`, `robot_description_topic`, `corridor_topic`, `detour_topic`, plus
+`steering`, `detour` and `path_transient_local`).
 
 ## Integration
 

@@ -23,13 +23,17 @@
 #include <asr_sdm_planning_msgs/msg/detour_option.hpp>
 #include <asr_sdm_planning_msgs/msg/reference_corridor.hpp>
 #include <asr_sdm_planning_msgs/msg/trajectory_clock.hpp>
+#include <asr_sdm_robot_layout/robot_layout_subscription.hpp>
 #include <nav_msgs/msg/path.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
 
 #include <array>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
+#include <string>
+#include <vector>
 
 namespace amphix
 {
@@ -165,19 +169,22 @@ private:
   double keepOutClearance(fast_planner::NonUniformBspline & traj) const;
 
   /* the body behind the head (body.*) */
-  std::unique_ptr<body_model::BodyModel> body_model_;  // null: body.check is off
+  bool body_check_ = false;
+  // Null until the robot description tells how many joints there are.
+  std::unique_ptr<body_model::BodyModel> body_model_;
   double body_clearance_ = 0.05;
   double body_stop_clearance_ = -0.05;
   double joint_states_timeout_ = 0.5;
-  std::vector<std::string> joint_names_;
   std::mutex joint_mutex_;
   std::optional<body_model::JointAngles> joint_angles_;
   bool joint_angles_missing_ = false;
   rclcpp::Time joint_angles_received_;
   // Own group: the angles must be current while the FSM timer is inside a plan.
   rclcpp::CallbackGroup::SharedPtr joint_group_;
+  std::unique_ptr<RobotLayoutSubscription> layout_sub_;
   rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr joint_sub_;
   void initBodyCheck();
+  void subscribeJointStates(const std::vector<std::string> & names);
   // Nothing without a joint state newer than body.joint_states_timeout.
   std::optional<body_model::JointAngles> jointAngles();
   // Conflicts of the body with the map when the head follows traj from t0 on. Of

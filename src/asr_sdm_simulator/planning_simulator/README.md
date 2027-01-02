@@ -38,7 +38,7 @@ ros2 launch planning_simulator planning_simulator.launch.py --show-args
 
 | Argument | Values | Default | Role |
 |---|---|---|---|
-| `robot_model` | installed model package name | `asr_sdm` | Selects the robot model package; must provide `launch/<name>_description.launch.py` |
+| `robot_model` | installed model package name | `asr_sdm` | Selects the robot model package; must provide `launch/<name>_description.launch.py`. The controller and planners take the number of units and the joint names from its URDF |
 | `odom_source` | `auto` / `control` / `vins` | `auto` | Odometry that becomes the `world -> base` transform of the robot model. `auto` follows whichever source published most recently |
 | `control` | `enable` / `disable` | `enable` | Starts `asr_sdm_control_manager` (kinematic controller) |
 | `teleop` | `enable` / `disable` | `disable` | Starts `asr_sdm_teleop` (joy driver + teleop node) |
@@ -110,6 +110,7 @@ This file documents the topic names used by the launch. Initial pose and control
 | `/control/asr_sdm/odom` | Odometry published by the controller; model pose source with `odom_source:=control`. Planning and map sensing also use this topic so a new goal starts from the current robot pose |
 | `/localization/video_inertial_navigation_systems/odometry` | VINS odometry; model pose source with `odom_source:=vins` |
 | `/control/joint_states` | Joint states for `robot_state_publisher` |
+| `/robot/robot_description` | URDF from `robot_state_publisher`. The controller starts once it is there |
 | `/control/initial_pose` | RViz 2D Pose Estimate: reset controller pose and drop the current plan |
 | `/simulator/planning_simulator/add_static_obstacle` | Click-to-add pillar obstacles (RViz Static Obstacle tool) |
 
@@ -158,7 +159,7 @@ ros2 launch asr_sdm_planning_manager asr_sdm_planning_manager.launch.py
 ros2 launch asr_sdm_log_collector asr_sdm_log_collector.launch.py
 ```
 
-The model launch alone does not publish a world-frame pose. The controller’s odom only becomes `world → base` when this package’s `odom_visualization` (`tf45`) is running. For normal use, start `planning_simulator.launch.py`.
+The controller waits for `/robot/robot_description`, so start the model launch with it; without it the planner checks only the head against the map. The model launch alone does not publish a world-frame pose. The controller’s odom only becomes `world → base` when this package’s `odom_visualization` (`tf45`) is running. For normal use, start `planning_simulator.launch.py`.
 
 ---
 
@@ -194,7 +195,7 @@ ros2 launch planning_simulator planning_simulator.launch.py --show-args
 
 | 参数 | 可选值 | 默认 | 作用 |
 |---|---|---|---|
-| `robot_model` | 已安装的模型包名 | `asr_sdm` | 选择机器人模型包，需提供 `launch/<包名>_description.launch.py` |
+| `robot_model` | 已安装的模型包名 | `asr_sdm` | 选择机器人模型包，需提供 `launch/<包名>_description.launch.py`。控制器和规划器从它的 URDF 得到单元数和关节名 |
 | `odom_source` | `auto` / `control` / `vins` | `auto` | 选择哪一路里程计作为模型的 `world -> base` 变换来源，`auto` 跟随最近发消息的那一路 |
 | `control` | `enable` / `disable` | `enable` | 启动 `asr_sdm_control_manager`（运动学控制器） |
 | `teleop` | `enable` / `disable` | `disable` | 启动 `asr_sdm_teleop`（手柄驱动 + teleop 节点） |
@@ -266,6 +267,7 @@ config/planning_simulator.yaml
 | `/control/asr_sdm/odom` | 控制器发布的里程计；`odom_source:=control` 时作为模型位姿来源。规划与地图感知也订阅该话题，第二次设目标会从当前机器人位置开始 |
 | `/localization/video_inertial_navigation_systems/odometry` | VINS 里程计；`odom_source:=vins` 时作为模型位姿来源 |
 | `/control/joint_states` | 控制器发布的关节状态，供给 `robot_state_publisher` |
+| `/robot/robot_description` | `robot_state_publisher` 发布的 URDF，收到后控制器才启动 |
 | `/control/initial_pose` | RViz 2D Pose Estimate：重置控制器位姿并丢掉当前规划 |
 | `/simulator/planning_simulator/add_static_obstacle` | RViz Static Obstacle 工具点击加点柱障碍 |
 
@@ -314,4 +316,4 @@ ros2 launch asr_sdm_planning_manager asr_sdm_planning_manager.launch.py
 ros2 launch asr_sdm_log_collector asr_sdm_log_collector.launch.py
 ```
 
-模型独立启动时没有世界坐标系下的位姿；控制器提供的 odom 需要配合本包的 `odom_visualization`（`tf45`）才会出现 `world → base`。正常使用请直接启动本包的 `planning_simulator.launch.py`。
+控制器会等待 `/robot/robot_description`，需要与模型 launch 一起启动；没有它时，规划器只检查头部是否避开地图。模型独立启动时没有世界坐标系下的位姿；控制器提供的 odom 需要配合本包的 `odom_visualization`（`tf45`）才会出现 `world → base`。正常使用请直接启动本包的 `planning_simulator.launch.py`。

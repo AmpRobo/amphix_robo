@@ -71,7 +71,7 @@ def generate_launch_description():
                 '-x', '1.2',
                 '-z', '1.0',
                 '-Y', '3.4',
-                '-topic', '/robot_description',
+                '-topic', '/robot/robot_description',
             ],
             output='screen',
     )

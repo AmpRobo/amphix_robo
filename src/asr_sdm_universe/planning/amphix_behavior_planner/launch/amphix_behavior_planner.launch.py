@@ -31,7 +31,10 @@ def generate_launch_description():
             description='autoware_perception_msgs/PredictedObjects around the robot'),
         DeclareLaunchArgument(
             'joint_states_topic', default_value='/control/joint_states',
-            description='sensor_msgs/JointState with the joints named in body.joint_names'),
+            description='sensor_msgs/JointState with the joints of the robot description'),
+        DeclareLaunchArgument(
+            'robot_description_topic', default_value='/robot/robot_description',
+            description='URDF of the robot from robot_state_publisher'),
         DeclareLaunchArgument(
             'command_topic', default_value='/planning/velocity_command',
             description='Output asr_sdm_planning_msgs/VelocityCommand'),
@@ -73,6 +76,7 @@ def generate_launch_description():
             ('~/input/odometry', LaunchConfiguration('odom_topic')),
             ('~/input/objects', LaunchConfiguration('objects_topic')),
             ('~/input/joint_states', LaunchConfiguration('joint_states_topic')),
+            ('~/input/robot_description', LaunchConfiguration('robot_description_topic')),
             ('~/input/corridor', LaunchConfiguration('corridor_topic')),
             ('~/output/velocity_command', LaunchConfiguration('command_topic')),
             ('~/output/detour_request', LaunchConfiguration('detour_topic')),
