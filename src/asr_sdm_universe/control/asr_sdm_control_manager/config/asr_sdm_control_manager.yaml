@@ -8,7 +8,7 @@
     joint_state_topic: /control/joint_states
     # URDF from robot_state_publisher. The number of units and the joint names come from it, the
     # controller does not start without it.
-    robot_description_topic: /robot_description
+    robot_description_topic: /robot/robot_description
 
     world_frame: world
     controller_base_frame: base

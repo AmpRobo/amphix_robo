@@ -668,7 +668,7 @@ int main(int argc, char ** argv)
   // Every size in the controller follows from the robot description, so it starts with that.
   AsrSdmControlManager control_manager;
   const amphix::RobotLayoutSubscription layout_subscription(
-    *nh, nh->declare_parameter<std::string>("robot_description_topic", "/robot_description"),
+    *nh, nh->declare_parameter<std::string>("robot_description_topic", "/robot/robot_description"),
     [&](const amphix::RobotLayout & layout) {control_manager.init(nh, layout);});
 
   rclcpp::executors::MultiThreadedExecutor executor;

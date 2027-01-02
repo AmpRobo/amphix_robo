@@ -5,7 +5,7 @@
   <version>0.1.0</version>
   <description>
     How many units the robot has and what its joints and screws are called, from the URDF in
-    /robot_description. Shared by the nodes that would otherwise each have to be configured.
+    /robot/robot_description. Shared by the nodes that would otherwise each have to be configured.
   </description>
   <maintainer email="micheal.wang@hotmail.com">Xiaoyu0601-Wang</maintainer>
   <license>Apache-2.0</license>

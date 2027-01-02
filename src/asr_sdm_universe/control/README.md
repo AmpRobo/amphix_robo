@@ -53,7 +53,7 @@ Launch name: `asr_sdm_kinematic_controller`. Topic names come from
 |---|---|---|
 | `/control/asr_sdm/robot_cmd` | `asr_sdm_control_msgs/msg/RobotCommand` | Velocity command in `vel`. Uses `vel.linear.x` (forward), `vel.angular.y` (pitch rate), `vel.angular.z` (yaw rate) |
 | `/control/initial_pose` | `geometry_msgs/msg/PoseWithCovarianceStamped` | Reset pose (e.g. RViz 2D Pose Estimate) |
-| `/robot_description` | `std_msgs/msg/String` (latched) | URDF from `robot_state_publisher`. `num_links` and the joint names come from it; the controller starts once it is there |
+| `/robot/robot_description` | `std_msgs/msg/String` (latched) | URDF from `robot_state_publisher`. `num_links` and the joint names come from it; the controller starts once it is there |
 
 **Publish**
 
@@ -146,7 +146,7 @@ robot_cmd
 |---|---|---|
 | `/control/asr_sdm/robot_cmd` | `asr_sdm_control_msgs/msg/RobotCommand` | 速度指令在 `vel`。只用 `vel.linear.x`（前进）、`vel.angular.y`（俯仰角速度）、`vel.angular.z`（偏航角速度） |
 | `/control/initial_pose` | `geometry_msgs/msg/PoseWithCovarianceStamped` | 重置位姿（如 RViz 2D Pose Estimate） |
-| `/robot_description` | `std_msgs/msg/String`（latched） | `robot_state_publisher` 发布的 URDF。`num_links` 和关节名由它得出；收到后控制器才启动 |
+| `/robot/robot_description` | `std_msgs/msg/String`（latched） | `robot_state_publisher` 发布的 URDF。`num_links` 和关节名由它得出；收到后控制器才启动 |
 
 **Publish**
 

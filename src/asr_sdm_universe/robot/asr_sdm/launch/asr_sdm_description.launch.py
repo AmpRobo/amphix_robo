@@ -33,6 +33,7 @@ def generate_launch_description():
         }],
         remappings=[
             ("joint_states", "/control/joint_states"),
+            ("robot_description", "/robot/robot_description"),
         ],
     )
 

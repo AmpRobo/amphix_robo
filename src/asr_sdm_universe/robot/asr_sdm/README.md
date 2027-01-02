@@ -29,7 +29,7 @@ This directory contains the ROS 2 model, CAD models, RViz configuration, and Gaz
 - Model entry point: `urdf/asr_sdm_wrapper.urdf.xacro`
 - Generated plain URDF: `urdf/generated/asr_sdm_segments_4.urdf`
 
-The model has four body links and three inter-segment joint groups. The number of segments is the property `N` in `urdf/asr_sdm.urdf.xacro`, and that is the only place to change it: the controller, the planners and the actuator teleop take the number of units and the joint names from `/robot_description` ([`asr_sdm_robot_layout`](../../common/asr_sdm_robot_layout/)) when they start. It is not an argument of the launch files.
+The model has four body links and three inter-segment joint groups. The number of segments is the property `N` in `urdf/asr_sdm.urdf.xacro`, and that is the only place to change it: the controller, the planners and the actuator teleop take the number of units and the joint names from `/robot/robot_description` ([`asr_sdm_robot_layout`](../../common/asr_sdm_robot_layout/)) when they start. It is not an argument of the launch files.
 
 ## Visual Meshes
 

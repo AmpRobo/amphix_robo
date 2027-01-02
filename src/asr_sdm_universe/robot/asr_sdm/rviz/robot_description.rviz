@@ -13,7 +13,7 @@ Visualization Manager:
     - Class: rviz_default_plugins/RobotModel
       Description Source: Topic
       Description Topic:
-        Value: /robot_description
+        Value: /robot/robot_description
       Enabled: true
       Name: RobotModel
       Alpha: 1

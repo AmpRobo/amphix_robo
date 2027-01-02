@@ -25,7 +25,7 @@ Main link with teleop / planning: `/control/asr_sdm/robot_cmd`.
 |---|---|---|
 | `/control/asr_sdm/robot_cmd` | `asr_sdm_control_msgs/msg/RobotCommand` | Velocity command in `vel` (teleop / planning) |
 | `/control/initial_pose` | `geometry_msgs/msg/PoseWithCovarianceStamped` | Reset pose (e.g. RViz 2D Pose Estimate). `asr_sdm_planning_manager` listens on the same topic and drops the current plan |
-| `/robot_description` | `std_msgs/msg/String` (latched) | URDF from `robot_state_publisher`. The number of units and the joint names come from it ([`asr_sdm_robot_layout`](../../common/asr_sdm_robot_layout/)); the controller starts once it is there |
+| `/robot/robot_description` | `std_msgs/msg/String` (latched) | URDF from `robot_state_publisher`. The number of units and the joint names come from it ([`asr_sdm_robot_layout`](../../common/asr_sdm_robot_layout/)); the controller starts once it is there |
 
 **Publish**
 
@@ -81,7 +81,7 @@ ros2 launch asr_sdm_control_manager asr_sdm_control_manager.launch.py
 
 Optional: `config_file:=/path/to.yaml` (same schema as `config/asr_sdm_control_manager.yaml`).
 
-The controller waits for `/robot_description`. `planning_simulator` publishes it; on its own, start the
+The controller waits for `/robot/robot_description`. `planning_simulator` publishes it; on its own, start the
 robot model as well:
 
 ```bash
@@ -132,7 +132,7 @@ Override with `--ros-args -p name:=value` or edit the yaml.
 | `max_pitch_rate` | `0.35` |
 | `max_yaw_rate` | `0.35` |
 | `publish_control_cmd` | `false` |
-| `robot_description_topic` | `/robot_description` |
+| `robot_description_topic` | `/robot/robot_description` |
 | `link_length` | `0.25` |
 | `joint_signs` | `-1.0` for every joint angle; when set, one value per joint angle |
 | `joint_rate_limit` | `2.0` |
@@ -163,7 +163,7 @@ Override with `--ros-args -p name:=value` or edit the yaml.
 |---|---|---|
 | `/control/asr_sdm/robot_cmd` | `asr_sdm_control_msgs/msg/RobotCommand` | 速度指令在 `vel`（teleop / planning） |
 | `/control/initial_pose` | `geometry_msgs/msg/PoseWithCovarianceStamped` | 重置位姿（如 RViz 2D Pose Estimate）。`asr_sdm_planning_manager` 订阅同一话题并丢掉当前规划 |
-| `/robot_description` | `std_msgs/msg/String`（latched） | `robot_state_publisher` 发布的 URDF。单元数和关节名由它得出（[`asr_sdm_robot_layout`](../../common/asr_sdm_robot_layout/)）；收到后控制器才启动 |
+| `/robot/robot_description` | `std_msgs/msg/String`（latched） | `robot_state_publisher` 发布的 URDF。单元数和关节名由它得出（[`asr_sdm_robot_layout`](../../common/asr_sdm_robot_layout/)）；收到后控制器才启动 |
 
 **Publish（输出）**
 
@@ -218,7 +218,7 @@ ros2 launch asr_sdm_control_manager asr_sdm_control_manager.launch.py
 
 可选：`config_file:=/path/to.yaml`（与 `config/asr_sdm_control_manager.yaml` 同 schema）。
 
-控制器会等待 `/robot_description`。`planning_simulator` 会发布它；单独启动时需要同时启动机器人模型：
+控制器会等待 `/robot/robot_description`。`planning_simulator` 会发布它；单独启动时需要同时启动机器人模型：
 
 ```bash
 ros2 launch asr_sdm asr_sdm_description.launch.py
@@ -268,7 +268,7 @@ ros2 run asr_sdm_head_following_control front_unit_following_controller_test_3d
 | `max_pitch_rate` | `0.35` |
 | `max_yaw_rate` | `0.35` |
 | `publish_control_cmd` | `false` |
-| `robot_description_topic` | `/robot_description` |
+| `robot_description_topic` | `/robot/robot_description` |
 | `link_length` | `0.25` |
 | `joint_signs` | 每个关节角均为 `-1.0`；设置时每个关节角给一个值 |
 | `joint_rate_limit` | `2.0` |

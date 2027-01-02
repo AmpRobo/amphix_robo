@@ -30,7 +30,7 @@ public:
   ActuatorTeleop()
   : Node("asr_sdm_actuator_teleop"), deadzone_(declare_parameter("deadzone", 0.08)),
     layout_sub_(
-      *this, "/robot_description",
+      *this, "/robot/robot_description",
       [this](const amphix::RobotLayout & layout) {onLayout(layout);})
   {
     pub_ = create_publisher<ActuatorCmd>("/robot/asr_sdm/actuator_cmd", 1);

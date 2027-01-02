@@ -8,7 +8,7 @@ there shows up in its robot list by itself, with presence and last known state.
 ```text
                                 MQTT broker
  AmphiX Forge   ◄──────────►  (on the robot, a server  ◄──────────►  amphix_forge_bridge ◄── /control/joint_states
- (desktop / web)  subscribe     or the cloud)            publish        (rclcpp node)       ◄── /robot_description
+ (desktop / web)  subscribe     or the cloud)            publish        (rclcpp node)       ◄── /robot/robot_description
                   command                                 retained                          ◄── /battery_state, /amphix_forge/mode
                                                           info/status/state                 ──► /amphix_forge/command, /amphix_forge/estop
  Add broker > Scan ─── udp/47800 (LAN only: "which broker do you use?") ──►

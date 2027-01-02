@@ -29,7 +29,7 @@ amphix_forge_bridge:
 
     # Inputs
     joint_state_topic: "/control/joint_states"
-    robot_description_topic: "/robot_description"
+    robot_description_topic: "/robot/robot_description"
     battery_topic: "/battery_state"        # sensor_msgs/BatteryState; "" = none
     temperature_topic: ""                  # sensor_msgs/Temperature; "" = CPU thermal zones
     mode_topic: "/amphix_forge/mode"       # std_msgs/String idle|running|homing|estop; "" = none

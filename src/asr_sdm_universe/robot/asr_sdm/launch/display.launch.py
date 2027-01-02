@@ -34,6 +34,7 @@ def launch_setup(context):
         }],
         remappings=[
             ('joint_states', LaunchConfiguration('joint_states_topic')),
+            ('robot_description', '/robot/robot_description'),
         ],
         output='screen',
     )]
@@ -63,6 +64,7 @@ def generate_launch_description():
         name='joint_state_publisher',
         condition=UnlessCondition(gui),
         parameters=[{'use_sim_time': use_sim_time}],
+        remappings=[('robot_description', '/robot/robot_description')],
     )
 
     joint_state_publisher_gui = Node(
@@ -71,6 +73,7 @@ def generate_launch_description():
         name='joint_state_publisher_gui',
         condition=IfCondition(gui),
         parameters=[{'use_sim_time': use_sim_time}],
+        remappings=[('robot_description', '/robot/robot_description')],
     )
 
     # 该静态变换仅用于独立模型浏览，不会在 URDF 中固定机器人基座。

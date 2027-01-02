@@ -1,14 +1,14 @@
 # asr_sdm_robot_layout
 
 How many units the robot has, and what its joints and screws are called, from the URDF that
-`robot_state_publisher` publishes on `/robot_description`. So the number of units is set in one
+`robot_state_publisher` publishes on `/robot/robot_description`. So the number of units is set in one
 place, `N` in `asr_sdm/urdf/asr_sdm.urdf.xacro`.
 
 ```cpp
 #include <asr_sdm_robot_layout/robot_layout_subscription.hpp>
 
 layout_sub_ = std::make_unique<amphix::RobotLayoutSubscription>(
-  *node, "/robot_description", [this](const amphix::RobotLayout & layout) {
+  *node, "/robot/robot_description", [this](const amphix::RobotLayout & layout) {
     layout.numUnits();    // 4
     layout.joint_names;   // yaw, pitch of each joint, from the head to the tail
     layout.screw_names;   // left, right of each unit, from the head to the tail

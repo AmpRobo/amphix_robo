@@ -33,7 +33,7 @@ def generate_launch_description():
             'joint_states_topic', default_value='/control/joint_states',
             description='sensor_msgs/JointState with the joints of the robot description'),
         DeclareLaunchArgument(
-            'robot_description_topic', default_value='/robot_description',
+            'robot_description_topic', default_value='/robot/robot_description',
             description='URDF of the robot from robot_state_publisher'),
         DeclareLaunchArgument(
             'command_topic', default_value='/planning/velocity_command',

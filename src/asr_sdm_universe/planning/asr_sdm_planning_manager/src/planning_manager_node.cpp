@@ -388,7 +388,7 @@ void PlanningManager::initBodyCheck()
     node_->declare_parameter("body.joint_states_timeout", joint_states_timeout_);
   joint_group_ = node_->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
   layout_sub_ = std::make_unique<RobotLayoutSubscription>(
-    *node_, "/robot_description",
+    *node_, "/robot/robot_description",
     [this, p](const RobotLayout & layout) mutable {
       if (layout.numJoints() < 1) {
         SPDLOG_WARN("the robot has no joints: only the head is kept clear of the map");

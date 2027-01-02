@@ -2,7 +2,7 @@
 """
 Drive ASR-SDM actuators directly from an SDL game controller.
 
-The teleop node takes the number of units from /robot_description. Start with
+The teleop node takes the number of units from /robot/robot_description. Start with
 description:=disable if robot_state_publisher is running already.
 """
 

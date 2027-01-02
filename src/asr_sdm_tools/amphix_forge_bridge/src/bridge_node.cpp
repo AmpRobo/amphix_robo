@@ -160,7 +160,7 @@ public:
     const auto joint_state_topic =
       declare_parameter<std::string>("joint_state_topic", "/control/joint_states");
     const auto description_topic =
-      declare_parameter<std::string>("robot_description_topic", "/robot_description");
+      declare_parameter<std::string>("robot_description_topic", "/robot/robot_description");
     const auto battery_topic = declare_parameter<std::string>("battery_topic", "/battery_state");
     const auto temperature_topic = declare_parameter<std::string>("temperature_topic", "");
     const auto mode_topic = declare_parameter<std::string>("mode_topic", "/amphix_forge/mode");
