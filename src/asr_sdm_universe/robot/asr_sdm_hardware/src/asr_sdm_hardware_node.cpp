@@ -172,7 +172,15 @@ private:
           unit.joint_positions.size());
         continue;
       }
-      proceed_control_cmd_.push_back(*raw_command);
+      // Only the latest command to each unit is sent: a stop must not wait behind older commands.
+      const auto pending = std::find_if(
+        proceed_control_cmd_.begin(), proceed_control_cmd_.end(),
+        [&](const std::vector<int32_t> & command) {return command.front() == unit.unit_id;});
+      if (pending != proceed_control_cmd_.end()) {
+        *pending = *raw_command;
+      } else {
+        proceed_control_cmd_.push_back(*raw_command);
+      }
     }
   }
 
@@ -210,7 +218,7 @@ private:
     /* Send commands to hardware */
     if (control_cmd_received_status_ == true) {
       // Send commands to hardware
-      for (uint8_t i = 0; i < proceed_control_cmd_.size(); ++i) {
+      for (size_t i = 0; i < proceed_control_cmd_.size(); ++i) {
         // std::cout << "proceed_control_cmd_[" << i << "]: ";
         std::vector<uint8_t> uart2can_msg;
         comm_protocol_->setActuatorCMD(
