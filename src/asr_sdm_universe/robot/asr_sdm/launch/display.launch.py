@@ -64,7 +64,10 @@ def generate_launch_description():
         name='joint_state_publisher',
         condition=UnlessCondition(gui),
         parameters=[{'use_sim_time': use_sim_time}],
-        remappings=[('robot_description', '/robot/robot_description')],
+        remappings=[
+            ('joint_states', LaunchConfiguration('joint_states_topic')),
+            ('robot_description', '/robot/robot_description'),
+        ],
     )
 
     joint_state_publisher_gui = Node(
@@ -73,7 +76,10 @@ def generate_launch_description():
         name='joint_state_publisher_gui',
         condition=IfCondition(gui),
         parameters=[{'use_sim_time': use_sim_time}],
-        remappings=[('robot_description', '/robot/robot_description')],
+        remappings=[
+            ('joint_states', LaunchConfiguration('joint_states_topic')),
+            ('robot_description', '/robot/robot_description'),
+        ],
     )
 
     # 该静态变换仅用于独立模型浏览，不会在 URDF 中固定机器人基座。
@@ -111,7 +117,7 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'joint_states_topic',
             default_value='/control/joint_states',
-            description='robot_state_publisher 订阅的关节状态 topic',
+            description='关节状态 topic，由 joint_state_publisher 发布、robot_state_publisher 订阅',
         ),
         DeclareLaunchArgument(
             'gui',
