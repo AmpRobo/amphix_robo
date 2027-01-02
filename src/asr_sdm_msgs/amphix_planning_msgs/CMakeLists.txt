@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.8)
-project(asr_sdm_planning_msgs)
+project(amphix_planning_msgs)
 
 # Default to C++17
 if(NOT CMAKE_CXX_STANDARD)

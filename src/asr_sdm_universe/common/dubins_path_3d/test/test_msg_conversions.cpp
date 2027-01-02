@@ -59,7 +59,7 @@ TEST(MsgConversions, PathRoundTrip)
 
 TEST(MsgConversions, PlanPathOverridesAndResponse)
 {
-  asr_sdm_control_msgs::srv::PlanPath::Request request;
+  amphix_control_msgs::srv::PlanPath::Request request;
   request.pitch_radius = 30.0;
   request.yaw_radius = -1.0;
   request.location_samples = 9;
@@ -88,7 +88,7 @@ TEST(MsgConversions, PlanPathOverridesAndResponse)
   result.candidates.emplace_back("sphere_outer", std::numeric_limits<double>::infinity());
   result.planning_time = 0.25;
 
-  asr_sdm_control_msgs::srv::PlanPath::Response response;
+  amphix_control_msgs::srv::PlanPath::Response response;
   dubins_path_3d::toMsg(result, response);
   EXPECT_TRUE(response.success);
   EXPECT_EQ(response.path.path_type, "plane_left_right");

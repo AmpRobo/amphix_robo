@@ -8,7 +8,7 @@
     pitch and yaw rates. Connects the osculating spheres of two configurations
     with a cylindrical envelope, a cross-tangent plane or an intermediary
     sphere, and returns the shortest feasible path. ROS 2 interfaces are in
-    asr_sdm_control_msgs.
+    amphix_control_msgs.
   </description>
   <maintainer email="deepakprakashkumar@tamu.edu">Deepak Prakash Kumar</maintainer>
   <license>Apache-2.0</license>
@@ -19,7 +19,7 @@
   <buildtool_export_depend>eigen3_cmake_module</buildtool_export_depend>
 
   <depend>eigen</depend>
-  <depend>asr_sdm_control_msgs</depend>
+  <depend>amphix_control_msgs</depend>
   <depend>geometry_msgs</depend>
 
   <test_depend>ament_cmake_gtest</test_depend>

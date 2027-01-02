@@ -37,16 +37,16 @@ def generate_launch_description():
             description='URDF of the robot from robot_state_publisher'),
         DeclareLaunchArgument(
             'command_topic', default_value='/planning/velocity_command',
-            description='Output asr_sdm_planning_msgs/VelocityCommand'),
+            description='Output amphix_planning_msgs/VelocityCommand'),
         DeclareLaunchArgument(
             'steering', default_value='true',
             description='false: speed only, for a stack that does not execute the steering'),
         DeclareLaunchArgument(
             'corridor_topic', default_value='/planning/reference_corridor',
-            description='asr_sdm_planning_msgs/ReferenceCorridor beside the path'),
+            description='amphix_planning_msgs/ReferenceCorridor beside the path'),
         DeclareLaunchArgument(
             'detour_topic', default_value='/planning/detour_request',
-            description='Output asr_sdm_planning_msgs/DetourRequest'),
+            description='Output amphix_planning_msgs/DetourRequest'),
         DeclareLaunchArgument(
             'detour', default_value='false',
             description='true: request detours around agents on the path; needs steering:=false'),

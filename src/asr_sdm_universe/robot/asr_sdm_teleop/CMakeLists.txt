@@ -11,14 +11,14 @@ find_package(rclcpp REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
-find_package(asr_sdm_control_msgs REQUIRED)
+find_package(amphix_control_msgs REQUIRED)
 find_package(asr_sdm_robot_layout REQUIRED)
 
 # ament_auto_add_executable(asr_sdm_hardware_node src/asr_sdm_hardware_node.cpp src/uart2can.cpp)
 add_executable(asr_sdm_teleop_node src/asr_sdm_teleop_node.cpp)
 target_link_libraries(asr_sdm_teleop_node PUBLIC
-  ${asr_sdm_control_msgs_TARGETS}
-  ${asr_sdm_hardware_msgs_TARGETS}
+  ${amphix_control_msgs_TARGETS}
+  ${amphix_hardware_msgs_TARGETS}
   ${geometry_msgs_TARGETS}
   ${std_msgs_TARGETS}
   ${sensor_msgs_TARGETS}
@@ -28,7 +28,7 @@ target_link_libraries(asr_sdm_teleop_node PUBLIC
 add_executable(asr_sdm_actuator_teleop src/asr_sdm_actuator_teleop.cpp)
 target_link_libraries(asr_sdm_actuator_teleop PRIVATE
   asr_sdm_robot_layout::asr_sdm_robot_layout
-  ${asr_sdm_control_msgs_TARGETS}
+  ${amphix_control_msgs_TARGETS}
   ${sensor_msgs_TARGETS}
   rclcpp::rclcpp
 )

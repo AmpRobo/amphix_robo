@@ -5,7 +5,7 @@ as a standalone `ament_cmake` library.
 
 The planner library itself has no node and no launch files. Eigen is its only
 algorithmic dependency. ROS 2 message and service definitions live in
-`asr_sdm_control_msgs` (`Configuration`, `PathSample`, `DubinsPath`, `PlanPath`);
+`amphix_control_msgs` (`Configuration`, `PathSample`, `DubinsPath`, `PlanPath`);
 convert to and from the C++ types with `dubins_path_3d/msg_conversions.hpp`.
 
 ## The method
@@ -87,7 +87,7 @@ between threads.
 | --- | --- |
 | `planner.hpp` | `DubinsPath3D`, the entry point |
 | `types.hpp` | `Configuration`, `PathSample`, `Path3D`, `PlannerOptions`, `PlanningResult`, Euler conversions |
-| `msg_conversions.hpp` | conversions to `asr_sdm_control_msgs` (`Configuration`, `PathSample`, `DubinsPath`, `PlanPath`) |
+| `msg_conversions.hpp` | conversions to `amphix_control_msgs` (`Configuration`, `PathSample`, `DubinsPath`, `PlanPath`) |
 | `surface_connections.hpp` | the SCS / SPS / SSS constructions, to run one in isolation |
 | `planar_dubins.hpp` | planar Dubins paths (CSC and CCC families) |
 | `sphere_dubins.hpp` | Dubins paths on a sphere (3 to 5 segments) |

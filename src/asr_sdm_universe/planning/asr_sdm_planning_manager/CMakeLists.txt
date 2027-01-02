@@ -31,8 +31,8 @@ find_package(builtin_interfaces REQUIRED)
 find_package(cv_bridge REQUIRED)
 find_package(rosidl_default_generators REQUIRED)
 
-find_package(asr_sdm_control_msgs REQUIRED)
-find_package(asr_sdm_planning_msgs REQUIRED)
+find_package(amphix_control_msgs REQUIRED)
+find_package(amphix_planning_msgs REQUIRED)
 find_package(asr_sdm_body_model REQUIRED)
 find_package(asr_sdm_robot_layout REQUIRED)
 find_package(asr_sdm_esdf_map REQUIRED)
@@ -63,8 +63,8 @@ set(asr_sdm_planning_manager_dependencies
   visualization_msgs
   builtin_interfaces
   cv_bridge
-  asr_sdm_control_msgs
-  asr_sdm_planning_msgs
+  amphix_control_msgs
+  amphix_planning_msgs
   asr_sdm_body_model
   asr_sdm_robot_layout
   asr_sdm_guidance_planner

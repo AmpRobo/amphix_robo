@@ -81,7 +81,7 @@ come from `asr_sdm_planning_manager/config/topo_replan.yaml`.
 | `odom` | `nav_msgs/msg/Odometry` | Robot pose. Remapped to `/visual_slam/odom` in `asr_sdm_planning_manager.launch.py` |
 | `/control/joint_states` | `sensor_msgs/msg/JointState` | Where the body is behind the head, to keep it clear of the map too; only with `body.check: true` (default) |
 | `/robot/robot_description` | `std_msgs/msg/String` (latched) | URDF: which joints the body has; only with `body.check: true` (default) |
-| `/planning/detour_request` | `asr_sdm_planning_msgs/msg/DetourRequest` | Detours around standing or moving agents from `amphix_behavior_planner`, best first; only with `use_behavior_planner:=true` |
+| `/planning/detour_request` | `amphix_planning_msgs/msg/DetourRequest` | Detours around standing or moving agents from `amphix_behavior_planner`, best first; only with `use_behavior_planner:=true` |
 
 Launch also remaps the in-process ESDF map inputs (`/esdf_map/odom`,
 `/esdf_map/cloud`, `/esdf_map/pose`, `/esdf_map/depth`).
@@ -95,7 +95,7 @@ Launch also remaps the in-process ESDF map inputs (`/esdf_map/odom`,
 | `/planning/new` | `std_msgs/msg/Empty` | New trajectory is ready |
 | `/planning/stop` | `std_msgs/msg/Empty` | After a pose reset: halt execution and allow the next B-spline |
 | `/planning/reference_path` | `nav_msgs/msg/Path` | Path to the goal, for `amphix_behavior_planner`. The pose stamps tell when the trajectory is there at its own speed. Latched; only with `use_behavior_planner:=true` |
-| `/planning/reference_corridor` | `asr_sdm_planning_msgs/msg/ReferenceCorridor` | Free space beside that path, offset to the path without detours, and refused detour sides, 5 Hz; only with `use_behavior_planner:=true` |
+| `/planning/reference_corridor` | `amphix_planning_msgs/msg/ReferenceCorridor` | Free space beside that path, offset to the path without detours, and refused detour sides, 5 Hz; only with `use_behavior_planner:=true` |
 
 Visualization is published through `asr_sdm_trajectory_visualizer`:
 
@@ -124,16 +124,16 @@ Subscribes to `/planning/bspline` and samples it at 100 Hz.
 | `planning/stop` | `std_msgs/msg/Empty` | Full stop after a pose reset; later B-splines are accepted again |
 | `/control/initial_pose` | `geometry_msgs/msg/PoseWithCovarianceStamped` | Same RViz 2D Pose Estimate as the controller; stops immediately |
 | `odom` | `nav_msgs/msg/Odometry` | Same remap as the planner |
-| `/planning/velocity_command` | `asr_sdm_planning_msgs/msg/VelocityCommand` | Speed from `amphix_behavior_planner`; only with `use_behavior_planner:=true` |
+| `/planning/velocity_command` | `amphix_planning_msgs/msg/VelocityCommand` | Speed from `amphix_behavior_planner`; only with `use_behavior_planner:=true` |
 
 **Publish**
 
 | Topic | Type | Role |
 |---|---|---|
-| `/position_cmd` | `asr_sdm_control_msgs/msg/RobotCommand` | Sampled command. Remapped to `/control/asr_sdm/robot_cmd` in `asr_sdm_planning_manager.launch.py` |
+| `/position_cmd` | `amphix_control_msgs/msg/RobotCommand` | Sampled command. Remapped to `/control/asr_sdm/robot_cmd` in `asr_sdm_planning_manager.launch.py` |
 | `planning/position_cmd_vis` | `visualization_msgs/msg/Marker` | Arrow along the current body +x (yaw + pitch) |
 | `planning/travel_traj` | `visualization_msgs/msg/Marker` | Commanded positions so far |
-| `/planning/trajectory_clock` | `asr_sdm_planning_msgs/msg/TrajectoryClock` | Trajectory time, also used by the planner; only with `use_behavior_planner:=true` |
+| `/planning/trajectory_clock` | `amphix_planning_msgs/msg/TrajectoryClock` | Trajectory time, also used by the planner; only with `use_behavior_planner:=true` |
 
 The command fills Cartesian `position` / `velocity` / `acceleration` and `yaw` /
 `yaw_dot`, and the head-frame twist that the controller uses:
@@ -295,7 +295,7 @@ twist 字段。
 | `odom` | `nav_msgs/msg/Odometry` | 机器人位姿。launch 默认 remap 成 `/visual_slam/odom` |
 | `/control/joint_states` | `sensor_msgs/msg/JointState` | 用关节角推算头部后面的机身位置，让机身也避开地图障碍；仅在 `body.check: true`（默认）时订阅 |
 | `/robot/robot_description` | `std_msgs/msg/String`（latched） | URDF：机身有哪些关节；仅在 `body.check: true`（默认）时订阅 |
-| `/planning/detour_request` | `asr_sdm_planning_msgs/msg/DetourRequest` | `amphix_behavior_planner` 请求的静止或移动物体绕行，按优劣排列；仅在 `use_behavior_planner:=true` 时订阅 |
+| `/planning/detour_request` | `amphix_planning_msgs/msg/DetourRequest` | `amphix_behavior_planner` 请求的静止或移动物体绕行，按优劣排列；仅在 `use_behavior_planner:=true` 时订阅 |
 
 launch 同时 remap 进程内 ESDF 地图输入（`/esdf_map/odom`、`/esdf_map/cloud`、
 `/esdf_map/pose`、`/esdf_map/depth`）。
@@ -309,7 +309,7 @@ launch 同时 remap 进程内 ESDF 地图输入（`/esdf_map/odom`、`/esdf_map/
 | `/planning/new` | `std_msgs/msg/Empty` | 新轨迹生成完成 |
 | `/planning/stop` | `std_msgs/msg/Empty` | 位姿复位后：停止执行，并允许下一条 B-spline |
 | `/planning/reference_path` | `nav_msgs/msg/Path` | 到终点的路径，供 `amphix_behavior_planner` 使用。各点的时间戳是轨迹按原速经过该点的时刻。latched；仅在 `use_behavior_planner:=true` 时发布 |
-| `/planning/reference_corridor` | `asr_sdm_planning_msgs/msg/ReferenceCorridor` | 该路径两侧的可行空间、到不含绕行路径的偏移，以及被否决的绕行侧，5 Hz；仅在 `use_behavior_planner:=true` 时发布 |
+| `/planning/reference_corridor` | `amphix_planning_msgs/msg/ReferenceCorridor` | 该路径两侧的可行空间、到不含绕行路径的偏移，以及被否决的绕行侧，5 Hz；仅在 `use_behavior_planner:=true` 时发布 |
 
 可视化通过库 `asr_sdm_trajectory_visualizer` 发出：
 
@@ -338,16 +338,16 @@ launch 同时 remap 进程内 ESDF 地图输入（`/esdf_map/odom`、`/esdf_map/
 | `planning/stop` | `std_msgs/msg/Empty` | 位姿复位后完全停止；之后的 B-spline 重新接受 |
 | `/control/initial_pose` | `geometry_msgs/msg/PoseWithCovarianceStamped` | 与控制器同一路 RViz 2D Pose Estimate；立即停轨迹 |
 | `odom` | `nav_msgs/msg/Odometry` | 与规划节点同一 remap |
-| `/planning/velocity_command` | `asr_sdm_planning_msgs/msg/VelocityCommand` | `amphix_behavior_planner` 给出的速度；仅在 `use_behavior_planner:=true` 时订阅 |
+| `/planning/velocity_command` | `amphix_planning_msgs/msg/VelocityCommand` | `amphix_behavior_planner` 给出的速度；仅在 `use_behavior_planner:=true` 时订阅 |
 
 **Publish**
 
 | Topic | 类型 | 内容 |
 |---|---|---|
-| `/position_cmd` | `asr_sdm_control_msgs/msg/RobotCommand` | 采样指令。launch 里 remap 成 `/control/asr_sdm/robot_cmd` |
+| `/position_cmd` | `amphix_control_msgs/msg/RobotCommand` | 采样指令。launch 里 remap 成 `/control/asr_sdm/robot_cmd` |
 | `planning/position_cmd_vis` | `visualization_msgs/msg/Marker` | 当前机体系 +x 方向箭头（yaw + pitch） |
 | `planning/travel_traj` | `visualization_msgs/msg/Marker` | 已发出的指令位置 |
-| `/planning/trajectory_clock` | `asr_sdm_planning_msgs/msg/TrajectoryClock` | 轨迹时间，规划节点也使用；仅在 `use_behavior_planner:=true` 时发布 |
+| `/planning/trajectory_clock` | `amphix_planning_msgs/msg/TrajectoryClock` | 轨迹时间，规划节点也使用；仅在 `use_behavior_planner:=true` 时发布 |
 
 指令同时填笛卡尔 `position` / `velocity` / `acceleration` 和 `yaw` /
 `yaw_dot`，以及控制器实际使用的机体系 twist：

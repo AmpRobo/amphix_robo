@@ -15,7 +15,7 @@ find_package(geometry_msgs REQUIRED)
 find_package(cv_bridge REQUIRED)
 find_package(camera_model REQUIRED)
 find_package(image_transport REQUIRED)
-find_package(asr_sdm_perception_msgs REQUIRED)   # D2.1: SparseRot.msg
+find_package(amphix_perception_msgs REQUIRED)   # D2.1: SparseRot.msg
 
 find_package(OpenCV 4 REQUIRED)
 # camera_model's public headers (CataCamera.h) include ceres/rotation.h
@@ -40,7 +40,7 @@ add_executable(feature_tracker_node
 
 ament_target_dependencies(feature_tracker_node
   rclcpp rcpputils std_msgs sensor_msgs geometry_msgs
-  cv_bridge camera_model image_transport asr_sdm_perception_msgs
+  cv_bridge camera_model image_transport amphix_perception_msgs
 )
 target_link_libraries(feature_tracker_node ${OpenCV_LIBS} ${CERES_LIBRARIES})
 

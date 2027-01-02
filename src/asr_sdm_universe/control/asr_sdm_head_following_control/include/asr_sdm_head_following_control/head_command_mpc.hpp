@@ -3,7 +3,7 @@
 
 #include "asr_sdm_head_following_control/front_unit_following_controller_3d.hpp"
 
-#include "asr_sdm_control_msgs/msg/robot_command.hpp"
+#include "amphix_control_msgs/msg/robot_command.hpp"
 
 #include <Eigen/Core>
 
@@ -39,7 +39,7 @@ struct HeadCommandMPCParameters
 
 struct HeadCommandMPCResult
 {
-  asr_sdm_control_msgs::msg::RobotCommand command{};
+  amphix_control_msgs::msg::RobotCommand command{};
   Eigen::Vector3d position_error = Eigen::Vector3d::Zero();
   bool applied{false};
 };
@@ -55,11 +55,11 @@ public:
   HeadCommandMPC(const HeadCommandMPC &) = delete;
   HeadCommandMPC & operator=(const HeadCommandMPC &) = delete;
 
-  static bool hasPositionReference(const asr_sdm_control_msgs::msg::RobotCommand & cmd);
+  static bool hasPositionReference(const amphix_control_msgs::msg::RobotCommand & cmd);
 
   HeadCommandMPCResult compensate(
-    const asr_sdm_control_msgs::msg::RobotCommand & raw_cmd,
-    const asr_sdm_control_msgs::msg::RobotCommand & feedforward_cmd,
+    const amphix_control_msgs::msg::RobotCommand & raw_cmd,
+    const amphix_control_msgs::msg::RobotCommand & feedforward_cmd,
     const SimulationState3D & state);
 
 private:

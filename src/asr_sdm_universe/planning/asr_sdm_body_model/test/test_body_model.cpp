@@ -135,7 +135,7 @@ TEST(BodyModel, JointsFollowAsUnderTheController)
       theta = angle(rng);
       angles.push_back(-theta);
     }
-    asr_sdm_control_msgs::msg::RobotCommand cmd;
+    amphix_control_msgs::msg::RobotCommand cmd;
     cmd.vel.linear.x = 0.4;
     cmd.vel.angular.y = rate(rng);
     cmd.vel.angular.z = rate(rng);
@@ -162,7 +162,7 @@ TEST(BodyModel, PredictsTheJointAnglesOfADrive)
   double yaw = 0.0;
   double pitch = 0.0;
   for (double t = 0.0; arc.back() < 4.0; t += kStep) {
-    asr_sdm_control_msgs::msg::RobotCommand cmd;
+    amphix_control_msgs::msg::RobotCommand cmd;
     cmd.vel.linear.x = 0.25 + 0.15 * std::sin(1.3 * t);
     cmd.vel.angular.z = cmd.vel.linear.x * 0.9 * std::sin(1.1 * arc.back());
     cmd.vel.angular.y = cmd.vel.linear.x * 0.5 * std::sin(1.7 * arc.back());

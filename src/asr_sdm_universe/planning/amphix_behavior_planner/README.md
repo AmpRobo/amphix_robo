@@ -294,9 +294,9 @@ Checks outside the POMDP, on the observed state (Context-POMDP `WorldSimulator::
 | `~/input/objects` | `autoware_perception_msgs/msg/PredictedObjects` | Agents: pose, twist (object frame), shape, `predicted_paths` with confidences. Optional: without it the road is treated as free |
 | `~/input/joint_states` | `sensor_msgs/msg/JointState` | Angles of the joints in the robot description; other names are ignored. Optional, see [Body](#body) |
 | `~/input/robot_description` | `std_msgs/msg/String` | URDF from `robot_state_publisher` (latched): which joints there are. Optional, see [Body](#body) |
-| `~/input/corridor` | `asr_sdm_planning_msgs/msg/ReferenceCorridor` | Free space beside the reference path, where the path without detours is, and sides that are closed. Only with `detour.enabled` |
-| `~/output/detour_request` | `asr_sdm_planning_msgs/msg/DetourRequest` | Side, rough shape and keep-out spheres of the detours worth taking, best first, every cycle while one is wanted. Only with `detour.enabled` |
-| `~/output/velocity_command` | `asr_sdm_planning_msgs/msg/VelocityCommand` | `target_speed`, `acceleration`, `action`, `steering`, `yaw_rate` / `pitch_rate`, measured and target offsets, `mode`, progress on the path, search statistics |
+| `~/input/corridor` | `amphix_planning_msgs/msg/ReferenceCorridor` | Free space beside the reference path, where the path without detours is, and sides that are closed. Only with `detour.enabled` |
+| `~/output/detour_request` | `amphix_planning_msgs/msg/DetourRequest` | Side, rough shape and keep-out spheres of the detours worth taking, best first, every cycle while one is wanted. Only with `detour.enabled` |
+| `~/output/velocity_command` | `amphix_planning_msgs/msg/VelocityCommand` | `target_speed`, `acceleration`, `action`, `steering`, `yaw_rate` / `pitch_rate`, measured and target offsets, `mode`, progress on the path, search statistics |
 | `~/debug/markers` | `visualization_msgs/msg/MarkerArray` | Robot body at its offset (green accelerate, yellow keep, red decelerate), steering arrow (cyan when turning), requested detour (cyan line), agents, intention paths with opacity = probability |
 
 Odometry and objects in another frame are transformed into the path frame with tf2.

@@ -2,8 +2,8 @@
 
 #include <geometry_msgs/msg/pose_with_covariance_stamped.hpp>
 #include <sensor_msgs/image_encodings.hpp>
-#include <asr_sdm_perception_msgs/msg/dense_input.hpp>
-#include <asr_sdm_perception_msgs/msg/info.hpp>
+#include <amphix_perception_msgs/msg/dense_input.hpp>
+#include <amphix_perception_msgs/msg/info.hpp>
 
 #include <svo/feature.h>
 #include <svo/frame.h>
@@ -63,10 +63,10 @@ Visualizer::Visualizer(rclcpp::Node::SharedPtr node)
   trajectory_msg_.header.frame_id = "world";
 
   // SLAM status information (stage, tracking quality, num matches, etc.)
-  pub_info_ = node_->create_publisher<asr_sdm_perception_msgs::msg::Info>("localization/video_inertial_odom/info", 10);
+  pub_info_ = node_->create_publisher<amphix_perception_msgs::msg::Info>("localization/video_inertial_odom/info", 10);
 
   // Dense reconstruction input (image + pose + depth range)
-  pub_dense_ = node_->create_publisher<asr_sdm_perception_msgs::msg::DenseInput>("localization/video_inertial_odom/dense_input", 10);
+  pub_dense_ = node_->create_publisher<amphix_perception_msgs::msg::DenseInput>("localization/video_inertial_odom/dense_input", 10);
 
   // ---------------------------------------------------------------------------
   // Initialize TF2 Broadcaster
@@ -111,7 +111,7 @@ void Visualizer::publishMinimal(
   // ---------------------------------------------------------------------------
   // Contains diagnostics: processing time, keyframe IDs, stage, quality
   if (pub_info_->get_subscription_count() > 0) {
-    asr_sdm_perception_msgs::msg::Info msg_info;
+    amphix_perception_msgs::msg::Info msg_info;
     msg_info.header = header_msg;
     msg_info.processing_time = slam.lastProcessingTime();
 
@@ -447,7 +447,7 @@ void Visualizer::exportToDense(const FramePtr & frame)
   if (
     frame != NULL && dense_pub_nth_ > 0 && trace_id_ % dense_pub_nth_ == 0 &&
     pub_dense_->get_subscription_count() > 0) {
-    asr_sdm_perception_msgs::msg::DenseInput msg;
+    amphix_perception_msgs::msg::DenseInput msg;
     msg.header.stamp = rclcpp::Time(static_cast<int64_t>(frame->timestamp_ * 1e9));
     msg.header.frame_id = "world";
     msg.frame_id = frame->id_;

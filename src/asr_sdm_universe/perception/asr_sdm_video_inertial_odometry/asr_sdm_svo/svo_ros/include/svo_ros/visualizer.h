@@ -10,8 +10,8 @@
 #include <sensor_msgs/msg/camera_info.hpp>
 #include <sensor_msgs/msg/image.hpp>
 #include <std_msgs/msg/color_rgba.hpp>
-#include <asr_sdm_perception_msgs/msg/dense_input.hpp>
-#include <asr_sdm_perception_msgs/msg/info.hpp>
+#include <amphix_perception_msgs/msg/dense_input.hpp>
+#include <amphix_perception_msgs/msg/info.hpp>
 #include <visualization_msgs/msg/marker.hpp>
 #include <visualization_msgs/msg/marker_array.hpp>
 
@@ -47,8 +47,8 @@ public:
   rclcpp::Publisher<visualization_msgs::msg::Marker>::SharedPtr pub_points_;
   rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr pub_trajectory_;
   rclcpp::Publisher<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr pub_pose_;
-  rclcpp::Publisher<asr_sdm_perception_msgs::msg::Info>::SharedPtr pub_info_;
-  rclcpp::Publisher<asr_sdm_perception_msgs::msg::DenseInput>::SharedPtr pub_dense_;
+  rclcpp::Publisher<amphix_perception_msgs::msg::Info>::SharedPtr pub_info_;
+  rclcpp::Publisher<amphix_perception_msgs::msg::DenseInput>::SharedPtr pub_dense_;
   image_transport::Publisher pub_images_;
   std::shared_ptr<tf2_ros::TransformBroadcaster> br_;
   bool publish_world_in_cam_frame_;

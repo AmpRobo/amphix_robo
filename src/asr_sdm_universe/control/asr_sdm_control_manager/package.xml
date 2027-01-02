@@ -13,8 +13,8 @@
   <depend>geometry_msgs</depend>
   <depend>sensor_msgs</depend>
   <depend>nav_msgs</depend>
-  <depend>asr_sdm_hardware_msgs</depend>
-  <depend>asr_sdm_control_msgs</depend>
+  <depend>amphix_hardware_msgs</depend>
+  <depend>amphix_control_msgs</depend>
   <depend>eigen</depend>
   <depend>pinocchio</depend>
   <depend>asr_sdm_kinematic_dynamic_model</depend>

@@ -1,6 +1,6 @@
 #include "rclcpp/rclcpp.hpp"
 
-#include "asr_sdm_control_msgs/msg/robot_command.hpp"
+#include "amphix_control_msgs/msg/robot_command.hpp"
 #include <sensor_msgs/msg/joy.hpp>
 
 #include <algorithm>
@@ -35,7 +35,7 @@ public:
     joy_sub_ = this->create_subscription<sensor_msgs::msg::Joy>(
       "joy", 10, std::bind(&JoystickTeleop::joy_callback, this, std::placeholders::_1));
 
-    pub_robot_cmd_ = this->create_publisher<asr_sdm_control_msgs::msg::RobotCommand>(
+    pub_robot_cmd_ = this->create_publisher<amphix_control_msgs::msg::RobotCommand>(
       robot_cmd_topic, 10);
 
     RCLCPP_INFO(
@@ -45,7 +45,7 @@ public:
 private:
   void joy_callback(const sensor_msgs::msg::Joy::SharedPtr msg)
   {
-    asr_sdm_control_msgs::msg::RobotCommand cmd;
+    amphix_control_msgs::msg::RobotCommand cmd;
     cmd.header.stamp = this->now();
     cmd.header.frame_id = "teleop";
 
@@ -142,7 +142,7 @@ private:
   }
 
   rclcpp::Subscription<sensor_msgs::msg::Joy>::SharedPtr joy_sub_;
-  rclcpp::Publisher<asr_sdm_control_msgs::msg::RobotCommand>::SharedPtr pub_robot_cmd_;
+  rclcpp::Publisher<amphix_control_msgs::msg::RobotCommand>::SharedPtr pub_robot_cmd_;
 };
 
 int main(int argc, char * argv[])

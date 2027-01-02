@@ -22,7 +22,7 @@ void yawPitchFromFrame(const Eigen::Matrix3d & frame, double & yaw, double & pit
   yaw = std::atan2(forward.y(), forward.x());
 }
 
-void yawPitchFromCommand(const asr_sdm_control_msgs::msg::RobotCommand & cmd, double & yaw, double & pitch)
+void yawPitchFromCommand(const amphix_control_msgs::msg::RobotCommand & cmd, double & yaw, double & pitch)
 {
   const auto & q = cmd.pos.orientation;
   const double qn = std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
@@ -102,8 +102,8 @@ public:
   }
 
   HeadCommandMPCResult compensate(
-    const asr_sdm_control_msgs::msg::RobotCommand & raw_cmd,
-    const asr_sdm_control_msgs::msg::RobotCommand & feedforward_cmd,
+    const amphix_control_msgs::msg::RobotCommand & raw_cmd,
+    const amphix_control_msgs::msg::RobotCommand & feedforward_cmd,
     const SimulationState3D & state)
   {
     HeadCommandMPCResult result;
@@ -296,9 +296,9 @@ HeadCommandMPC::HeadCommandMPC(const HeadCommandMPCParameters & params)
 
 HeadCommandMPC::~HeadCommandMPC() = default;
 
-bool HeadCommandMPC::hasPositionReference(const asr_sdm_control_msgs::msg::RobotCommand & cmd)
+bool HeadCommandMPC::hasPositionReference(const amphix_control_msgs::msg::RobotCommand & cmd)
 {
-  if (cmd.trajectory_flag != asr_sdm_control_msgs::msg::RobotCommand::TRAJECTORY_STATUS_READY) {
+  if (cmd.trajectory_flag != amphix_control_msgs::msg::RobotCommand::TRAJECTORY_STATUS_READY) {
     return false;
   }
   return std::isfinite(cmd.position.x) && std::isfinite(cmd.position.y) &&
@@ -307,8 +307,8 @@ bool HeadCommandMPC::hasPositionReference(const asr_sdm_control_msgs::msg::Robot
 }
 
 HeadCommandMPCResult HeadCommandMPC::compensate(
-  const asr_sdm_control_msgs::msg::RobotCommand & raw_cmd,
-  const asr_sdm_control_msgs::msg::RobotCommand & feedforward_cmd,
+  const amphix_control_msgs::msg::RobotCommand & raw_cmd,
+  const amphix_control_msgs::msg::RobotCommand & feedforward_cmd,
   const SimulationState3D & state)
 {
   return impl_->compensate(raw_cmd, feedforward_cmd, state);

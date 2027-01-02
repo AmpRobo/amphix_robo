@@ -3,7 +3,7 @@
 
 #include "asr_sdm_hardware/uart2can.hpp"
 
-#include "asr_sdm_hardware_msgs/msg/hardware_cmd.hpp"
+#include "amphix_hardware_msgs/msg/hardware_cmd.hpp"
 
 #include <iostream>
 #include <memory>

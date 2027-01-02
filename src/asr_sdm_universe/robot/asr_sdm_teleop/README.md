@@ -11,7 +11,7 @@ source install/local_setup.bash
 ros2 launch asr_sdm_teleop asr_sdm_actuator_teleop.launch.py
 ```
 
-This launches the gamepad driver and the teleop node. The node converts `/joy` messages directly into `asr_sdm_control_msgs/msg/ActuatorCmd` commands on `/robot/asr_sdm/actuator_cmd`. `asr_sdm_hardware` listens there. Use only one publisher on this topic: `asr_sdm_control_manager` sends its commands there as well when `publish_control_cmd` is `true`.
+This launches the gamepad driver and the teleop node. The node converts `/joy` messages directly into `amphix_control_msgs/msg/ActuatorCmd` commands on `/robot/asr_sdm/actuator_cmd`. `asr_sdm_hardware` listens there. Use only one publisher on this topic: `asr_sdm_control_manager` sends its commands there as well when `publish_control_cmd` is `true`.
 
 The number of units comes from `/robot/robot_description`; until it is there, the node sends nothing. The launch file starts `robot_state_publisher` with the `asr_sdm` model for that. If one is running already, add `description:=disable`. All screws are driven, but the gamepad has controls for the first three joints only. Further joints get no command.
 

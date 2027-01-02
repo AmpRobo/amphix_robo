@@ -33,7 +33,7 @@ struct PlannerParams
   double command_latency = 0.0;
 };
 
-/// Matches the MODE_* constants of asr_sdm_planning_msgs/msg/VelocityCommand.
+/// Matches the MODE_* constants of amphix_planning_msgs/msg/VelocityCommand.
 enum class DecisionMode : std::uint8_t
 {
   kPomdp = 0,          ///< action chosen by the POMDP search

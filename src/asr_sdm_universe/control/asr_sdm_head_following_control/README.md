@@ -1,7 +1,7 @@
 # ASR-SDM head-following control
 
 This package contains the 3D head-following control algorithms. The
-controller uses `asr_sdm_control_msgs/msg/RobotCommand`. The libraries are
+controller uses `amphix_control_msgs/msg/RobotCommand`. The libraries are
 consumed by `asr_sdm_control_manager`; ROS nodes are intentionally kept out of
 this package.
 

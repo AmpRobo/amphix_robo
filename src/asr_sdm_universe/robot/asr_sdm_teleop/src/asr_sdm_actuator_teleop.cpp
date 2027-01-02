@@ -1,4 +1,4 @@
-#include "asr_sdm_control_msgs/msg/actuator_cmd.hpp"
+#include "amphix_control_msgs/msg/actuator_cmd.hpp"
 #include "asr_sdm_robot_layout/robot_layout_subscription.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "sensor_msgs/msg/joy.hpp"
@@ -17,7 +17,7 @@
 namespace
 {
 using namespace std::chrono_literals;
-using ActuatorCmd = asr_sdm_control_msgs::msg::ActuatorCmd;
+using ActuatorCmd = amphix_control_msgs::msg::ActuatorCmd;
 using Joy = sensor_msgs::msg::Joy;
 using Clock = std::chrono::steady_clock;
 constexpr auto kInputTimeout = 300ms;

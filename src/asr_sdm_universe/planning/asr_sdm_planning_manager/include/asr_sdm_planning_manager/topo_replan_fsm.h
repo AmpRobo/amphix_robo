@@ -9,8 +9,8 @@
 #include <asr_sdm_esdf_map/esdf_map.hpp>
 #include <asr_sdm_esdf_map/obj_predictor.hpp>
 #include <asr_sdm_planning_manager/msg/bspline.hpp>
-#include <asr_sdm_planning_msgs/msg/detour_option.hpp>
-#include <asr_sdm_planning_msgs/msg/detour_request.hpp>
+#include <amphix_planning_msgs/msg/detour_option.hpp>
+#include <amphix_planning_msgs/msg/detour_request.hpp>
 #include <rclcpp/rclcpp.hpp>
 
 #include <geometry_msgs/msg/pose_stamped.hpp>
@@ -83,8 +83,8 @@ private:
   std::atomic<uint64_t> goal_epoch_{0};
 
   // Last request of the behavior planner, taken up in EXEC_TRAJ.
-  std::optional<asr_sdm_planning_msgs::msg::DetourRequest> pending_detour_;
-  rclcpp::Subscription<asr_sdm_planning_msgs::msg::DetourRequest>::SharedPtr detour_sub_;
+  std::optional<amphix_planning_msgs::msg::DetourRequest> pending_detour_;
+  rclcpp::Subscription<amphix_planning_msgs::msg::DetourRequest>::SharedPtr detour_sub_;
   rclcpp::TimerBase::SharedPtr corridor_timer_;
 
   // The body behind the head would come too close to the map. Taken up in
@@ -108,7 +108,7 @@ private:
   // topo path guided gradient-based optimization; 1: new, 2: replan, 3: detour,
   // 4: make room for the body
   bool callTopologicalTraj(
-    int step, const asr_sdm_planning_msgs::msg::DetourOption * detour = nullptr);
+    int step, const amphix_planning_msgs::msg::DetourOption * detour = nullptr);
   // Take up a pending detour request: follow the first of its options that can
   // be driven, or leave the current trajectory as it is. Caller must hold mutex_.
   void tryDetour();

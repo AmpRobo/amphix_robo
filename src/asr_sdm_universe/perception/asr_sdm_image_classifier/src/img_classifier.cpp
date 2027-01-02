@@ -169,7 +169,7 @@ cv::Mat ImgClassifierNode::drawLabelOnImage(const cv::Mat & img, const std::stri
 
 void ImgClassifierNode::imageCallback(
   const sensor_msgs::msg::Image::ConstSharedPtr & img_sub_,
-  const asr_sdm_perception_msgs::msg::TrafficLightRoiArray::ConstSharedPtr & roi_sub_)
+  const amphix_perception_msgs::msg::TrafficLightRoiArray::ConstSharedPtr & roi_sub_)
 {
   cv_bridge::CvImagePtr cv_ptr;
   try {

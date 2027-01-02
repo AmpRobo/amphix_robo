@@ -440,9 +440,9 @@ void PlanningManager::initBehaviorInterface()
   traj_clock_group_ = node_->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
   rclcpp::SubscriptionOptions options;
   options.callback_group = traj_clock_group_;
-  traj_clock_sub_ = node_->create_subscription<asr_sdm_planning_msgs::msg::TrajectoryClock>(
+  traj_clock_sub_ = node_->create_subscription<amphix_planning_msgs::msg::TrajectoryClock>(
     "/planning/trajectory_clock", 1,
-    [this](const asr_sdm_planning_msgs::msg::TrajectoryClock::SharedPtr msg) {
+    [this](const amphix_planning_msgs::msg::TrajectoryClock::SharedPtr msg) {
       std::lock_guard<std::mutex> lock(traj_clock_mutex_);
       traj_clock_ = rclcpp::Time(msg->trajectory_time, node_->get_clock()->get_clock_type());
       traj_rate_ = msg->rate;
@@ -466,7 +466,7 @@ void PlanningManager::initBehaviorInterface()
   detour_closed_time_ =
     node_->declare_parameter("behavior.detour.closed_time", detour_closed_time_);
   side_closed_until_.fill(rclcpp::Time(0, 0, node_->get_clock()->get_clock_type()));
-  corridor_pub_ = node_->create_publisher<asr_sdm_planning_msgs::msg::ReferenceCorridor>(
+  corridor_pub_ = node_->create_publisher<amphix_planning_msgs::msg::ReferenceCorridor>(
     "/planning/reference_corridor", rclcpp::QoS(1));
   SPDLOG_INFO("speed set by the behavior planner, trajectories run on traj_server's clock");
 }
@@ -557,7 +557,7 @@ void PlanningManager::publishCorridor(const Eigen::Vector3d & position)
 
   constexpr double kSpacing = 0.25;  // [m]
   constexpr double kLength = 10.0;   // [m]
-  asr_sdm_planning_msgs::msg::ReferenceCorridor msg;
+  amphix_planning_msgs::msg::ReferenceCorridor msg;
   msg.header.stamp = node_->now();
   msg.header.frame_id = "world";
   msg.path_stamp = reference_stamp_;
@@ -1282,7 +1282,7 @@ bool PlanningManager::makeRoomForBody(
 }
 
 bool PlanningManager::planDetour(
-  const asr_sdm_planning_msgs::msg::DetourOption & request, double start_rate,
+  const amphix_planning_msgs::msg::DetourOption & request, double start_rate,
   const std::function<bool()> & aborted)
 {
   if (

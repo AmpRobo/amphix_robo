@@ -50,10 +50,10 @@ std::vector<OfflineHeadCommand3D> make_commands()
     {0.10, -0.12, -0.30, 160}, {0.12, 0.00, 0.00, 100}};
 }
 
-asr_sdm_control_msgs::msg::RobotCommand makeRobotCommand(
+amphix_control_msgs::msg::RobotCommand makeRobotCommand(
   double linear_velocity, double pitch_rate, double yaw_rate)
 {
-  asr_sdm_control_msgs::msg::RobotCommand cmd;
+  amphix_control_msgs::msg::RobotCommand cmd;
   cmd.vel.linear.x = linear_velocity;
   cmd.vel.angular.y = pitch_rate;
   cmd.vel.angular.z = yaw_rate;

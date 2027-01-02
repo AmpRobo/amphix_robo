@@ -12,8 +12,8 @@
   <depend>rclcpp</depend>
   <depend>std_msgs</depend>
   <depend>sensor_msgs</depend>
-  <depend>asr_sdm_control_msgs</depend>
-  <depend>asr_sdm_hardware_msgs</depend>
+  <depend>amphix_control_msgs</depend>
+  <depend>amphix_hardware_msgs</depend>
   <depend>data_structure</depend>
   <depend>asr_sdm_imu_hiwonder_10axis</depend>
 

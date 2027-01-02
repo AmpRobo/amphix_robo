@@ -14,7 +14,7 @@ find_package(ament_cmake REQUIRED)
 find_package(eigen3_cmake_module REQUIRED)
 find_package(Eigen3 REQUIRED)
 find_package(Threads REQUIRED)
-find_package(asr_sdm_control_msgs REQUIRED)
+find_package(amphix_control_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 
 add_library(${PROJECT_NAME} SHARED
@@ -43,7 +43,7 @@ target_include_directories(${PROJECT_NAME}_conversions INTERFACE
 )
 target_link_libraries(${PROJECT_NAME}_conversions INTERFACE
   ${PROJECT_NAME}
-  ${asr_sdm_control_msgs_TARGETS}
+  ${amphix_control_msgs_TARGETS}
   ${geometry_msgs_TARGETS}
 )
 
@@ -86,7 +86,7 @@ ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
 ament_export_dependencies(
   Eigen3
   eigen3_cmake_module
-  asr_sdm_control_msgs
+  amphix_control_msgs
   geometry_msgs
 )
 

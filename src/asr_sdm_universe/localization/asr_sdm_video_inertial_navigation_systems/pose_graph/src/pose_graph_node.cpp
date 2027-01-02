@@ -21,7 +21,7 @@
 #include "pose_graph.h"
 #include "utility/CameraPoseVisualization.h"
 #include "parameters.h"
-#include <asr_sdm_perception_msgs/msg/sparse_rot.hpp>   // D2 W1
+#include <amphix_perception_msgs/msg/sparse_rot.hpp>   // D2 W1
 #define SKIP_FIRST_CNT 10
 using namespace std;
 
@@ -315,7 +315,7 @@ void extrinsic_callback(const nav_msgs::msg::Odometry::ConstPtr pose_msg)
 // D2 W1: subscribe to /feature_tracker/sparse_rot published by the sparse1
 // feature_tracker pipeline.  Store successful alignment results keyed by
 // timestamp so they can be attached to the corresponding KeyFrame.
-void sparse_rot_callback(const asr_sdm_perception_msgs::msg::SparseRot::SharedPtr msg)
+void sparse_rot_callback(const amphix_perception_msgs::msg::SparseRot::SharedPtr msg)
 {
     if (!msg->success || msg->n_meas < 30) return;
 
@@ -668,7 +668,7 @@ int main(int argc, char **argv)
     auto sub_point = n->create_subscription<sensor_msgs::msg::PointCloud>("/vins_estimator/keyframe_point", rclcpp::QoS(rclcpp::KeepLast(2000)), point_callback);
     auto sub_relo_relative_pose = n->create_subscription<nav_msgs::msg::Odometry>("/vins_estimator/relo_relative_pose", rclcpp::QoS(rclcpp::KeepLast(2000)), relo_relative_pose_callback);
     // D2 W1: subscribe to /feature_tracker/sparse_rot for loop-closure geometric verification.
-    auto sub_sparse_rot = n->create_subscription<asr_sdm_perception_msgs::msg::SparseRot>(
+    auto sub_sparse_rot = n->create_subscription<amphix_perception_msgs::msg::SparseRot>(
         "/feature_tracker/sparse_rot", rclcpp::QoS(rclcpp::KeepLast(2000)), sparse_rot_callback);
 
     pub_match_img = n->create_publisher<sensor_msgs::msg::Image>("match_image", 1000);

@@ -12,7 +12,7 @@ find_package(sensor_msgs REQUIRED)
 find_package(std_msgs REQUIRED)      
 find_package(cv_bridge REQUIRED)     
 find_package(OpenCV REQUIRED COMPONENTS core imgproc dnn highgui)
-find_package(asr_sdm_perception_msgs REQUIRED)
+find_package(amphix_perception_msgs REQUIRED)
 find_package(message_filters REQUIRED)
 
 
@@ -41,7 +41,7 @@ ament_target_dependencies(img_classifier_node
   sensor_msgs
   std_msgs
   cv_bridge
-  asr_sdm_perception_msgs
+  amphix_perception_msgs
   message_filters
 )
 

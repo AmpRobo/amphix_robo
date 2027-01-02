@@ -2,10 +2,10 @@
 #include "asr_sdm_head_following_control/head_command_mpc.hpp"
 #include "asr_sdm_kinematic_dynamic_model/asr_sdm_kinematic_model.hpp"
 
-#include "asr_sdm_control_msgs/msg/actuator_cmd.hpp"
-#include "asr_sdm_control_msgs/msg/controller_state.hpp"
-#include "asr_sdm_control_msgs/msg/robot_command.hpp"
-#include "asr_sdm_control_msgs/msg/unit_cmd.hpp"
+#include "amphix_control_msgs/msg/actuator_cmd.hpp"
+#include "amphix_control_msgs/msg/controller_state.hpp"
+#include "amphix_control_msgs/msg/robot_command.hpp"
+#include "amphix_control_msgs/msg/unit_cmd.hpp"
 
 #include <Eigen/Geometry>
 #include <asr_sdm_log_collector/log_client.hpp>
@@ -83,19 +83,19 @@ public:
     last_cmd_time_ = node_->now();
     last_control_time_ = node_->now();
 
-    sub_robot_cmd_ = node_->create_subscription<asr_sdm_control_msgs::msg::RobotCommand>(
+    sub_robot_cmd_ = node_->create_subscription<amphix_control_msgs::msg::RobotCommand>(
       robot_cmd_topic_, rclcpp::QoS(10),
       std::bind(&AsrSdmControlManager::onRobotCmd, this, std::placeholders::_1));
     sub_initialpose_ = node_->create_subscription<geometry_msgs::msg::PoseWithCovarianceStamped>(
       initialpose_topic_, rclcpp::QoS(10),
       std::bind(&AsrSdmControlManager::onInitialPose, this, std::placeholders::_1));
-    pub_controller_state_ = node_->create_publisher<asr_sdm_control_msgs::msg::ControllerState>(
+    pub_controller_state_ = node_->create_publisher<amphix_control_msgs::msg::ControllerState>(
       controller_state_topic_, rclcpp::QoS(10));
     pub_joint_state_ = node_->create_publisher<sensor_msgs::msg::JointState>(
       joint_state_topic_, rclcpp::QoS(10));
     pub_odom_ = node_->create_publisher<nav_msgs::msg::Odometry>(odom_topic_, rclcpp::QoS(10));
     if (publish_control_cmd_) {
-      pub_control_cmd_ = node_->create_publisher<asr_sdm_control_msgs::msg::ActuatorCmd>(
+      pub_control_cmd_ = node_->create_publisher<amphix_control_msgs::msg::ActuatorCmd>(
         control_cmd_topic_, rclcpp::QoS(1));
     }
 
@@ -251,7 +251,7 @@ private:
     }
   }
 
-  void onRobotCmd(const asr_sdm_control_msgs::msg::RobotCommand::SharedPtr msg)
+  void onRobotCmd(const amphix_control_msgs::msg::RobotCommand::SharedPtr msg)
   {
     if (node_->now() < ignore_robot_cmd_until_) {
       return;
@@ -290,8 +290,8 @@ private:
       orientation.z / norm, orientation.w / norm);
     last_cmd_time_ = node_->now();
     last_control_time_ = node_->now();
-    publishControllerState(asr_sdm_control_msgs::msg::RobotCommand{}, zeroJointVelocity());
-    publishRobotState(asr_sdm_control_msgs::msg::RobotCommand{}, zeroJointVelocity());
+    publishControllerState(amphix_control_msgs::msg::RobotCommand{}, zeroJointVelocity());
+    publishRobotState(amphix_control_msgs::msg::RobotCommand{}, zeroJointVelocity());
     SPDLOG_INFO(
       "pose reset to ({:.3f},{:.3f},{:.3f})",
       msg->pose.pose.position.x, msg->pose.pose.position.y, msg->pose.pose.position.z);
@@ -307,8 +307,8 @@ private:
     state_ = controller_->makeInitialState();
     state_.head_position = Eigen::Vector3d(x, y, z);
     state_.head_frame = Eigen::Quaterniond(qw, qx, qy, qz).toRotationMatrix();
-    cmd_raw_ = asr_sdm_control_msgs::msg::RobotCommand();
-    cmd_cur_ = asr_sdm_control_msgs::msg::RobotCommand();
+    cmd_raw_ = amphix_control_msgs::msg::RobotCommand();
+    cmd_cur_ = amphix_control_msgs::msg::RobotCommand();
     latest_joint_velocity_ = zeroJointVelocity();
     rotor_positions_.assign(rotor_joint_names_.size(), 0.0);
     refreshModelState(cmd_cur_, latest_joint_velocity_);
@@ -325,7 +325,7 @@ private:
   }
 
   Eigen::VectorXd velocityFromState(
-    const asr_sdm_control_msgs::msg::RobotCommand & cmd,
+    const amphix_control_msgs::msg::RobotCommand & cmd,
     const Eigen::VectorXd & joint_velocity) const
   {
     // angular.y / angular.z are pitch / yaw Euler rates; the model integrates body-frame twist.
@@ -342,7 +342,7 @@ private:
   }
 
   void refreshModelState(
-    const asr_sdm_control_msgs::msg::RobotCommand & cmd, const Eigen::VectorXd & joint_velocity)
+    const amphix_control_msgs::msg::RobotCommand & cmd, const Eigen::VectorXd & joint_velocity)
   {
     const Eigen::VectorXd q = configurationFromState();
     const Eigen::VectorXd v = velocityFromState(cmd, joint_velocity);
@@ -351,7 +351,7 @@ private:
   }
 
   void advanceModelState(
-    const asr_sdm_control_msgs::msg::RobotCommand & cmd, const Eigen::VectorXd & joint_velocity,
+    const amphix_control_msgs::msg::RobotCommand & cmd, const Eigen::VectorXd & joint_velocity,
     double dt)
   {
     const Eigen::VectorXd q = configurationFromState();
@@ -364,7 +364,7 @@ private:
     copyModelGeometryToState();
   }
 
-  bool isZeroCommand(const asr_sdm_control_msgs::msg::RobotCommand & cmd) const
+  bool isZeroCommand(const amphix_control_msgs::msg::RobotCommand & cmd) const
   {
     return std::abs(cmd.vel.linear.x) < 1.0e-6 &&
            std::abs(cmd.vel.angular.y) < 1.0e-6 &&
@@ -382,17 +382,17 @@ private:
     last_control_time_ = current_time;
     double diagnostic_mpc_ms = 0.0;
     Eigen::Vector3d diagnostic_error = Eigen::Vector3d::Zero();
-    asr_sdm_control_msgs::msg::RobotCommand diagnostic_mpc_output{};
-    asr_sdm_control_msgs::msg::RobotCommand diagnostic_rate_output{};
+    amphix_control_msgs::msg::RobotCommand diagnostic_mpc_output{};
+    amphix_control_msgs::msg::RobotCommand diagnostic_rate_output{};
     bool diagnostic_applied = false;
     bool diagnostic_ready = false;
 
-    asr_sdm_control_msgs::msg::RobotCommand robot_cmd = cmd_cur_;
+    amphix_control_msgs::msg::RobotCommand robot_cmd = cmd_cur_;
     bool timed_out = false;
     if (current_time < ignore_robot_cmd_until_ ||
       (current_time - last_cmd_time_).seconds() > cmd_timeout_sec_)
     {
-      robot_cmd = asr_sdm_control_msgs::msg::RobotCommand();
+      robot_cmd = amphix_control_msgs::msg::RobotCommand();
       timed_out = true;
     }
     // MPC solves under the curvature limit; do limitCommand first so the compensator and the
@@ -503,9 +503,9 @@ private:
   }
 
   void publishControllerState(
-    const asr_sdm_control_msgs::msg::RobotCommand & cmd, const Eigen::VectorXd & joint_velocity)
+    const amphix_control_msgs::msg::RobotCommand & cmd, const Eigen::VectorXd & joint_velocity)
   {
-    asr_sdm_control_msgs::msg::ControllerState msg;
+    amphix_control_msgs::msg::ControllerState msg;
     msg.header.stamp = node_->now();
     msg.header.frame_id = world_frame_;
     msg.head_pose.position = toPointMsg(state_.head_position);
@@ -523,7 +523,7 @@ private:
   }
 
   void publishRobotState(
-    const asr_sdm_control_msgs::msg::RobotCommand & cmd, const Eigen::VectorXd & joint_velocity,
+    const amphix_control_msgs::msg::RobotCommand & cmd, const Eigen::VectorXd & joint_velocity,
     double dt = 0.0)
   {
     const auto stamp = node_->now();
@@ -577,9 +577,9 @@ private:
     pub_odom_->publish(odometry);
   }
 
-  void publishActuatorCmd(const asr_sdm_control_msgs::msg::RobotCommand & cmd)
+  void publishActuatorCmd(const amphix_control_msgs::msg::RobotCommand & cmd)
   {
-    asr_sdm_control_msgs::msg::ActuatorCmd msg;
+    amphix_control_msgs::msg::ActuatorCmd msg;
     msg.header.stamp = node_->now();
     msg.header.frame_id = "front_unit_following_controller_3d";
     const double screw_velocity = cmd.vel.linear.x * screw_velocity_scale_;
@@ -604,10 +604,10 @@ private:
   std::unique_ptr<amphix::FrontUnitFollowingController3D> controller_;
   std::unique_ptr<amphix::HeadCommandMPC> mpc_;
   amphix::SimulationState3D state_;
-  asr_sdm_control_msgs::msg::RobotCommand cmd_raw_{};
-  asr_sdm_control_msgs::msg::RobotCommand cmd_cur_{};
+  amphix_control_msgs::msg::RobotCommand cmd_raw_{};
+  amphix_control_msgs::msg::RobotCommand cmd_cur_{};
   Eigen::VectorXd latest_joint_velocity_;
-  asr_sdm_control_msgs::msg::RobotCommand last_mpc_cmd_{};
+  amphix_control_msgs::msg::RobotCommand last_mpc_cmd_{};
   bool have_last_mpc_cmd_{false};
   double mpc_max_linear_accel_{1.0};
   double mpc_max_angular_accel_{4.0};
@@ -650,12 +650,12 @@ private:
   std::chrono::steady_clock::time_point last_robot_cmd_log_{};
   std::chrono::steady_clock::time_point last_compensation_log_{};
   std::chrono::steady_clock::time_point last_diagnostic_log_{};
-  rclcpp::Subscription<asr_sdm_control_msgs::msg::RobotCommand>::SharedPtr sub_robot_cmd_;
+  rclcpp::Subscription<amphix_control_msgs::msg::RobotCommand>::SharedPtr sub_robot_cmd_;
   rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr sub_initialpose_;
-  rclcpp::Publisher<asr_sdm_control_msgs::msg::ControllerState>::SharedPtr pub_controller_state_;
+  rclcpp::Publisher<amphix_control_msgs::msg::ControllerState>::SharedPtr pub_controller_state_;
   rclcpp::Publisher<sensor_msgs::msg::JointState>::SharedPtr pub_joint_state_;
   rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr pub_odom_;
-  rclcpp::Publisher<asr_sdm_control_msgs::msg::ActuatorCmd>::SharedPtr pub_control_cmd_;
+  rclcpp::Publisher<amphix_control_msgs::msg::ActuatorCmd>::SharedPtr pub_control_cmd_;
   rclcpp::TimerBase::SharedPtr timer_;
 };
 

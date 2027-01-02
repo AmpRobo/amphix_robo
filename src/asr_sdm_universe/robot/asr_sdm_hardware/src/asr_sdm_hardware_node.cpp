@@ -21,10 +21,10 @@
 
 #include <rclcpp/rclcpp.hpp>
 
-#include "asr_sdm_control_msgs/msg/actuator_cmd.hpp"
-#include "asr_sdm_control_msgs/msg/unit_cmd.hpp"
-#include "asr_sdm_hardware_msgs/msg/can_frame.hpp"
-#include "asr_sdm_hardware_msgs/msg/hardware_cmd.hpp"
+#include "amphix_control_msgs/msg/actuator_cmd.hpp"
+#include "amphix_control_msgs/msg/unit_cmd.hpp"
+#include "amphix_hardware_msgs/msg/can_frame.hpp"
+#include "amphix_hardware_msgs/msg/hardware_cmd.hpp"
 #include <sensor_msgs/msg/imu.hpp>
 #include <std_msgs/msg/string.hpp>
 
@@ -46,7 +46,7 @@ int32_t toRaw(double value, double scale)
 
 // The command as CommProtocol takes it: unit_id, left and right screw, yaw and pitch of the joint.
 // Empty if the unit does not have two finite screw velocities and two or no joint positions.
-std::optional<std::vector<int32_t>> toRawCommand(const asr_sdm_control_msgs::msg::UnitCmd & unit)
+std::optional<std::vector<int32_t>> toRawCommand(const amphix_control_msgs::msg::UnitCmd & unit)
 {
   const auto & screws = unit.screw_velocities;
   const auto & joints = unit.joint_positions;
@@ -132,7 +132,7 @@ public:
     // Initialize publishers and subscribers
     pub_heartbeat_ = this->create_publisher<std_msgs::msg::String>("~/hardware/heartbeat", 1);
     pub_imu_ = this->create_publisher<sensor_msgs::msg::Imu>("~/hardware/imu", 1);
-    sub_control_cmd_ = this->create_subscription<asr_sdm_control_msgs::msg::ActuatorCmd>(
+    sub_control_cmd_ = this->create_subscription<amphix_control_msgs::msg::ActuatorCmd>(
       topic_asr_sdm_cmd, rclcpp::SensorDataQoS{}.keep_last(1),
       std::bind(&AsrSdmHardwareNode::hardware_control, this, std::placeholders::_1));
 
@@ -154,7 +154,7 @@ public:
   }
 
 private:
-  void hardware_control(const asr_sdm_control_msgs::msg::ActuatorCmd::SharedPtr msg)
+  void hardware_control(const amphix_control_msgs::msg::ActuatorCmd::SharedPtr msg)
   {
     control_cmd_received_status_ = true;
 
@@ -238,15 +238,15 @@ private:
   rclcpp::TimerBase::SharedPtr timer_hardware_ctrl_;
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr pub_heartbeat_;
   rclcpp::Publisher<sensor_msgs::msg::Imu>::SharedPtr pub_imu_;
-  rclcpp::Subscription<asr_sdm_control_msgs::msg::ActuatorCmd>::SharedPtr sub_control_cmd_;
+  rclcpp::Subscription<amphix_control_msgs::msg::ActuatorCmd>::SharedPtr sub_control_cmd_;
 
   amphix::UART2CAN::Ptr uart2can_;
   std::unique_ptr<amphix::CommProtocol> comm_protocol_;
   std::unique_ptr<amphix::ImuHiWonder10Axis> imu_hiwonder_10axis_;
 
-  // asr_sdm_control_msgs::msg::ActuatorCmd msg_robot_cmd_;
+  // amphix_control_msgs::msg::ActuatorCmd msg_robot_cmd_;
   std::vector<std::vector<int32_t>> proceed_control_cmd_;
-  // asr_sdm_hardware_msgs::msg::HardwareCmd msg_hardware_cmd_;
+  // amphix_hardware_msgs::msg::HardwareCmd msg_hardware_cmd_;
   bool control_cmd_received_status_;
 };
 

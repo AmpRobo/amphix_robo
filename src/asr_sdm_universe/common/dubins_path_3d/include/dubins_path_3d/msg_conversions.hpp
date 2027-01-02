@@ -7,10 +7,10 @@
 #include <string>
 #include <utility>
 
-#include "asr_sdm_control_msgs/msg/configuration.hpp"
-#include "asr_sdm_control_msgs/msg/dubins_path.hpp"
-#include "asr_sdm_control_msgs/msg/path_sample.hpp"
-#include "asr_sdm_control_msgs/srv/plan_path.hpp"
+#include "amphix_control_msgs/msg/configuration.hpp"
+#include "amphix_control_msgs/msg/dubins_path.hpp"
+#include "amphix_control_msgs/msg/path_sample.hpp"
+#include "amphix_control_msgs/srv/plan_path.hpp"
 #include "dubins_path_3d/types.hpp"
 #include "geometry_msgs/msg/point.hpp"
 #include "geometry_msgs/msg/vector3.hpp"
@@ -46,9 +46,9 @@ inline Vec3 fromMsg(const geometry_msgs::msg::Vector3 & msg)
   return Vec3(msg.x, msg.y, msg.z);
 }
 
-inline asr_sdm_control_msgs::msg::Configuration toMsg(const Configuration & config)
+inline amphix_control_msgs::msg::Configuration toMsg(const Configuration & config)
 {
-  asr_sdm_control_msgs::msg::Configuration msg;
+  amphix_control_msgs::msg::Configuration msg;
   msg.position = toPointMsg(config.position);
   msg.tangent = toVector3Msg(config.tangent);
   msg.tangent_normal = toVector3Msg(config.tangent_normal);
@@ -56,7 +56,7 @@ inline asr_sdm_control_msgs::msg::Configuration toMsg(const Configuration & conf
   return msg;
 }
 
-inline Configuration fromMsg(const asr_sdm_control_msgs::msg::Configuration & msg)
+inline Configuration fromMsg(const amphix_control_msgs::msg::Configuration & msg)
 {
   Configuration config;
   config.position = fromMsg(msg.position);
@@ -66,9 +66,9 @@ inline Configuration fromMsg(const asr_sdm_control_msgs::msg::Configuration & ms
   return config;
 }
 
-inline asr_sdm_control_msgs::msg::PathSample toMsg(const PathSample & sample)
+inline amphix_control_msgs::msg::PathSample toMsg(const PathSample & sample)
 {
-  asr_sdm_control_msgs::msg::PathSample msg;
+  amphix_control_msgs::msg::PathSample msg;
   msg.position = toPointMsg(sample.position);
   msg.tangent = toVector3Msg(sample.tangent);
   msg.tangent_normal = toVector3Msg(sample.tangent_normal);
@@ -76,7 +76,7 @@ inline asr_sdm_control_msgs::msg::PathSample toMsg(const PathSample & sample)
   return msg;
 }
 
-inline PathSample fromMsg(const asr_sdm_control_msgs::msg::PathSample & msg)
+inline PathSample fromMsg(const amphix_control_msgs::msg::PathSample & msg)
 {
   PathSample sample;
   sample.position = fromMsg(msg.position);
@@ -86,9 +86,9 @@ inline PathSample fromMsg(const asr_sdm_control_msgs::msg::PathSample & msg)
   return sample;
 }
 
-inline asr_sdm_control_msgs::msg::DubinsPath toMsg(const Path3D & path)
+inline amphix_control_msgs::msg::DubinsPath toMsg(const Path3D & path)
 {
-  asr_sdm_control_msgs::msg::DubinsPath msg;
+  amphix_control_msgs::msg::DubinsPath msg;
   msg.path_type = path.type;
   msg.length = path.length;
   msg.samples.reserve(path.samples.size());
@@ -98,7 +98,7 @@ inline asr_sdm_control_msgs::msg::DubinsPath toMsg(const Path3D & path)
   return msg;
 }
 
-inline Path3D fromMsg(const asr_sdm_control_msgs::msg::DubinsPath & msg)
+inline Path3D fromMsg(const amphix_control_msgs::msg::DubinsPath & msg)
 {
   Path3D path;
   path.type = msg.path_type;
@@ -113,7 +113,7 @@ inline Path3D fromMsg(const asr_sdm_control_msgs::msg::DubinsPath & msg)
 /// Applies per-call overrides from a PlanPath request. Non-positive fields keep
 /// the values already present in `options`.
 inline PlannerOptions applyRequestOverrides(
-  const asr_sdm_control_msgs::srv::PlanPath::Request & request,
+  const amphix_control_msgs::srv::PlanPath::Request & request,
   PlannerOptions options = {})
 {
   if (request.pitch_radius > 0.0) {
@@ -139,7 +139,7 @@ inline PlannerOptions applyRequestOverrides(
 
 inline void toMsg(
   const PlanningResult & result,
-  asr_sdm_control_msgs::srv::PlanPath::Response & response)
+  amphix_control_msgs::srv::PlanPath::Response & response)
 {
   response.success = result.success();
   response.message = result.success() ? "ok" : "no feasible path";

@@ -12,7 +12,7 @@ find_package(std_msgs REQUIRED)
 find_package(cv_bridge REQUIRED)          
 
 find_package(OpenCV REQUIRED COMPONENTS core imgproc dnn highgui)  
-find_package(asr_sdm_perception_msgs REQUIRED)
+find_package(amphix_perception_msgs REQUIRED)
 
 # Set ROS_DISTRO macros
 set(ROS_DISTRO $ENV{ROS_DISTRO})
@@ -46,7 +46,7 @@ ament_target_dependencies(img_detector_node
   rclcpp
   sensor_msgs
   cv_bridge
-  asr_sdm_perception_msgs
+  amphix_perception_msgs
 )
 
 install(TARGETS img_detector_node
