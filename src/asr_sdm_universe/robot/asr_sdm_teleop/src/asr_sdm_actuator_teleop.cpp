@@ -6,6 +6,8 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <memory>
 #include <mutex>
@@ -18,6 +20,8 @@ using ActuatorCmd = asr_sdm_control_msgs::msg::ActuatorCmd;
 using Joy = sensor_msgs::msg::Joy;
 using Clock = std::chrono::steady_clock;
 constexpr auto kInputTimeout = 300ms;
+// The gamepad has one stick or D-pad for each of the three joints of this robot.
+constexpr size_t kNumUnits = 4;
 
 class ActuatorTeleop : public rclcpp::Node
 {
@@ -107,7 +111,7 @@ private:
     } else if (released) {
       mode_ = Mode::Active;
     }
-    const int speed = mode_ == Mode::Active ? std::lround(20.0 * (axes[4] - axes[5])) : 0;
+    const double speed = mode_ == Mode::Active ? 20.0 * (axes[4] - axes[5]) : 0.0;
 
     if (buttons[3]) {  // Triangle
       angles_.fill(0.0);
@@ -127,20 +131,19 @@ private:
     publish(speed);
   }
 
-  void publish(int speed)
+  // speed: left screw [rad/s], the right screw turns the other way.
+  void publish(double speed)
   {
     ActuatorCmd cmd;
     cmd.header.stamp = now();
     cmd.header.frame_id = "teleop";
-    cmd.units_cmd.resize(4);
-    for (int i = 0; i < 4; ++i) {
+    cmd.units_cmd.resize(kNumUnits);
+    for (size_t i = 0; i < kNumUnits; ++i) {
       auto & unit = cmd.units_cmd[i];
-      unit.unit_id = i;
-      unit.screw1_vel = speed;
-      unit.screw2_vel = -speed;
-      if (i < 3) {  // The tail has no following joint pair. Encode angles in mrad.
-        unit.joint1_angle = std::lround(1000.0 * angles_[2 * i]);
-        unit.joint2_angle = std::lround(1000.0 * angles_[2 * i + 1]);
+      unit.unit_id = static_cast<uint8_t>(i);
+      unit.screw_velocities = {speed, -speed};
+      if (i + 1 < kNumUnits) {  // The tail has no following joint pair.
+        unit.joint_positions = {angles_[2 * i], angles_[2 * i + 1]};
       }
     }
     pub_->publish(cmd);
@@ -150,7 +153,7 @@ private:
   std::mutex mutex_;
   Mode mode_{Mode::Active};
   std::optional<Clock::time_point> last_input_;
-  std::array<double, 6> angles_{};
+  std::array<double, 2 * (kNumUnits - 1)> angles_{};  // yaw, pitch of each joint [rad]
   rclcpp::Publisher<ActuatorCmd>::SharedPtr pub_;
   rclcpp::TimerBase::SharedPtr watchdog_;
   rclcpp::Subscription<Joy>::SharedPtr sub_;

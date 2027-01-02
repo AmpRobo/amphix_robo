@@ -49,7 +49,7 @@ With both triggers released, press D-pad left. The 14th value (`buttons[13]`) sh
 ros2 topic echo /robot/asr_sdm/actuator_cmd
 ```
 
-Tap △ to reset the targets, then briefly hold D-pad left. For `unit_id: 1`, `joint1_angle` (yaw, in milliradians) should increase and hold on release. `joint2_angle` (pitch) should stay at zero.
+Tap △ to reset the targets, then briefly hold D-pad left. For `unit_id: 1`, the first value of `joint_positions` (yaw, in radians) should increase and hold on release. The second value (pitch) should stay at zero. The tail unit (`unit_id: 3`) has no joint behind it, so its `joint_positions` is empty.
 
 ### Input loss and recovery
 
@@ -59,6 +59,6 @@ When input resumes, release × and both triggers. The node holds the joint targe
 
 ### Stop and exit
 
-Release both triggers, center the sticks and release the D-pad. Verify that `screw1_vel` and `screw2_vel` are zero for all four units. Press `Ctrl+C` in the launch terminal, then stop the topic monitor with `Ctrl+C`.
+Release both triggers, center the sticks and release the D-pad. Verify that both `screw_velocities` (left and right, in rad/s) are zero for all four units. Press `Ctrl+C` in the launch terminal, then stop the topic monitor with `Ctrl+C`.
 
 On normal shutdown, the node sends a final zero-speed command with the last joint targets. A forced kill or power loss can prevent this command from reaching the receiver.

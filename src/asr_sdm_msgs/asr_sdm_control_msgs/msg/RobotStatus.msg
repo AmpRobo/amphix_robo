@@ -1,23 +1,16 @@
 # RobotStatus.msg
+# State of the whole robot. The pose is in nav_msgs/Odometry, the battery in
+# sensor_msgs/BatteryState and the joint angles for TF in sensor_msgs/JointState.
+
+uint8 MODE_IDLE = 0
+uint8 MODE_RUNNING = 1
+uint8 MODE_HOMING = 2
+uint8 MODE_ESTOP = 3
+
 std_msgs/Header header
 
-# Status of the robot
-bool is_operational       # True if the robot is operational, false otherwise
-bool is_charging          # True if the robot is currently charging
-float32 battery_level     # Battery level as a percentage (0.0 to 100.0)
+uint8 mode            # one of MODE_*
+uint32 error_flags    # 0: no error
+string message        # description of the error, empty if there is none
 
-# Robot's current mode
-string current_mode       # Current mode of the robot (e.g., "IDLE", "AUTONOMOUS", "MANUAL")
-
-# Robot's position
-float32 position_x        # X-coordinate of the robot's position
-float32 position_y        # Y-coordinate of the robot's position
-float32 position_z        # Z-coordinate of the robot's position
-
-# Robot's orientation
-float32 orientation_roll  # Roll angle in radians
-float32 orientation_pitch # Pitch angle in radians
-float32 orientation_yaw   # Yaw angle in radians
-
-# Additional information
-string error_message      # Error message if the robot is in an error state
+UnitStatus[] units    # from the head to the tail, any number of units

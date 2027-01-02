@@ -3,17 +3,18 @@
 #include "asr_sdm_kinematic_dynamic_model/asr_sdm_kinematic_model.hpp"
 
 #include "asr_sdm_control_msgs/msg/actuator_cmd.hpp"
+#include "asr_sdm_control_msgs/msg/controller_state.hpp"
 #include "asr_sdm_control_msgs/msg/robot_command.hpp"
 #include "asr_sdm_control_msgs/msg/unit_cmd.hpp"
 
 #include <Eigen/Geometry>
 #include <asr_sdm_log_collector/log_client.hpp>
+#include <geometry_msgs/msg/point.hpp>
 #include <geometry_msgs/msg/pose_with_covariance_stamped.hpp>
 #include <nav_msgs/msg/odometry.hpp>
 #include <rclcpp/executors/multi_threaded_executor.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
-#include <std_msgs/msg/float64_multi_array.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -66,14 +67,6 @@ double rateLimited(double target, double prev, double max_rate, double dt)
   return prev + std::clamp(target - prev, -max_step, max_step);
 }
 
-int32_t scaleToInt32(double value, double scale, int32_t min_value, int32_t max_value)
-{
-  const double scaled = value * scale;
-  const double clamped = std::clamp(
-    scaled, static_cast<double>(min_value), static_cast<double>(max_value));
-  return static_cast<int32_t>(std::lround(clamped));
-}
-
 geometry_msgs::msg::Quaternion quaternionFromFrame(const Eigen::Matrix3d & frame)
 {
   const Eigen::Quaterniond orientation = Eigen::Quaterniond(frame).normalized();
@@ -83,6 +76,15 @@ geometry_msgs::msg::Quaternion quaternionFromFrame(const Eigen::Matrix3d & frame
   quaternion.z = orientation.z();
   quaternion.w = orientation.w();
   return quaternion;
+}
+
+geometry_msgs::msg::Point toPointMsg(const Eigen::Vector3d & position)
+{
+  geometry_msgs::msg::Point point;
+  point.x = position.x();
+  point.y = position.y();
+  point.z = position.z();
+  return point;
 }
 
 }  // namespace
@@ -112,7 +114,7 @@ public:
     sub_initialpose_ = node_->create_subscription<geometry_msgs::msg::PoseWithCovarianceStamped>(
       initialpose_topic_, rclcpp::QoS(10),
       std::bind(&AsrSdmControlManager::onInitialPose, this, std::placeholders::_1));
-    pub_controller_state_ = node_->create_publisher<std_msgs::msg::Float64MultiArray>(
+    pub_controller_state_ = node_->create_publisher<asr_sdm_control_msgs::msg::ControllerState>(
       controller_state_topic_, rclcpp::QoS(10));
     pub_joint_state_ = node_->create_publisher<sensor_msgs::msg::JointState>(
       joint_state_topic_, rclcpp::QoS(10));
@@ -144,7 +146,6 @@ private:
     num_links_ = static_cast<size_t>(num_links);
     num_joints_ = amphix::jointCount(num_links_);
     num_joint_dofs_ = amphix::jointDofCount(num_links_);
-    num_body_points_ = amphix::bodyPointCount(num_links_);
     articulation_joint_names_ = articulationJointNames(num_joints_);
     rotor_joint_names_ = rotorJointNames(num_links_);
     rotor_positions_.assign(rotor_joint_names_.size(), 0.0);
@@ -257,8 +258,6 @@ private:
     screw_velocity_scale_ = node_->declare_parameter<double>(
       "screw_velocity_scale", 21.277);
     publish_control_cmd_ = node_->declare_parameter<bool>("publish_control_cmd", false);
-    joint_angle_scale_ = node_->declare_parameter<double>("joint_angle_scale", 1.0);
-    joint_angle_limit_ = node_->declare_parameter<int>("joint_angle_limit", 2147483647);
 
     if (
       joint_source_indices_.size() != num_joint_dofs_ ||
@@ -533,35 +532,19 @@ private:
   void publishControllerState(
     const asr_sdm_control_msgs::msg::RobotCommand & cmd, const Eigen::VectorXd & joint_velocity)
   {
-    // time, head position (3), head frame (9), command (3), joint angles, joint rates, body points
-    const size_t theta_offset = 16;
-    const size_t theta_dot_offset = theta_offset + num_joint_dofs_;
-    const size_t points_offset = theta_dot_offset + num_joint_dofs_;
-
-    std_msgs::msg::Float64MultiArray msg;
-    msg.data.resize(points_offset + 3 * num_body_points_, 0.0);
-    msg.data[0] = state_.time;
-    msg.data[1] = state_.head_position.x();
-    msg.data[2] = state_.head_position.y();
-    msg.data[3] = state_.head_position.z();
-
-    size_t index = 4;
-    for (int row = 0; row < 3; ++row) {
-      for (int col = 0; col < 3; ++col) {
-        msg.data[index++] = state_.head_frame(row, col);
-      }
-    }
-    msg.data[13] = cmd.vel.linear.x;
-    msg.data[14] = cmd.vel.angular.y;
-    msg.data[15] = cmd.vel.angular.z;
-    for (size_t i = 0; i < num_joint_dofs_; ++i) {
-      msg.data[theta_offset + i] = state_.theta[i];
-      msg.data[theta_dot_offset + i] = joint_velocity[i];
-    }
-    for (size_t point = 0; point < num_body_points_; ++point) {
-      msg.data[points_offset + 3 * point] = state_.body_points[point].x();
-      msg.data[points_offset + 3 * point + 1] = state_.body_points[point].y();
-      msg.data[points_offset + 3 * point + 2] = state_.body_points[point].z();
+    asr_sdm_control_msgs::msg::ControllerState msg;
+    msg.header.stamp = node_->now();
+    msg.header.frame_id = world_frame_;
+    msg.head_pose.position = toPointMsg(state_.head_position);
+    msg.head_pose.orientation = quaternionFromFrame(state_.head_frame);
+    msg.command.linear.x = cmd.vel.linear.x;
+    msg.command.angular.y = cmd.vel.angular.y;
+    msg.command.angular.z = cmd.vel.angular.z;
+    msg.joint_positions.assign(state_.theta.begin(), state_.theta.end());
+    msg.joint_velocities.assign(joint_velocity.begin(), joint_velocity.end());
+    msg.body_points.reserve(state_.body_points.size());
+    for (const Eigen::Vector3d & point : state_.body_points) {
+      msg.body_points.push_back(toPointMsg(point));
     }
     pub_controller_state_->publish(msg);
   }
@@ -626,25 +609,18 @@ private:
     asr_sdm_control_msgs::msg::ActuatorCmd msg;
     msg.header.stamp = node_->now();
     msg.header.frame_id = "front_unit_following_controller_3d";
-    const int32_t screw_vel = scaleToInt32(
-      cmd.vel.linear.x * screw_velocity_scale_, 1.0, -joint_angle_limit_, joint_angle_limit_);
-    msg.units_cmd.resize(num_joints_);
-    for (size_t joint = 0; joint < num_joints_; ++joint) {
-      auto & unit = msg.units_cmd[joint];
-      unit.unit_id = static_cast<int32_t>(joint);
-      unit.screw1_vel = screw_vel;
-      unit.screw2_vel = -screw_vel;
-      unit.joint1_angle = scaledJointAngle(amphix::yawIndex(joint));
-      unit.joint2_angle = scaledJointAngle(amphix::pitchIndex(joint));
+    const double screw_velocity = cmd.vel.linear.x * screw_velocity_scale_;
+    msg.units_cmd.resize(num_links_);
+    for (size_t link = 0; link < num_links_; ++link) {
+      auto & unit = msg.units_cmd[link];
+      unit.unit_id = static_cast<uint8_t>(link);
+      unit.screw_velocities = {screw_velocity, -screw_velocity};
+      if (link < num_joints_) {  // the tail unit has no joint behind it
+        unit.joint_positions = {
+          state_.theta[amphix::yawIndex(link)], state_.theta[amphix::pitchIndex(link)]};
+      }
     }
     pub_control_cmd_->publish(msg);
-  }
-
-  int32_t scaledJointAngle(size_t index) const
-  {
-    const double value =
-      static_cast<Eigen::Index>(index) < state_.theta.size() ? state_.theta[index] : 0.0;
-    return scaleToInt32(value, joint_angle_scale_, -joint_angle_limit_, joint_angle_limit_);
   }
 
   rclcpp::Node::SharedPtr node_;
@@ -667,7 +643,6 @@ private:
   size_t num_links_{0};
   size_t num_joints_{0};
   size_t num_joint_dofs_{0};
-  size_t num_body_points_{0};
   std::vector<std::string> articulation_joint_names_;
   std::vector<std::string> rotor_joint_names_;
   std::vector<double> rotor_positions_;
@@ -695,8 +670,6 @@ private:
   bool enable_grampc_compensation_{true};
   double screw_velocity_scale_{21.277};
   bool publish_control_cmd_{false};
-  double joint_angle_scale_{1.0};
-  int joint_angle_limit_{2147483647};
 
   rclcpp::Time last_cmd_time_{0, 0, RCL_ROS_TIME};
   rclcpp::Time last_control_time_{0, 0, RCL_ROS_TIME};
@@ -706,7 +679,7 @@ private:
   std::chrono::steady_clock::time_point last_diagnostic_log_{};
   rclcpp::Subscription<asr_sdm_control_msgs::msg::RobotCommand>::SharedPtr sub_robot_cmd_;
   rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr sub_initialpose_;
-  rclcpp::Publisher<std_msgs::msg::Float64MultiArray>::SharedPtr pub_controller_state_;
+  rclcpp::Publisher<asr_sdm_control_msgs::msg::ControllerState>::SharedPtr pub_controller_state_;
   rclcpp::Publisher<sensor_msgs::msg::JointState>::SharedPtr pub_joint_state_;
   rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr pub_odom_;
   rclcpp::Publisher<asr_sdm_control_msgs::msg::ActuatorCmd>::SharedPtr pub_control_cmd_;

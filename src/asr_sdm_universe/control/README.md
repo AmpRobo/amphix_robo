@@ -60,8 +60,8 @@ Launch name: `asr_sdm_kinematic_controller`. Topic names come from
 |---|---|---|
 | `/control/asr_sdm/odom` | `nav_msgs/msg/Odometry` | Integrated controller odometry (`world` → `base`) |
 | `/control/joint_states` | `sensor_msgs/msg/JointState` | 6 articulation joints + 8 screw rotors for `robot_state_publisher` |
-| `/control/asr_sdm/controller_state_3d` | `std_msgs/msg/Float64MultiArray` | Internal controller state, 43-D for 4 links (`16 + 4·(num_links − 1) + 3·(num_links + 1)`) |
-| `/control/asr_sdm/control_cmd_3d` | `asr_sdm_control_msgs/msg/ActuatorCmd` | Hardware joint-angle command; **off by default** (`publish_control_cmd: false`) |
+| `/control/asr_sdm/controller_state_3d` | `asr_sdm_control_msgs/msg/ControllerState` | Internal controller state: head pose, command, `2·(num_links − 1)` joint positions and velocities, `num_links + 1` body points |
+| `/control/asr_sdm/control_cmd_3d` | `asr_sdm_control_msgs/msg/ActuatorCmd` | Hardware command for every unit: screw velocities [rad/s] and, except for the tail unit, joint positions [rad]; **off by default** (`publish_control_cmd: false`) |
 
 Control period defaults to 20 ms. If no `robot_cmd` arrives within
 `cmd_timeout_sec` (0.3 s), the command is zeroed.
@@ -152,8 +152,8 @@ robot_cmd
 |---|---|---|
 | `/control/asr_sdm/odom` | `nav_msgs/msg/Odometry` | 控制器积分得到的里程计（`world` → `base`） |
 | `/control/joint_states` | `sensor_msgs/msg/JointState` | 6 个关节 + 8 个螺旋桨关节，供给 `robot_state_publisher` |
-| `/control/asr_sdm/controller_state_3d` | `std_msgs/msg/Float64MultiArray` | 内部控制状态，4 个 link 时为 43 维（`16 + 4·(num_links − 1) + 3·(num_links + 1)`） |
-| `/control/asr_sdm/control_cmd_3d` | `asr_sdm_control_msgs/msg/ActuatorCmd` | 硬件关节角指令；**默认不发布**（`publish_control_cmd: false`） |
+| `/control/asr_sdm/controller_state_3d` | `asr_sdm_control_msgs/msg/ControllerState` | 内部控制状态：头部位姿、指令、`2·(num_links − 1)` 个关节角与角速度、`num_links + 1` 个体节点 |
+| `/control/asr_sdm/control_cmd_3d` | `asr_sdm_control_msgs/msg/ActuatorCmd` | 每个单元的硬件指令：螺旋桨角速度 [rad/s]，以及除尾部单元外的关节角 [rad]；**默认不发布**（`publish_control_cmd: false`） |
 
 控制周期默认 20 ms。`robot_cmd` 超过 `cmd_timeout_sec`（0.3 s）无新消息会清零指令。
 

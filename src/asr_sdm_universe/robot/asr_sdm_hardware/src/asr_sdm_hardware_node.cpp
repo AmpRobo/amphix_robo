@@ -5,8 +5,12 @@
 #include <sys/ioctl.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <iostream>
+#include <limits>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -18,12 +22,48 @@
 #include <rclcpp/rclcpp.hpp>
 
 #include "asr_sdm_control_msgs/msg/actuator_cmd.hpp"
+#include "asr_sdm_control_msgs/msg/unit_cmd.hpp"
 #include "asr_sdm_hardware_msgs/msg/can_frame.hpp"
 #include "asr_sdm_hardware_msgs/msg/hardware_cmd.hpp"
 #include <sensor_msgs/msg/imu.hpp>
 #include <std_msgs/msg/string.hpp>
 
 using namespace std::chrono_literals;
+
+namespace
+{
+// Raw values of CommProtocol, int16 on the CAN bus: screws in rad/s, joints in mrad. The joint
+// positions are not sent yet and the firmware has to confirm their unit.
+constexpr double kScrewVelocityToRaw = 1.0;
+constexpr double kJointPositionToRaw = 1000.0;
+
+int32_t toRaw(double value, double scale)
+{
+  using Limits = std::numeric_limits<int16_t>;
+  return static_cast<int32_t>(
+    std::lround(std::clamp<double>(value * scale, Limits::min(), Limits::max())));
+}
+
+// The command as CommProtocol takes it: unit_id, left and right screw, yaw and pitch of the joint.
+// Empty if the unit does not have two finite screw velocities and two or no joint positions.
+std::optional<std::vector<int32_t>> toRawCommand(const asr_sdm_control_msgs::msg::UnitCmd & unit)
+{
+  const auto & screws = unit.screw_velocities;
+  const auto & joints = unit.joint_positions;
+  const auto finite = [](double value) {return std::isfinite(value);};
+  if (
+    screws.size() != 2 || (!joints.empty() && joints.size() != 2) ||
+    !std::all_of(screws.begin(), screws.end(), finite) ||
+    !std::all_of(joints.begin(), joints.end(), finite))
+  {
+    return std::nullopt;
+  }
+  return std::vector<int32_t>{
+    unit.unit_id, toRaw(screws[0], kScrewVelocityToRaw), toRaw(screws[1], kScrewVelocityToRaw),
+    joints.empty() ? 0 : toRaw(joints[0], kJointPositionToRaw),
+    joints.empty() ? 0 : toRaw(joints[1], kJointPositionToRaw)};
+}
+}  // namespace
 
 class AsrSdmHardwareNode : public rclcpp::Node
 {
@@ -116,17 +156,23 @@ public:
 private:
   void hardware_control(const asr_sdm_control_msgs::msg::ActuatorCmd::SharedPtr msg)
   {
-    auto msg_control_cmd = *msg;
     control_cmd_received_status_ = true;
 
-    for (uint8_t i = 0; i < msg_control_cmd.units_cmd.size(); i++) {
-      std::vector<int32_t> unit_cmd;
-      unit_cmd.push_back(msg_control_cmd.units_cmd[i].unit_id);
-      unit_cmd.push_back(msg_control_cmd.units_cmd[i].screw1_vel);
-      unit_cmd.push_back(msg_control_cmd.units_cmd[i].screw2_vel);
-      unit_cmd.push_back(msg_control_cmd.units_cmd[i].joint1_angle);
-      unit_cmd.push_back(msg_control_cmd.units_cmd[i].joint2_angle);
-      proceed_control_cmd_.push_back(unit_cmd);
+    for (const auto & unit : msg->units_cmd) {
+      if (unit.screw_velocities.empty()) {
+        continue;  // no command to the screws, and only those are sent so far
+      }
+      const auto raw_command = toRawCommand(unit);
+      if (!raw_command) {
+        RCLCPP_WARN_THROTTLE(
+          this->get_logger(), *this->get_clock(), 1000,
+          "Ignoring the command to unit %u: %zu screw velocities, %zu joint positions, or a value "
+          "that is not finite",
+          static_cast<unsigned>(unit.unit_id), unit.screw_velocities.size(),
+          unit.joint_positions.size());
+        continue;
+      }
+      proceed_control_cmd_.push_back(*raw_command);
     }
   }
 
